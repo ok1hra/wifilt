@@ -11,6 +11,24 @@ published.
 
 ## Working tree — not committed
 
+**QRPlog: exchange types for the RTTY contests, and a Cabrillo export.**
+
+* Three new exchange types: **NR+TEXT** (number + fixed text: VOLTA, SARTG New Year, a club
+  member's suffix), **CQ ZONE** (your zone from cty.dat, `599-15`; typed text overrides it:
+  OK DX RTTY, CQ WW RTTY) and **GRID4** (the first four characters of My locator: Makrothen).
+  A **Send RST** switch leaves the report out altogether (BARTG Sprint, NAQP, Makrothen);
+  `{RSTS}` is then empty in every mode. The older five types key exactly what they did.
+  Stored backward compatibly in `defaultExchange` (`NRTXT:…`, `CQZ[:…]`, `LOC4`) plus
+  `exchNoRst` on the log.
+* Each QSO records the exchange that went on the air (`exchangeSent`, `serialSent`). ADIF
+  gains `STX_STRING`/`SRX_STRING`; `SRX` holds only a number now, and `STX` the serial that
+  was actually sent (the serial offset included).
+* **CBR** in the log manager downloads Cabrillo 3.0 without a BOM; report columns are left out
+  when the log sends no RST.
+* SOFTWARE.md 3.2 lists how to set up each RTTY contest on the calendar.
+* `tools/log-exchange-test.js` 100/100, `log-edit-smoke` 58/58, export golden rewritten.
+  Not yet on the air.
+
 **DATA pages' TS480 palette: expand opens the full panel in its own window, as in QRPlog.**
 
 * The expand pictogram sits at the right end of the palette's first row, beside the readout. It

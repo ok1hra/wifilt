@@ -988,13 +988,14 @@ it to see that log's name.
 
 *Saved logs* lists every log in this browser with its QSO count, filtered by the search box;
 the **✕** at its right end clears the filter.
-Each row has five actions:
+Each row has six actions:
 
 | Action | Effect |
 |---|---|
 | **Open** | make this the active log — everything you log from now on goes here. The log that is already active shows an `active` tag here instead of a button. |
 | **CSV** | download the log as CSV |
 | **ADIF** | download the log as ADIF |
+| **CBR** | download the log as Cabrillo 3.0 — see [3.15](#315-export-and-backup) |
 | **Edit** | change the log's name, exchange or locator — see below |
 | **Del** | delete this log, after a confirmation |
 
@@ -1020,7 +1021,8 @@ is remembered; the numbers are counted each time the log manager opens.
 | **Contest** | the log's name, e.g. `CQWW` |
 | **My call** | the callsign sent in the macros for this log |
 | **Exchange** | the exchange type — see below |
-| **Exch value** | only for `STATIC`: the fixed exchange, e.g. `SK1`, `14`, `A` |
+| **Exch value** | for `STATIC`: the fixed exchange, e.g. `SK1`, `14`, `A`; for `NR+TEXT` the text after the number; for `CQ ZONE` a zone that overrides the automatic one |
+| **Report** | **Send RST** — untick it for contests whose exchange has no report (BARTG Sprint, NAQP, Makrothen) |
 | **My locator** | used for the `NR+LOC` exchange and for QRB/azimuth |
 | **Start QSO#** | first serial number |
 | **CW numbers** | when ticked, CW abbreviations are used: `0→T`, `9→N`, so `001` is sent as `TT1` and `599` as `5NN` |
@@ -1072,9 +1074,40 @@ is for — it only makes sure the split is a decision rather than a surprise at 
 | **NR** | serial number | most contests |
 | **NR+UTC** | serial number and UTC time | contests that want the time |
 | **NR+LOC** | serial number and locator | VHF and up |
-| **STATIC** | a fixed string | zone, section, member number, power class |
+| **STATIC** | a fixed string | zone, section, member number, power class, age |
+| **NR+TEXT** | serial number and a fixed string | VOLTA (number + zone), SARTG New Year (number + name + greeting), a club member's suffix |
+| **CQ ZONE** | your CQ zone, looked up from your callsign in cty.dat (`15` for OK) | OK DX RTTY, CQ WW RTTY |
+| **GRID4** | the first four characters of *My locator* | Makrothen |
 
-The `?` beside the selector opens a help panel explaining each one.
+The `?` beside the selector opens a help panel explaining each one. For `CQ ZONE` the
+*Exch value* field shows the automatic zone as its placeholder; type one only to override it,
+e.g. when portable in another zone, or a W/VE station's `05 MA` for CQ WW.
+
+**Send RST**, ticked by default, puts the report in front of the exchange. Unticked, the report
+is left out entirely: on RTTY `{EXCH}` becomes `001` instead of `599-001`, and `{RSTS}` is empty
+in every mode, so a CW template that starts with it keys no extra space.
+
+On RTTY the exchange goes out joined with dashes — `599-001`, `599-15`, `599-001-15`; JTTY and
+CW separate it with spaces. Received exchanges stay free text in **EXCH**.
+
+What the RTTY contests on the calendar need, as an OK station sends it:
+
+| Contest | Exchange | Set up as |
+|---|---|---|
+| WAE, CQ WPX, YB DX, SARTG WW, ARRL RTTY Roundup, DARC Sprint, Mexico, SP DX, PACCdigi, TRC/PRO Digi (non-members) | report + number | `NR` |
+| BARTG HF | report + number + time | `NR+UTC` |
+| BARTG Sprint | number only | `NR`, Send RST off |
+| OK DX RTTY, CQ WW RTTY | report + CQ zone | `CQ ZONE` |
+| VOLTA | report + number + CQ zone | `NR+TEXT` `15` |
+| TRC / PRO Digi members | report + number + `TRC` / `M` | `NR+TEXT` |
+| SARTG New Year | report + number + name + greeting | `NR+TEXT` `DAN STASTNY NOVY ROK` |
+| JARL (age), IG-RY (year licensed), URC (territory code) | report + text | `STATIC` |
+| NAQP, Weekly RTTY Test, Rookie Roundup | name (+ country) | `STATIC`, Send RST off |
+| Makrothen | four-character locator | `GRID4`, Send RST off |
+
+Not covered by an exchange type: the NA Sprint wants both calls in its exchange (edit the
+RTTY `TXEXCH` macro to add `{MYCALL}`), WAE's QTC traffic is not supported, and Open
+Ukraine's serial that restarts on the high bands has to be set by hand with the serial offset.
 
 ### 3.3 RUN and S&P
 
@@ -1316,11 +1349,12 @@ of a contest will not silently put you back on `721`. **Opening a different log 
 it off**, so a log can never inherit another log's numbering; the number you typed is kept, so
 coming back to that log offers it filled in and you only need to tick the box again.
 
-> **The offset changes what you transmit, not what you store.** The log keeps its own unbroken
-> numbering: the journal's **Nr** column, the duplicate list, the CSV, ADIF `STX` and Cabrillo
-> all still show `721` for the QSO you sent `001` for. This is what lets one continuous log
-> carry a contest in the middle of it — but it does mean **a log submitted for that contest
-> needs its serials adjusted before you send it in**.
+> **The offset changes what you transmit, not the log's own numbering.** The journal's **Nr**
+> column, the duplicate list and the CSV still show `721` for the QSO you sent `001` for. This
+> is what lets one continuous log carry a contest in the middle of it. Each QSO also records
+> the exchange that actually went on the air, so the ADIF `STX`/`STX_STRING` and the Cabrillo
+> export carry `001`, ready to submit. QSOs logged before this was recorded (2026-12) still
+> export their log number there.
 
 ### 3.6 The RTTY palette
 
@@ -1847,7 +1881,22 @@ browser cannot take over a first one's PTT.
 
 ### 3.15 Export and backup
 
-Per-log **CSV** and **ADIF** exports are in the log manager. The whole database as a JSON
+Per-log **CSV**, **ADIF** and **CBR** (Cabrillo) exports are in the log manager.
+
+Each QSO stores the exchange it sent, without the report (`exchangeSent`, plus `serialSent`
+when the exchange has a number). ADIF writes it as `STX_STRING`, and `STX` holds the number
+only when there is one. The received exchange goes to `SRX_STRING`, and to `SRX` too when it
+is just a number (after any report typed in with it).
+
+The **Cabrillo** file is version 3.0 without a byte-order mark, one `QSO:` line per contact:
+frequency in kHz (from 50 MHz on the band, `50`, `144`…), mode `CW`/`PH`/`FM`/`RY`/`DG`, date,
+time, your call, report and exchange sent, their call, report and exchange received. The
+report columns are left out when the log does not send RST. The received exchange is split
+on spaces and dashes, so `599-001` and `599 001` give the same columns. The header carries
+`CONTEST:` made from the log's name, your call, the locator, the band and mode categories
+from the QSOs, and the defaults `SINGLE-OP`, `NON-ASSISTED`, `LOW`, `ONE`. **Check the
+`CONTEST:` name and the categories in a text editor before uploading**: every contest robot
+has its own names for them. The whole database as a JSON
 file — export and restore — and device-to-device sync are on the [LOGSYNC](#10-logsync)
 page. The button at the bottom right of QRPLog is **GIT LOG SYNC**; it replaced the old
 **BACKUP** button.

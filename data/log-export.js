@@ -15,6 +15,74 @@
  */
 (function (global) {
 
+  // ── Exchange: what a log sends ─────────────────────────────────────────────
+  //
+  // A log keeps its exchange in one string, log.defaultExchange, so every
+  // record ever written still reads the same way:
+  //   ''                  NONE
+  //   'NR' 'NRUTC' 'NRLOC' a typed exchange
+  //   'NRTXT:<text>'      serial number followed by a fixed text (VOLTA: zone)
+  //   'CQZ' / 'CQZ:<z>'   CQ zone -- the station's own from cty.dat, or <z>
+  //   'LOC4'              the first four characters of My locator (Makrothen)
+  //   anything else       STATIC: the text itself
+  // Whether the report goes out in front of it is log.exchNoRst (absent: it does).
+  const EXCH_PLAIN = ['NR', 'NRUTC', 'NRLOC', 'CQZ', 'LOC4'];
+
+  function parseExchange(de) {
+    const s = String(de == null ? '' : de);
+    if (s === '') return { type: '', text: '' };
+    if (EXCH_PLAIN.includes(s)) return { type: s, text: '' };
+    let m = /^NRTXT:(.*)$/.exec(s);
+    if (m) return { type: 'NRTXT', text: m[1].trim() };
+    m = /^CQZ:(.*)$/.exec(s);
+    if (m) return { type: 'CQZ', text: m[1].trim() };
+    return { type: 'STATIC', text: s };
+  }
+
+  // The inverse. A STATIC or CQZ with no text falls back to what an empty one
+  // means (NONE, the automatic zone); a STATIC text never gets a prefix, so a
+  // log written before NRTXT/CQZ existed reads back unchanged.
+  function encodeExchange(type, text) {
+    const t = String(text == null ? '' : text).trim();
+    if (type === 'NRTXT') return t ? 'NRTXT:' + t : 'NR';
+    if (type === 'CQZ')   return t ? 'CQZ:' + t : 'CQZ';
+    if (type === 'STATIC') return t;
+    return EXCH_PLAIN.includes(type) ? type : '';
+  }
+
+  function exchangeHasSerial(type) {
+    return type === 'NR' || type === 'NRUTC' || type === 'NRLOC' || type === 'NRTXT';
+  }
+
+  // cty.dat's zone for a call as contests write it: two digits.
+  function cqZoneText(z) {
+    const n = parseInt(z, 10);
+    return n >= 1 && n <= 40 ? String(n).padStart(2, '0') : '';
+  }
+
+  // What follows the report, as a list: ['001'], ['001','1430'], ['15'],
+  // ['001','DAN HNY']. A fixed text stays one element -- the macro engine
+  // joins RTTY's parts with dashes and must not put one inside the text.
+  //   o = { serial, utc: 'HHMM', myLocator, myZone }
+  function exchangeParts(spec, o) {
+    const opt = o || {};
+    const nr  = String(opt.serial || 1).padStart(3, '0');
+    const loc = String(opt.myLocator || '').trim().toUpperCase();
+    switch (spec && spec.type) {
+      case 'NR':     return [nr];
+      case 'NRUTC':  return [nr, opt.utc || ''];
+      case 'NRLOC':  return loc ? [nr, loc] : [nr];
+      case 'NRTXT':  return spec.text ? [nr, spec.text] : [nr];
+      case 'CQZ': {
+        const z = spec.text || cqZoneText(opt.myZone);
+        return z ? [z] : [];
+      }
+      case 'LOC4':   return loc.length >= 4 ? [loc.slice(0, 4)] : [];
+      case 'STATIC': return spec.text ? [spec.text] : [];
+      default:       return [];
+    }
+  }
+
   // ── CSV ────────────────────────────────────────────────────────────────────
 
   function escCsv(v) {
@@ -105,6 +173,37 @@
     return m === 'JS8' || m === 'JTTY' ? m : '';
   }
 
+  // A received exchange as the separate words it is made of: "599-001-1430",
+  // "599 15" and "15" all come apart the same way.
+  function splitExch(s) {
+    return String(s == null ? '' : s).trim().toUpperCase().split(/[\s-]+/).filter(Boolean);
+  }
+
+  function looksLikeRst(t) { return /^[1-5][1-9N]{2}$/.test(t); }
+
+  // The received exchange without a leading report the operator typed or
+  // clicked in along with it. Only when something follows it: a lone "599"
+  // may as well be serial number 599.
+  function rcvdExchTokens(exch) {
+    const t = splitExch(exch);
+    return t.length > 1 && looksLikeRst(t[0]) ? t.slice(1) : t;
+  }
+
+  // The serial number of a QSO, sent or received, for ADIF's numeric STX/SRX.
+  // A QSO logged before the sent exchange was recorded (no exchangeSent at
+  // all) keeps the number it always exported; one logged since carries
+  // serialSent only when its exchange had a number in it.
+  function adifStx(q) {
+    if (q.serialSent != null) return String(q.serialSent).padStart(3, '0');
+    if (q.exchangeSent != null) return '';
+    return String(q.qsoNumber).padStart(3, '0');
+  }
+
+  function adifSrx(q) {
+    const t = rcvdExchTokens(q.exchangeReceived);
+    return t.length === 1 && /^\d+$/.test(t[0]) ? t[0] : '';
+  }
+
   function qsoToAdif(q, stationCall, myLocator) {
     const fields = [
       adifField('FREQ',             freqToAdifMhz(q.frequencyHz)),
@@ -115,9 +214,11 @@
       adifField('MODE',             adifModeMap(q.mode)),
       adifField('SUBMODE',          adifSubmode(q.mode)),
       adifField('RST_SENT',         q.rstSent),
-      adifField('STX',              String(q.qsoNumber).padStart(3,'0')),
+      adifField('STX',              adifStx(q)),
+      adifField('STX_STRING',       q.exchangeSent),
       adifField('RST_RCVD',         q.rstReceived),
-      adifField('SRX',              q.exchangeReceived),
+      adifField('SRX',              adifSrx(q)),
+      adifField('SRX_STRING',       q.exchangeReceived),
       adifField('STATION_CALLSIGN', stationCall),
       adifField('MY_GRIDSQUARE',    myLocator),
       adifField('GRIDSQUARE',       q.locatorReceived || ''),
@@ -142,10 +243,112 @@
     }).join('');
   }
 
+  // ── Cabrillo 3.0 ───────────────────────────────────────────────────────────
+  //
+  // One log, as contest robots take it. The header carries what the log knows
+  // and plain defaults for the rest (single op, low power); the contest's own
+  // CONTEST: name and any other category are for the operator to correct in a
+  // text editor before uploading -- no robot agrees with another on those.
+
+  function cabrilloMode(mode) {
+    const m = (mode || '').toUpperCase();
+    if (m === 'CW' || m === 'CWR' || m === 'CW-R') return 'CW';
+    if (m === 'USB' || m === 'LSB' || m === 'AM') return 'PH';
+    if (m === 'FM') return 'FM';
+    if (m === 'RTTY' || m === 'RTTY-R' || m === 'RTTYR' || m === 'FSK') return 'RY';
+    return 'DG';
+  }
+
+  // kHz on HF; from 50 MHz up Cabrillo wants the band, not the frequency.
+  const CAB_VHF = [
+    [50e6, 54e6, '50'], [70e6, 71e6, '70'], [144e6, 148e6, '144'],
+    [222e6, 225e6, '222'], [420e6, 450e6, '432'], [902e6, 928e6, '902'],
+    [1240e6, 1300e6, '1.2G'],
+  ];
+  function cabrilloFreq(hz) {
+    const f = Number(hz) || 0;
+    for (const [lo, hi, name] of CAB_VHF) if (f >= lo && f <= hi) return name;
+    return String(Math.round(f / 1000));
+  }
+
+  function cabrilloBand(qsos) {
+    const bands = new Set(qsos.map(q => freqToBand(q.frequencyHz)));
+    if (bands.size !== 1) return 'ALL';
+    const b = [...bands][0];
+    if (b === '1.25m') return '222';
+    if (b === '70cm')  return '432';
+    if (b === '33cm')  return '902';
+    return b ? b.toUpperCase() : 'ALL';
+  }
+
+  function cabrilloCategoryMode(qsos) {
+    const modes = new Set(qsos.map(q => cabrilloMode(q.mode)));
+    if (modes.size !== 1) return 'MIXED';
+    return { CW: 'CW', PH: 'SSB', FM: 'FM', RY: 'RTTY', DG: 'DIGI' }[[...modes][0]];
+  }
+
+  // A QSO logged before the sent exchange was recorded: rebuilt from the log's
+  // exchange as it stands now, the way it would have been keyed.
+  function sentExchangeOf(q, log, myZone) {
+    if (q.exchangeSent != null) return q.exchangeSent;
+    return exchangeParts(parseExchange(log.defaultExchange), {
+      serial: q.qsoNumber, utc: String(q.timeOnUtc || '').replace(':', ''),
+      myLocator: log.myLocator, myZone,
+    }).join(' ');
+  }
+
+  // opts.myZone: the station's CQ zone, for a CQZ log's QSOs that predate it.
+  function cabrilloFromQsos(qsos, log, opts) {
+    const o     = opts || {};
+    const noRst = !!log.exchNoRst;
+    const myCall = String(log.stationCall || '').toUpperCase();
+
+    const rows = qsos.map(q => {
+      const sent = splitExch(sentExchangeOf(q, log, o.myZone));
+      const rcvd = noRst ? splitExch(q.exchangeReceived) : rcvdExchTokens(q.exchangeReceived);
+      return {
+        head: ['QSO:', cabrilloFreq(q.frequencyHz), cabrilloMode(q.mode),
+               q.qsoDateUtc || '', String(q.timeOnUtc || '').replace(':', ''), myCall],
+        sent: noRst ? sent : [q.rstSent || '599'].concat(sent),
+        call: String(q.call || '').toUpperCase(),
+        rcvd: noRst ? rcvd : [q.rstReceived || '599'].concat(rcvd),
+      };
+    });
+    const nSent = Math.max(0, ...rows.map(r => r.sent.length));
+    const nRcvd = Math.max(0, ...rows.map(r => r.rcvd.length));
+    const pad   = (a, n) => a.concat(Array(n - a.length).fill(''));
+    const cells = rows.map(r => r.head.concat(pad(r.sent, nSent), [r.call], pad(r.rcvd, nRcvd)));
+    const width = [];
+    cells.forEach(c => c.forEach((v, i) => { width[i] = Math.max(width[i] || 0, v.length); }));
+    // Numbers right-aligned in their column (the frequency), the rest left.
+    const lines = cells.map(c => c.map((v, i) =>
+      i === 1 ? v.padStart(width[i]) : v.padEnd(width[i])).join(' ').replace(/\s+$/, ''));
+
+    const contest = String(log.contestName || '').toUpperCase()
+      .replace(/\s+/g, '-').replace(/[^A-Z0-9-]/g, '');
+    const header = [
+      'START-OF-LOG: 3.0',
+      'CREATED-BY: WIFILT-Log',
+      'CONTEST: ' + contest,
+      'CALLSIGN: ' + myCall,
+      'CATEGORY-OPERATOR: SINGLE-OP',
+      'CATEGORY-ASSISTED: NON-ASSISTED',
+      'CATEGORY-BAND: ' + cabrilloBand(qsos),
+      'CATEGORY-MODE: ' + cabrilloCategoryMode(qsos),
+      'CATEGORY-POWER: LOW',
+      'CATEGORY-TRANSMITTER: ONE',
+    ];
+    if (log.myLocator) header.push('GRID-LOCATOR: ' + String(log.myLocator).toUpperCase());
+    return header.concat(lines, ['END-OF-LOG:']).join('\r\n') + '\r\n';
+  }
+
   global.LogExport = {
     escCsv, CSV_HEADERS, qsoToCsvRow, csvFromQsos,
     adifField, freqToAdifMhz, freqToBand, adifModeMap, adifSubmode,
     qsoToAdif, adifHeader, adifFromQsos,
+    parseExchange, encodeExchange, exchangeHasSerial, cqZoneText, exchangeParts,
+    splitExch, rcvdExchTokens,
+    cabrilloMode, cabrilloFreq, cabrilloFromQsos,
   };
 
 })(typeof window !== 'undefined' ? window : globalThis);

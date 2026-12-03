@@ -385,6 +385,66 @@ const PAGE_SCRIPT = `
     const okE = await LogDB.getQso(ok.id);
     check("editing the call recomputes its DXCC", okE.call === "VO1AW" && okE.dxcc && okE.dxcc.country === "Canada",
       JSON.stringify(okE.dxcc));
+
+    // ---- 12. RTTY contest exchanges (2026-12): CQ ZONE, Send RST, NR+TEXT ----
+    LogManager.closeModal(); await sleep(200);
+    await openMgr();
+    type($("lmContest"), "OK DX RTTY");
+    type($("lmMyCall"), "OK1HRA");
+    pick($("lmExchType"), "CQZ");
+    await sleep(150);
+    check("CQ ZONE unfolds the text row as Zone",
+      $("lmStaticRow").style.display !== "none" && $("lmExchStaticLabel").textContent === "Zone",
+      $("lmExchStaticLabel").textContent);
+    check("the zone placeholder is OK1HRA's own (15)", /^15 /.test($("lmExchStatic").placeholder),
+      $("lmExchStatic").placeholder);
+    check("preview: report + zone", $("lmExchPreviewText").textContent === "5NN 15",
+      $("lmExchPreviewText").textContent);
+    $("lmSendRst").checked = false;
+    $("lmSendRst").dispatchEvent(new Event("change", {bubbles: true}));
+    check("preview without the report", $("lmExchPreviewText").textContent === "15",
+      $("lmExchPreviewText").textContent);
+    await save();
+    const zl = LogManager.getActiveLog();
+    check("CQ ZONE + no RST stored", zl && zl.contestName === "OK DX RTTY" &&
+      zl.defaultExchange === "CQZ" && zl.exchNoRst === true, JSON.stringify(zl && [zl.defaultExchange, zl.exchNoRst]));
+    await openMgr();
+    const zrow = document.querySelector('[data-act="edit"][data-id="' + zl.id + '"]').closest(".lm-log-row");
+    check("the log list says CQZ (no RST)", /CQZ \\(no RST\\)/.test(zrow.textContent), zrow.textContent);
+    $("lmClose").click(); await sleep(200);
+
+    const zk = await keyExch("W1AW");
+    check("CW keys just the zone with the report off", zk === "W1AW 15", zk);
+    type($("inpExch"), "05");
+    $("inpExch").dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+    await sleep(800);
+    const zq = (await LogDB.getQsosForLog(zl.id))[0];
+    check("the QSO records the sent exchange, no serial",
+      zq && zq.exchangeSent === "15" && zq.serialSent === undefined,
+      JSON.stringify(zq && [zq.exchangeSent, zq.serialSent]));
+    const cab = await LogManager.exportCabrillo(zl);
+    check("Cabrillo: header and the QSO without report columns",
+      /^START-OF-LOG: 3\\.0\\r\\n/.test(cab) && /CONTEST: OK-DX-RTTY\\r\\n/.test(cab) &&
+      /QSO: 14025 CW \\d{4}-\\d\\d-\\d\\d \\d{4} OK1HRA 15 W1AW 05\\r\\n/.test(cab), cab);
+
+    // Back into the editor: the stored form reads back, then becomes NR+TEXT.
+    await openMgr();
+    await clickEdit(zl.id);
+    check("CQ ZONE and Send RST off read back",
+      $("lmExchType").value === "CQZ" && $("lmExchStatic").value === "" && !$("lmSendRst").checked,
+      $("lmExchType").value + "/" + $("lmExchStatic").value + "/" + $("lmSendRst").checked);
+    pick($("lmExchType"), "NRTXT");
+    type($("lmExchStatic"), "15");
+    $("lmSendRst").checked = true;
+    $("lmSendRst").dispatchEvent(new Event("change", {bubbles: true}));
+    check("changing the exchange of a log with QSOs warns", !$("lmExchNote").hidden, $("lmExchNote").textContent);
+    await save();
+    const vl = LogManager.getActiveLog();
+    check("NR+TEXT stored, report back on", vl.defaultExchange === "NRTXT:15" && vl.exchNoRst === undefined,
+      JSON.stringify([vl.defaultExchange, vl.exchNoRst]));
+    $("lmClose").click(); await sleep(200);
+    const vk = await keyExch("I2ABC");
+    check("CW keys report, number and the text (VOLTA)", /^I2ABC 5nn TT2 15$/i.test(vk), vk);
   } catch (error) {
     check("the harness ran to the end", false, String(error && error.stack || error));
   }

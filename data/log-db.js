@@ -100,6 +100,8 @@
       nextQsoNumber:   opts.startQsoNumber || 1,
       active:          true,
     };
+    // Only written when on: absent means the report goes out (log-export.js).
+    if (opts.exchNoRst) log.exchNoRst = true;
     return tx('logs', 'readwrite', s => s.put(log)).then(() => log);
   }
 

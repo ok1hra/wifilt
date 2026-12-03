@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
-// The QRPlog's CSV and ADIF exports, run in node against a fixed fixture and
+// The QRPlog's CSV, ADIF and Cabrillo exports, run in node against a fixed fixture and
 // compared byte for byte with a golden file.
 //
 // The export code was moved out of log.js into data/log-export.js so that the
@@ -39,7 +39,8 @@ const LogDB = {
 // shownDxcc() lives outside the export section (log.js, 2026-11-15): which
 // country a QSO shows is the DXCC table's business and dxcc-lookup-test.js's,
 // not this file's -- here the stored block goes out as it is, as it always did.
-const ctx = { LogDB, console, window: {}, shownDxcc: q => q.dxcc || null };
+// myCqZone() likewise (the CQ ZONE exchange's automatic zone, from dxcc.js).
+const ctx = { LogDB, console, window: {}, shownDxcc: q => q.dxcc || null, myCqZone: () => "15" };
 ctx.global = ctx.window;
 vm.createContext(ctx);
 
@@ -50,7 +51,7 @@ if (fs.existsSync(exportJs)) {
 }
 vm.runInContext(
   "var __exp = (function(){\n" + logJs.slice(start, end) +
-  "\nreturn { exportCsv: exportCsv, exportAdif: exportAdif };})();",
+  "\nreturn { exportCsv: exportCsv, exportAdif: exportAdif, exportCabrillo: exportCabrillo };})();",
   ctx, { filename: "log.js(export section)" });
 
 (async () => {
@@ -58,6 +59,7 @@ vm.runInContext(
   for (const log of fixture.stores.logs) {
     out += "=== CSV " + log.id + "\n" + await ctx.__exp.exportCsv(log) + "\n";
     out += "=== ADIF " + log.id + "\n" + await ctx.__exp.exportAdif(log) + "\n";
+    out += "=== CABRILLO " + log.id + "\n" + await ctx.__exp.exportCabrillo(log) + "\n";
   }
   if (process.argv.includes("--write")) {
     fs.writeFileSync(golden, out);

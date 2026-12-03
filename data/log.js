@@ -118,8 +118,28 @@
     });
   }
 
-  function _triggerDownload(content, filename, mime) {
-    const blob = new Blob(['﻿' + content], { type: mime });
+  // ── Cabrillo export ────────────────────────────────────────────────────────
+
+  function exportCabrillo(logObj) {
+    return LogDB.getQsosForLog(logObj.id).then(qsos => {
+      qsos.sort((a,b) => a.qsoNumber - b.qsoNumber);
+      return LogExport.cabrilloFromQsos(qsos, logObj, { myZone: myCqZone(logObj) });
+    });
+  }
+
+  // No BOM: contest robots read the first line as the START-OF-LOG tag and a
+  // BOM in front of it gets the whole file rejected.
+  function downloadCabrillo(logObj) {
+    exportCabrillo(logObj).then(cab => {
+      const date = logObj.createdAtUtc.slice(0, 10);
+      const name = date + '-' + logObj.contestName.replace(/[^A-Z0-9]/gi,'') + '.log';
+      _triggerDownload(cab, name, 'text/plain;charset=utf-8;', { bom: false });
+    });
+  }
+
+  function _triggerDownload(content, filename, mime, opts) {
+    const bom  = !(opts && opts.bom === false);
+    const blob = new Blob([(bom ? '\ufeff' : '') + content], { type: mime });
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
     a.href     = url;
@@ -251,12 +271,22 @@
                 <option value="NRUTC">NR+UTC</option>
                 <option value="NRLOC">NR+LOC (6m and up)</option>
                 <option value="STATIC">STATIC</option>
+                <option value="NRTXT">NR+TEXT</option>
+                <option value="CQZ">CQ ZONE</option>
+                <option value="LOC4">GRID4</option>
               </select>
             </div>
             <div class="lm-exch-note" id="lmExchNote" hidden></div>
             <div class="lm-row" id="lmStaticRow" style="display:none">
-              <span>Exch value</span>
-              <input id="lmExchStatic" maxlength="20" placeholder="e.g. SK1, 14, A">
+              <span id="lmExchStaticLabel">Exch value</span>
+              <input id="lmExchStatic" maxlength="30" placeholder="e.g. SK1, 14, A">
+            </div>
+            <div class="lm-row lm-row-check">
+              <span>Report</span>
+              <label class="lm-check-wrap">
+                <input type="checkbox" id="lmSendRst" checked>
+                <span class="lm-check-text">Send RST in front of the exchange &nbsp;(off: BARTG Sprint, NAQP, Makrothen)</span>
+              </label>
             </div>
             <div class="lm-row" id="lmExchPreviewRow">
               <span class="lm-preview-label">Preview</span>
@@ -324,7 +354,7 @@
         const loc  = document.getElementById('lmLoc');
         if (call && !call.value.trim() && station.call) call.value = station.call;
         if (loc && !loc.value.trim() && station.grid) loc.value = station.grid;
-        _updateExchPreview();
+        _onExchTypeChange();        // the CQ zone placeholder follows the call
       }).catch(() => {});
     }
 
@@ -336,6 +366,11 @@
     });
     document.getElementById('lmLoc').addEventListener('input', _updateExchPreview);
     document.getElementById('lmCwAbbrev').addEventListener('change', _updateExchPreview);
+    document.getElementById('lmSendRst').addEventListener('change', () => {
+      _updateExchPreview();
+      _updateExchNote();
+    });
+    document.getElementById('lmMyCall').addEventListener('input', _onExchTypeChange);
     document.getElementById('lmExchHelpBtn').addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
@@ -396,13 +431,14 @@
       // undefined counts as on, the same rule the macro engine applies
       document.getElementById('lmCwAbbrev').checked = log.cwAbbrev !== false;
 
-      // Inverse of the submit handler: the record holds either a type name or
-      // the static text itself -- 'STATIC' is never stored.
-      const de    = log.defaultExchange || '';
-      const known = ['NR', 'NRUTC', 'NRLOC'].includes(de);
-      document.getElementById('lmExchType').value   = de === '' ? '' : (known ? de : 'STATIC');
-      document.getElementById('lmExchStatic').value = (de === '' || known) ? '' : de;
-      _onExchTypeChange();          // unfolds the STATIC row and redraws the preview
+      // Inverse of the submit handler (LogExport.parseExchange/encodeExchange):
+      // the record holds a type name, a prefixed type with its text, or the
+      // static text itself -- 'STATIC' is never stored.
+      const spec = LogExport.parseExchange(log.defaultExchange);
+      document.getElementById('lmExchType').value   = spec.type;
+      document.getElementById('lmExchStatic').value = spec.text;
+      document.getElementById('lmSendRst').checked  = !log.exchNoRst;
+      _onExchTypeChange();          // unfolds the text row and redraws the preview
       document.getElementById('lmContest').focus();
     } else {
       const form = document.getElementById('lmNewForm');
@@ -428,12 +464,14 @@
     const log = _editingLogId ? _allLogs.find(l => l && l.id === _editingLogId) : null;
     if (!log) { note.hidden = true; return; }
 
-    const typeEl   = document.getElementById('lmExchType');
-    const staticEl = document.getElementById('lmExchStatic');
-    const next     = typeEl.value === 'STATIC' ? staticEl.value.trim() : typeEl.value;
-    const count    = _editingQsoCount();
+    const next   = _formExchange();
+    const noRst  = !document.getElementById('lmSendRst').checked;
+    const count  = _editingQsoCount();
 
-    if (next === (log.defaultExchange || '') || count === 0) { note.hidden = true; return; }
+    if ((next === (log.defaultExchange || '') && noRst === !!log.exchNoRst) || count === 0) {
+      note.hidden = true;
+      return;
+    }
     note.textContent = '\u25b2 ' + count + ' QSO already logged with the old format (' +
                        _exchDisplayLabel(log.defaultExchange) + ')';
     note.hidden = false;
@@ -441,18 +479,51 @@
 
   // ── Exchange type helpers ──────────────────────────────────────────────────
 
-  function _exchDisplayLabel(de) {
-    if (!de) return 'NONE';
-    if (de === 'NR')    return 'NR';
-    if (de === 'NRUTC') return 'NR+UTC';
-    if (de === 'NRLOC') return 'NR+LOC';
-    return de;
+  function _exchDisplayLabel(de, noRst) {
+    const spec = LogExport.parseExchange(de);
+    const label = spec.type === ''      ? 'NONE'
+                : spec.type === 'NRUTC' ? 'NR+UTC'
+                : spec.type === 'NRLOC' ? 'NR+LOC'
+                : spec.type === 'NRTXT' ? 'NR+' + spec.text
+                : spec.type === 'CQZ'   ? 'CQZ' + (spec.text ? ' ' + spec.text : '')
+                : spec.type === 'LOC4'  ? 'GRID4'
+                : spec.type === 'STATIC' ? spec.text
+                : spec.type;
+    return noRst && spec.type !== '' ? label + ' (no RST)' : label;
   }
+
+  // The exchange the form describes, as the log record stores it.
+  function _formExchange() {
+    return LogExport.encodeExchange(document.getElementById('lmExchType').value,
+                                    document.getElementById('lmExchStatic').value);
+  }
+
+  const _myCqZone = call => cqZoneOfCall(call);   // log.js, by macroCtx()
+
+  // The call the form's exchange belongs to: the log being edited keeps its
+  // own (the field is hidden then), a new one takes what is typed.
+  function _formCall() {
+    const log = _editingLogId ? _allLogs.find(l => l && l.id === _editingLogId) : null;
+    return log ? (log.stationCall || '') : document.getElementById('lmMyCall').value.trim();
+  }
+
+  const _EXCH_TEXT_ROW = {
+    STATIC: { label: 'Exch value', ph: 'e.g. SK1, 14, A' },
+    NRTXT:  { label: 'Text after NR', ph: 'e.g. 15 (VOLTA zone), M, TRC' },
+    CQZ:    { label: 'Zone', ph: '' },        // placeholder: the automatic zone
+  };
 
   function _onExchTypeChange() {
     const type = document.getElementById('lmExchType').value;
     const row  = document.getElementById('lmStaticRow');
-    if (row) row.style.display = (type === 'STATIC') ? '' : 'none';
+    const cfg  = _EXCH_TEXT_ROW[type];
+    if (row) row.style.display = cfg ? '' : 'none';
+    if (cfg) {
+      document.getElementById('lmExchStaticLabel').textContent = cfg.label;
+      document.getElementById('lmExchStatic').placeholder = type === 'CQZ'
+        ? (_myCqZone(_formCall()) || 'zone') + ' (auto)'
+        : cfg.ph;
+    }
     _updateExchPreview();
     _updateExchNote();
   }
@@ -475,7 +546,11 @@
     const loc    = locEl    ? locEl.value.trim()    : '';
     const stat   = staticEl ? staticEl.value.trim() : '';
     const abbrev = abbrevEl ? abbrevEl.checked       : true;
-    const rst    = abbrev ? '5NN' : '599';
+    const sendRstEl = document.getElementById('lmSendRst');
+    const noRst  = sendRstEl ? !sendRstEl.checked : false;
+    // With the report off the preview starts at the exchange itself; a single
+    // leading space left by the empty report is trimmed below.
+    const rst    = noRst ? '' : (abbrev ? '5NN' : '599');
     const nr     = _cwNum(1, abbrev);
     let text = '';
     let warn = false;
@@ -494,7 +569,18 @@
     } else if (type === 'STATIC') {
       if (!stat) { text = rst + ' ⚠ enter exchange'; warn = true; }
       else        { text = rst + ' ' + stat; }
+    } else if (type === 'NRTXT') {
+      if (!stat) { text = rst + ' ' + nr + ' ⚠ enter text'; warn = true; }
+      else        { text = rst + ' ' + nr + ' ' + stat; }
+    } else if (type === 'CQZ') {
+      const z = stat || _myCqZone(_formCall());
+      if (!z) { text = rst + ' ⚠ zone unknown — enter it'; warn = true; }
+      else     { text = rst + ' ' + z; }
+    } else if (type === 'LOC4') {
+      if (loc.length < 4) { text = rst + ' ⚠ set locator'; warn = true; }
+      else                { text = rst + ' ' + loc.slice(0, 4).toUpperCase(); }
     }
+    text = text.trim();
 
     previewEl.textContent = text;
     previewEl.classList.toggle('lm-exch-preview-warn', warn);
@@ -517,7 +603,15 @@
         <dt>NR+LOC <small>(6m and up)</small></dt>
         <dd>Sequential number plus your Maidenhead locator (e.g. 001 JO70FD). Standard for VHF/UHF contests. Locator is taken from the <em>My locator</em> field.</dd>
         <dt>STATIC</dt>
-        <dd>A fixed text you define (e.g. zone, district, region). Used in contests where the exchange does not change between QSOs.</dd>
+        <dd>A fixed text you define (e.g. zone, district, region, age). Used in contests where the exchange does not change between QSOs (JARL: age, IG-RY: year licensed).</dd>
+        <dt>NR+TEXT</dt>
+        <dd>Sequential number followed by a fixed text (e.g. 001 15). VOLTA (number + CQ zone), SARTG New Year (number + name + greeting), club members' suffix.</dd>
+        <dt>CQ ZONE</dt>
+        <dd>Your CQ zone, looked up from your callsign (cty.dat). Type a zone to override it, e.g. when portable, or a W/VE zone plus state for CQ WW. OK DX RTTY, CQ WW RTTY.</dd>
+        <dt>GRID4</dt>
+        <dd>The first four characters of <em>My locator</em> (e.g. JO70). Makrothen &mdash; together with Send RST off.</dd>
+        <dt>Send RST</dt>
+        <dd>Off: the report is left out of the exchange altogether (BARTG Sprint, NAQP, Makrothen). The macro placeholder {RSTS} is then empty too.</dd>
       </dl>`;
     document.body.appendChild(d);
     document.getElementById('lmExchHelpClose').addEventListener('click', e => {
@@ -565,12 +659,13 @@
     row.innerHTML = `
         <div class="lm-log-info">
           <span class="lm-log-name">${_esc(log.contestName)}</span>
-          <span class="lm-log-meta">${_esc(log.stationCall)}${log.myLocator ? ' | ' + _esc(log.myLocator) : ''} | ${_esc(_exchDisplayLabel(log.defaultExchange))} | #${count}</span>
+          <span class="lm-log-meta">${_esc(log.stationCall)}${log.myLocator ? ' | ' + _esc(log.myLocator) : ''} | ${_esc(_exchDisplayLabel(log.defaultExchange, log.exchNoRst))} | #${count}</span>
         </div>
         <div class="lm-log-btns">
           ${!isActive ? `<button class="lm-btn lm-btn-sm" data-act="open" data-id="${_esc(log.id)}">Open</button>` : '<span class="lm-active-tag">active</span>'}
           <button class="lm-btn lm-btn-sm lm-btn-export" data-act="csv"  data-id="${_esc(log.id)}">CSV</button>
           <button class="lm-btn lm-btn-sm lm-btn-export" data-act="adif" data-id="${_esc(log.id)}">ADIF</button>
+          <button class="lm-btn lm-btn-sm lm-btn-export" data-act="cbr"  data-id="${_esc(log.id)}" title="Cabrillo 3.0 -- check CONTEST: and the categories before uploading">CBR</button>
           <button class="lm-btn lm-btn-sm"               data-act="edit" data-id="${_esc(log.id)}">Edit</button>
           <button class="lm-btn lm-btn-sm lm-btn-del"    data-act="del"  data-id="${_esc(log.id)}">Del</button>
         </div>
@@ -747,6 +842,8 @@
       LogDB.getLog(id).then(log => { if (log) downloadCsv(log); });
     } else if (act === 'adif') {
       LogDB.getLog(id).then(log => { if (log) downloadAdif(log); });
+    } else if (act === 'cbr') {
+      LogDB.getLog(id).then(log => { if (log) downloadCabrillo(log); });
     } else if (act === 'edit') {
       LogDB.getLog(id).then(log => {
         if (!log) return;
@@ -838,14 +935,12 @@
     const myLocator      = document.getElementById('lmLoc').value.trim();
     const startQsoNumber = parseInt(document.getElementById('lmStartNr').value, 10) || 1;
     const cwAbbrev       = document.getElementById('lmCwAbbrev').checked;
-    const exchType       = document.getElementById('lmExchType').value;
-    const defaultExchange = exchType === 'STATIC'
-      ? (document.getElementById('lmExchStatic').value.trim())
-      : exchType;
+    const defaultExchange = _formExchange();
+    const exchNoRst      = !document.getElementById('lmSendRst').checked;
 
     if (!contestName || !stationCall) return;
 
-    LogDB.createLog({ contestName, stationCall, defaultExchange, myLocator, startQsoNumber, cwAbbrev })
+    LogDB.createLog({ contestName, stationCall, defaultExchange, exchNoRst, myLocator, startQsoNumber, cwAbbrev })
       .then(log => {
         activateLog(log);
         closeModal();
@@ -857,10 +952,8 @@
     const contestName = document.getElementById('lmContest').value.trim();
     const myLocator   = document.getElementById('lmLoc').value.trim();
     const cwAbbrev    = document.getElementById('lmCwAbbrev').checked;
-    const exchType    = document.getElementById('lmExchType').value;
-    const defaultExchange = exchType === 'STATIC'
-      ? document.getElementById('lmExchStatic').value.trim()
-      : exchType;
+    const defaultExchange = _formExchange();
+    const exchNoRst   = !document.getElementById('lmSendRst').checked;
     if (!contestName) return;
 
     const id     = _editingLogId;
@@ -894,6 +987,10 @@
       if (!log) return;
       log.contestName     = contestName;
       log.defaultExchange = defaultExchange;
+      // Absent means the report is sent: a log never switched off stays as it
+      // was written, byte for byte, through GIT SYNC as well.
+      if (exchNoRst) log.exchNoRst = true;
+      else           delete log.exchNoRst;
       log.myLocator       = myLocator;
       log.cwAbbrev        = cwAbbrev;
       return LogDB.updateLog(log).then(() => {
@@ -933,7 +1030,7 @@
   global.LogManager = {
     getActiveLog, onLogChanged, activateLog, restoreActiveLog,
     bumpQsoNumber, openModal, closeModal,
-    downloadCsv, downloadAdif, exportCsv,
+    downloadCsv, downloadAdif, downloadCabrillo, exportCsv, exportCabrillo,
   };
 
 }(window));
@@ -1024,12 +1121,12 @@
   const MACRO_VAR_HELP = [
     { tok: 'MYCALL', desc: 'Your own callsign' },
     { tok: 'DXCALL', desc: 'The station you are working' },
-    { tok: 'RSTS',   desc: 'Sent report (5NN-style on CW, plain digits on RTTY)' },
+    { tok: 'RSTS',   desc: 'Sent report (5NN-style on CW, plain digits on RTTY); empty when the log sends no RST' },
     { tok: 'NR',     desc: 'Your own serial number' },
     { tok: 'PREVNR', desc: 'Previous serial number (TXEXCHSP2 "give it again")' },
     { tok: 'LOC',    desc: 'Your own locator' },
     { tok: 'UTC',    desc: 'Current UTC time, HHMM' },
-    { tok: 'EXCH',   desc: 'The full exchange payload for the log’s exchange type (NR / NR-UTC / NR+LOC / free text) — on RTTY this already includes the report' },
+    { tok: 'EXCH',   desc: 'The full exchange payload for the log’s exchange type (NR / NR-UTC / NR+LOC / NR+TEXT / CQ zone / GRID4 / free text) — on RTTY this already includes the report' },
     { tok: 'TU',     desc: '"tu" where today’s logic would add a confirmation word, otherwise empty' },
   ];
 
@@ -1163,13 +1260,35 @@
 
     let EXCH = '';
     let TU   = '';
+    const noRst = !!ctx.noRst;
 
     if (type === 'TXEXCH' || type === 'TXEXCHSP' || type === 'TXEXCHSP2') {
       const usePrev = type === 'TXEXCHSP2';
       const nStr    = usePrev ? String(prevN).padStart(3, '0') : String(ctx.qsoNumber || 1).padStart(3, '0');
       const nCw     = usePrev ? prevNr : nr;
+      const t       = ctx.exchangeType;
 
-      if (mg === 'JTTY') {
+      if (noRst || t === 'NRTXT' || t === 'CQZ' || t === 'LOC4') {
+        // The exchanges added for RTTY contests (2026-12), and any exchange
+        // with the report switched off. The older four below keep their exact
+        // historical shapes; these are built from the same parts the log
+        // records as sent (LogExport.exchangeParts), joined the way each mode
+        // joins: RTTY with dashes, JTTY and CW with spaces.
+        const parts = LogExport.exchangeParts(
+          { type: t, text: ctx.exchangeText || '' },
+          { serial: usePrev ? prevN : (ctx.qsoNumber || 1), utc: utcHHMM(),
+            myLocator: loc, myZone: ctx.myZone });
+        if (mg === 'CW' && LogExport.exchangeHasSerial(t)) {
+          // CW abbreviates the number, nothing else: a zone stays digits.
+          parts[0] = nCw;
+          if (t === 'NRUTC') parts.splice(0, 2, nCw + '-' + utcHHMMcw(abbrev));
+        }
+        const rstPart = noRst ? [] : [rstPlain];
+        EXCH = mg === 'RTTY' ? rstPart.concat(parts).join('-')
+             : mg === 'JTTY' ? rstPart.concat(parts).join(' ')
+             : parts.join(' ');               // CW: the report is {RSTS}
+        if (mg === 'CW' && !parts.length && (type === 'TXEXCHSP' || type === 'TXEXCHSP2')) TU = 'tu';
+      } else if (mg === 'JTTY') {
         // Space-separated, so "599 001" packs into one SERIAL frame and a
         // grid or time follows as its own atom (jtty-codec.js packText).
         EXCH = ctx.exchangeType === 'NRUTC' ? (rstPlain + ' ' + nStr + ' ' + utcHHMM())
@@ -1207,7 +1326,8 @@
     }
 
     return {
-      MYCALL: myCall, DXCALL: dxCall, RSTS: mg === 'RTTY' || mg === 'JTTY' ? rstPlain : rstCw,
+      MYCALL: myCall, DXCALL: dxCall,
+      RSTS: noRst ? '' : (mg === 'RTTY' || mg === 'JTTY' ? rstPlain : rstCw),
       NR: nr, PREVNR: prevNr, LOC: loc, UTC: utc, EXCH: EXCH, TU: TU,
     };
   }
@@ -1236,7 +1356,10 @@
     const group = macroStore[mg.toLowerCase()] || MacroDefaults[mg.toLowerCase()];
     const tpl = (group && group[type]) || '';
     if (!tpl) return '';
-    return renderTemplate(tpl, computeMacroVars(type, mg, ctx));
+    const out = renderTemplate(tpl, computeMacroVars(type, mg, ctx));
+    // A CW template that starts with {RSTS} keys a word space first when the
+    // log sends no report. RTTY's leading "\r\n " is deliberate and stays.
+    return mg === 'CW' ? out.replace(/^ +/, '') : out;
   }
 
   // ── Send a macro via HTTP POST /cmd ───────────────────────────────────────
@@ -1313,6 +1436,9 @@ const app = {
   // carrying it was successfully transmitted. The log records this, not the
   // field — editing the field afterwards cannot rewrite what was already sent.
   rstSentTx:  '',
+  // And the exchange that went with it, {text, serial} (sentExchangeFor()):
+  // the log's exchangeSent/serialSent, which ADIF and Cabrillo export.
+  exchSentTx: null,
 
   // Which QSO the capture above belongs to. Incremented whenever the reports are
   // reset (a QSO logged, or a QSO abandoned). The acknowledgement of a macro is
@@ -1443,6 +1569,7 @@ function resetRstFields() {
 function resetReportsForNewQso() {
   resetRstFields();
   app.rstSentTx = '';
+  app.exchSentTx = null;
   app.qsoGeneration++;
 }
 
@@ -2515,18 +2642,32 @@ function txSerial(log, n) {
 
 // ── Macro context builder ─────────────────────────────────────────────────────
 
+// A station's CQ zone from cty.dat (dxcc.js), two digits, or '' when the call
+// is not in the table -- the CQ ZONE exchange then asks for one in the dialog.
+function cqZoneOfCall(call) {
+  const d = call && window.DXCC ? DXCC.lookupDxcc(call) : null;
+  return d ? LogExport.cqZoneText(d.cqZone) : '';
+}
+
+function myCqZone(log) { return cqZoneOfCall(log && log.stationCall); }
+
 function macroCtx(overrides) {
   const log    = LogManager.getActiveLog() || {};
   const trxIdx = app.activeTrx - 1;
-  const de     = log.defaultExchange || '';
+  const spec   = LogExport.parseExchange(log.defaultExchange);
   const nr     = txSerial(log, log.nextQsoNumber || 1);
   return Object.assign({
     mode:         app.mode,
     freqHz:       app.frequency,
     stationCall:  log.stationCall  || '',
     call:         inpCall.value.trim(),
-    exchangeType: ['NR','NRUTC','NRLOC'].includes(de) ? de : 'STATIC',
-    exchange:     de,
+    // NONE counts as STATIC with no text, as it always has.
+    exchangeType: spec.type || 'STATIC',
+    exchangeText: spec.text,
+    // The free text the older STATIC branch sends (NONE: '').
+    exchange:     spec.type === 'STATIC' ? spec.text : '',
+    noRst:        !!log.exchNoRst,
+    myZone:       myCqZone(log),
     // Never empty: rstDefault() has nothing to say about UNK, and a mode that
     // cannot be read is still a mode nothing gets keyed in, so the value is only
     // ever a placeholder for the preview.
@@ -2544,6 +2685,21 @@ function macroCtx(overrides) {
 
 // Macros that put the sent report on the air. CQ and TU do not carry one.
 const RST_BEARING_MACROS = ['TXEXCH', 'TXEXCHSP', 'TXEXCHSP2'];
+
+// The exchange one of those macros put on the air, as the QSO records it:
+// {text: '001 1430', serial: 1} -- without the report, words separated by
+// spaces whatever the mode joined them with, the number undecorated by CW's
+// T/N. serial is null when the exchange carries no number.
+function sentExchangeFor(ctx, macroType) {
+  const t      = ctx.exchangeType;
+  const serial = macroType === 'TXEXCHSP2' ? ctx.prevQsoNumber : ctx.qsoNumber;
+  const parts  = LogExport.exchangeParts({ type: t, text: ctx.exchangeText || '' }, {
+    serial, utc: utcHHMM(), myLocator: ctx.myLocator, myZone: ctx.myZone });
+  // CW's NR and NR+UTC carry the locator on 6 m and up (computeMacroVars).
+  if (!ctx.noRst && (t === 'NR' || t === 'NRUTC') && ctx.freqHz > 49_000_000 &&
+      LogMacros.modeGroup(ctx.mode) === 'CW' && ctx.myLocator) parts.push(ctx.myLocator);
+  return { text: parts.join(' '), serial: LogExport.exchangeHasSerial(t) ? serial : null };
+}
 
 function sendMacroText(macroType) {
   if (!window.LogMacros) return;
@@ -2574,6 +2730,7 @@ function sendMacroText(macroType) {
       if (!RST_BEARING_MACROS.includes(macroType)) return;
       if (gen !== app.qsoGeneration) return;
       app.rstSentTx = ctx.rstSent;
+      app.exchSentTx = sentExchangeFor(ctx, macroType);
     }).catch(error => showHint(String(error.message || error)));
     return;
   }
@@ -2596,6 +2753,7 @@ function sendMacroText(macroType) {
       if (!RST_BEARING_MACROS.includes(macroType)) return;
       if (gen !== app.qsoGeneration) return;
       app.rstSentTx = ctx.rstSent;
+      app.exchSentTx = sentExchangeFor(ctx, macroType);
     }).catch(error => showHint(String(error.message || error)));
     return;
   }
@@ -2633,6 +2791,7 @@ function sendMacroText(macroType) {
     // screen.
     if (gen !== app.qsoGeneration) return;
     app.rstSentTx = ctx.rstSent;
+    app.exchSentTx = sentExchangeFor(ctx, macroType);
   });
 }
 
@@ -2787,8 +2946,11 @@ function sendAsJtty(text, profile) {
 // exchange is RTTY Roundup's "599 <serial>", one frame instead of two. A free
 // exchange stays Unknown -- Roundup would turn "599 05" (a zone) into a serial.
 // Field Day's class/section needs no profile to be compact.
+// The exchanges added for RTTY contests and any exchange sent without a
+// report stay Unknown too: Roundup's packing assumes "599 <serial>".
 function jttyProfileFor(ctx) {
   const t = ctx && ctx.exchangeType;
+  if (!ctx || ctx.noRst) return 'unknown';
   return t === 'NR' || t === 'NRUTC' || t === 'NRLOC' ? 'rtty-roundup' : 'unknown';
 }
 
@@ -3991,6 +4153,8 @@ function logQso(call, exch, options) {
   // cannot rewrite history. Falls back to the field as it stands when nothing was
   // keyed at all (phone, a mode with no keying path, "log without TX").
   const rstSent    = app.rstSentTx || rstForLog(inpRst.value, app.mode);
+  // The exchange likewise; nothing keyed means the one the log would have sent.
+  const exchSent   = app.exchSentTx || sentExchangeFor(macroCtx(), 'TXEXCH');
   // Received: nothing was ever transmitted for it, so the field is the only
   // source there is — taken as it stands, not second-guessed.
   const rstRcvd    = rstForLog(inpRstRcvd.value, app.mode);
@@ -4044,6 +4208,7 @@ function logQso(call, exch, options) {
     rstSent:          rstSent,
     rstReceived:      rstRcvd,
     exchangeReceived: exch,
+    exchangeSent:     exchSent.text,
     frequencyHz:      app.frequency,
     frequencyDisplay: formatFreq(app.frequency),
     mode:             loggedMode(),
@@ -4053,6 +4218,7 @@ function logQso(call, exch, options) {
     bandClass:        locMode ? 'VHF_PLUS' : 'HF',
     note:             '',
   };
+  if (exchSent.serial != null) qso.serialSent = exchSent.serial;
 
   LogDB.addQso(qso)
     .then(saved => {
