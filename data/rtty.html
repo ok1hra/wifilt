@@ -9,7 +9,7 @@
      genuinely RTTY's, same split as wspr.css/mercury.css.
      docs/rtty-implementace.md -- grilled 2026-08-27. -->
 <link rel="stylesheet" href="/data.css?v=2af27e00">
-<link rel="stylesheet" href="/rtty.css?v=8a9de7c1">
+<link rel="stylesheet" href="/rtty.css?v=4d57ce99">
 <!-- ?popup=1 strips this page down to the modem itself, hiding both nav
      bars. QRPLOG's RTTY button opened it that way until 2026-09-07, when it
      became an in-page palette instead (data/log-rtty-panel.js); the switch is
@@ -290,7 +290,8 @@
            tape starts a new row with a rule after a pause by itself. -->
       <label>Second decoder
         <input id="rttySecondDecoder" type="checkbox">
-        <small>Shows DEC 2 beside DEC 1 in the RX log, row for row. DEC 2 averages each bit instead of reading its centre and copies better in noise, static and next to another station; click whichever copy of a word came through.</small>
+        <small>Shows DEC 2 beside DEC 1 in the RX log, row for row; click whichever copy of a word came through. On the PC and Raspberry Pi builds DEC 2 is DeepRTTY, a neural decoder that reads about 4 dB deeper than DEC 1 but prints a few seconds late (it reads 8 s of audio at a time, in this browser). On the WIFILT box, or when this computer is too slow for it, DEC 2 averages each bit instead of reading its centre and copies better in noise, static and next to another station.</small>
+        <small class="rtty-dec2-status" id="rttyDec2Status" hidden></small>
       </label>
       <label>Unshift on space (USOS)
         <input id="rttyUsos" type="checkbox">
@@ -418,10 +419,17 @@
      drifting copies of all three. Load order: rtty.js consumes them. -->
 <script src="/rtty-fsk-sync.js?v=2ff31327"></script>
 <script src="/rtty-scope.js?v=c2f2337f"></script>
-<script src="/rtty-rxlog.js?v=51e1460e"></script>
+<script src="/rtty-rxlog.js?v=b7887772"></script>
+<script src="/rtty-dec2.js?v=8a975868"></script>
+<!-- DEC 2 = DeepRTTY, native builds only: rtty-dec2.js loads these when
+     /health.json says the build has them. Never fetched on the box. -->
+<template id="deepRttyScripts">
+  <script src="/deeprtty.js?v=71f9bd09"></script>
+  <script src="/deeprtty-stream.js?v=6730803d"></script>
+</template>
 <script src="/rtty-afsk-tx.js?v=998de20c"></script>
 <script src="/rtty-stream-feed.js?v=855b19dd"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/rtty.js?v=e97c8dad"></script>
+<script src="/rtty.js?v=dae254e5"></script>
 </body>
 </html>

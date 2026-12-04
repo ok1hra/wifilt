@@ -254,6 +254,11 @@ body.radio-transmitting .rtty-scope::after {
    than packed two to a line. */
 .rtty-page .settings { grid-template-columns: 1fr; }
 .rtty-page .settings small.rtty-squelch-live { grid-column: 3; color: var(--muted); }
+/* DEC 2 = DeepRTTY's state under the Second decoder hint (rtty-dec2.js):
+   loading, seconds a window, or why it fell back to the classic decoder. */
+.rtty-page .settings small.rtty-dec2-status { color: var(--muted); }
+.rtty-page .settings small.rtty-dec2-status.bad { color: var(--amber, #e0a040); }
+.rtty-page .settings small.rtty-dec2-status[hidden] { display: none; }
 /* Every OTHER hint <small> on this page sat in the shared label grid's 3rd
    (auto) column (data.css), which starts wherever column 2's own track --
    `minmax(20px, 1fr)`, flexible -- happens to end. That track claims all the

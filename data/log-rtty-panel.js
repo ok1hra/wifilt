@@ -268,10 +268,7 @@
       // DEC 2 on/off follows the full page's SETTINGS. One that sat out
       // restarts clean and on DEC 1's sample clock -- it was not fed
       // meanwhile, and the tape lines the columns up by that clock.
-      if (effective.secondDecoder && !dec2On) {
-        decoder2.reset();
-        decoder2.totalSamples = decoder.totalSamples;
-      }
+      if (!!effective.secondDecoder !== dec2On) dec2.setOn(!!effective.secondDecoder);
       dec2On = !!effective.secondDecoder;
       rxLog.setDual(dec2On);
       rxLog.setClean(!!stored.cleanText);
@@ -529,6 +526,7 @@
 
   function closeAudio() {
     if (afskTx) afskTx.reset();
+    if (dec2) dec2.flush();
     if (streamFeed) streamFeed.stop();
     if (session) { session.stop(); session = null; }
   }
@@ -537,15 +535,17 @@
     // Blank during this station's own TX, same as the page and as
     // JS8/WSPR/Mercury -- the LAN audio path is itself duplex, so without this
     // the waterfall would show our own signal as if it were received.
-    if (session && session.ptt) return;
+    // DeepRTTY reads its unread audio now (rtty-dec2.js); idempotent.
+    if (session && session.ptt) { if (dec2) dec2.flush(); return; }
+    // DEC 2 first: it takes DEC 1's sample count as the clock of this chunk
+    if (dec2 && dec2On) dec2.push(samples);
     if (decoder) decoder.pushSamples(samples);
-    if (decoder2 && dec2On) decoder2.pushSamples(samples);
     if (scope) scope.ingest(samples);
   }
 
   // ── decode, scope, AFC, transmit ──────────────────────────────────────────
 
-  var decoder = null, decoder2 = null, dec2On = false;
+  var decoder = null, decoder2 = null, dec2 = null, dec2On = false;
   var scope = null, rxLog = null, afc = null, afskTx = null, streamFeed = null;
   var autotune = null;
   var gainStore = null, modLevelClient = null, modLevel = 0;
@@ -585,16 +585,25 @@
       rxLog.pushChar(ch, Object.assign({}, meta, { stream: 1 }));
       streamFeed.push(1, ch);
     });
-    decoder2.onChar(function (ch, meta) {
-      rxLog.pushChar(ch, Object.assign({}, meta, { stream: 2 }));
-      streamFeed.push(2, ch);
-    });
     // shifts print nothing but take air time -- the tape needs them (rtty.js)
     decoder.onEvent(function (evt) {
       if (evt.type === 'shift') rxLog.pushShift({ stream: 1, t: evt.t });
     });
-    decoder2.onEvent(function (evt) {
-      if (evt.type === 'shift') rxLog.pushShift({ stream: 2, t: evt.t });
+    // DEC 2: DeepRTTY on the native builds, decoder2 elsewhere (rtty-dec2.js)
+    dec2 = RttyDec2.create({
+      decoder2: decoder2,
+      clock: function () { return decoder.totalSamples; },
+      toneHz: function () { return effective.toneHz; },
+      centreHz: function () { return afc ? afc.offsetHz() : 0; },
+      reversed: function () { return effective.reverse; },
+      usos: function () { return effective.usos; },
+      onChar: function (ch, meta) {
+        rxLog.pushChar(ch, Object.assign({}, meta, { stream: 2 }));
+        streamFeed.push(2, ch);
+      },
+      onShift: function (meta) { rxLog.pushShift({ stream: 2, t: meta.t }); },
+      onKind: function (kind) { rxLog.setDec2Kind(kind); },
+      onStatus: function () { renderState(); }
     });
 
     afc = RttyAfc.createTracker({
@@ -654,7 +663,7 @@
       settings: function () { return effective; },
       gain: resolvedGain,
       sampleRate: TX_AUDIO_RATE,
-      onEcho: function (text) { return rxLog.echoTx(text); },
+      onEcho: function (text) { return echoTx(text); },
       onEchoFailed: function (echo) { rxLog.markEchoFailed(echo); },
       onFinish: onTxFinished,
       onTick: renderTx
@@ -704,6 +713,14 @@
     afc.reset();
   }
 
+  // The echo carries the audio clock at the TX's start, so DeepRTTY's text
+  // from before it -- which arrives afterwards -- stays above it.
+  function echoTx(text) {
+    var echo = rxLog.echoTx(text, { t: decoder.totalSamples });
+    if (dec2) dec2.flush();
+    return echo;
+  }
+
   function isFskMode() { return radio.mode === 'RTTY' || radio.mode === 'RTTY-R'; }
 
   // Real FSK: the dial is the only thing that moves a received signal. Shared
@@ -719,6 +736,7 @@
     }).catch(function () {});
     afc.reset();
     autotune.clear(RttyAfc.AUTOTUNE.holdoffMs);
+    if (dec2) dec2.flush();   // another station: DeepRTTY starts a new stream
     return true;
   }
 
@@ -943,6 +961,10 @@
     // An AUTOTUNE result holds the line for three seconds, then it goes back.
     stateEl.textContent = autotuneFlash ? autotuneFlash.text
       : !sessionHeld ? 'no audio' : (live ? (radio.mode || '') : 'connecting…') + fskLabel;
+    // DEC 2's DeepRTTY: its state in the tooltip, a fallback in the line
+    var deepState = dec2 ? dec2.status() : { text: '', bad: false };
+    if (!autotuneFlash && deepState.bad) stateEl.textContent += ' · DeepRTTY off';
+    stateEl.title = deepState.text;
     stateEl.classList.toggle('at-bad', !!(autotuneFlash && autotuneFlash.bad));
     renderAutotune();
   }
@@ -1183,7 +1205,7 @@
     // mirror log.js posts for the full RTTY-ICOM page never comes back to its
     // own tab, which is where this palette lives. Silent before the palette
     // has ever been opened: there is no RX log to write into yet.
-    echoTx: function (text) { if (rxLog) rxLog.echoTx(text); },
+    echoTx: function (text) { if (rxLog) echoTx(text); },
     abort: function () { if (afskTx) afskTx.abort('operator'); },
     // log.js's setRunMode() and Alt+T.
     setRunMode: setRunMode,

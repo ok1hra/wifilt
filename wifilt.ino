@@ -6128,6 +6128,10 @@ void setupWebServer(void){
     out += ",\"watch\":";
     out += watchHealthJson();
 #endif
+#if CAP_DEEP_RTTY
+    // DEC 2 = DeepRTTY (data/rtty-dec2.js): this build carries its network
+    out += ",\"deepRtty\":true";
+#endif
     out += "}";
     webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     webServer.send(200, "application/json", out);

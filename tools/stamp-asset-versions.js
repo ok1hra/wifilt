@@ -126,7 +126,8 @@ const htmlFiles = fs.readdirSync(dataDir).filter(name => name.endsWith(".html"))
 //   const MERCURY_WORKER_REV = "..."; // stamped from /mercury-worker.js
 //
 // derived from the worker, every literal it importScripts() (transitively) and,
-// for an Emscripten glue script, the .wasm next to it -- a new mercury-host.wasm
+// for an Emscripten glue script, the .wasm next to it (and a .bin of the same
+// name: deeprtty.js's weights) -- a new mercury-host.wasm
 // paired with a cached mercury-host.js does not even instantiate. The worker hands
 // the ?v= on to its own loads.
 const WORKER_REV_LINE = /(const [A-Z0-9_]+_REV = ")([^"]*)("; \/\/ stamped from (\/[A-Za-z0-9_.\-]+\.js))/g;
@@ -143,8 +144,12 @@ function workerRev(workerPath, referrer) {
     if (!version) return;
     fingerprint.update(`${assetPath} ${version}\n`);
     if (!assetPath.endsWith(".js")) return;
-    const wasm = assetPath.replace(/\.js$/, ".wasm");
-    if (assetFile(wasm)) visit(wasm);
+    // the data a script loads by its own name: an Emscripten glue script's
+    // .wasm, deeprtty.js's network weights (deeprtty.bin)
+    for (const ext of [".wasm", ".bin"]) {
+      const sibling = assetPath.replace(/\.js$/, ext);
+      if (assetFile(sibling)) visit(sibling);
+    }
     const text = fs.readFileSync(assetFile(assetPath), "utf8");
     for (const call of text.matchAll(IMPORT_CALL))
       for (const literal of call[1].matchAll(SCRIPT_LITERAL)) visit(`/${literal[1]}`);

@@ -28,6 +28,15 @@
 //  - this station's own TX echo is a row of its own, written into BOTH
 //    columns: nothing decoded shares it, and the audio clock stops while we
 //    transmit anyway (RX is blanked), so after it both columns restart level.
+//  - DEC 2 may be LATE. On the native builds it is DeepRTTY (rtty-deep-
+//    stream.js), which reads 8-s windows and prints seconds after the air --
+//    often after our own TX began. Every burst is kept, and each echo opens a
+//    new SEGMENT of audio at the decoders' clock when the TX began: a late
+//    character goes to the burst of its segment that covers its t, or to a
+//    late burst of its own -- rows slotted in between two existing rows
+//    (a row index is only a sort key), under a rule, above the echo when it
+//    was on the air before it. A word never spans an echo; it is not cut by
+//    an echo that merely arrived in the middle of it.
 //  - a slot where DEC 2 disagrees with DEC 1 (including one blank) gets a
 //    faint background in the DEC 2 column only (operator, 2026-09-25): DEC 1
 //    stays clean as the reference, and the eye goes straight to the words to choose
@@ -144,6 +153,11 @@
     return muted.map((c, i) => Math.round(c + (panel2[i] - c) * 0.5));
   }
 
+  const DEC2_TITLE_CLASSIC = "Decoder 2: averages over the middle of each bit and keeps the character rhythm -- " +
+    "strongest in noise, static and next to another station; pick whichever copy came through";
+  const DEC2_TITLE_DEEP = "Decoder 2: DeepRTTY, e04's neural decoder -- reads about 4 dB deeper than DEC 1, " +
+    "a few seconds late (it reads 8 s of audio at a time); pick whichever copy came through";
+
   const isBlankChar = ch => ch === " " || ch === "\n" || ch === "\r";
 
   // options:
@@ -207,8 +221,7 @@
     head.className = "rtty-tape-head";
     head.innerHTML =
       '<span title="Decoder 1: reads each bit at its centre">DEC 1</span>' +
-      '<span title="Decoder 2: averages over the middle of each bit and keeps the character rhythm -- ' +
-      'strongest in noise, static and next to another station; pick whichever copy came through">DEC 2</span>';
+      '<span class="rtty-tape-head2" title="' + DEC2_TITLE_CLASSIC + '">DEC 2</span>';
     const empty = document.createElement("div");
     empty.className = "rtty-tape-empty";
     empty.textContent = "Waiting for signal…";
@@ -250,8 +263,13 @@
         rows: [],              // in order; {index, el, cells:[,c1,c2], slots:[,[],[]], echo, gap}
         byIndex: new Map(),
         lastRow: -1,
-        burst: null,           // {t0, pos0, lastT}
-        prevBurst: null,
+        burst: null,           // the live burst: {t0, pos0, lastT, lastPos, gapBefore, seg, late}
+        bursts: [],            // every burst, in t0 order (late ones included)
+        seg: 0,                // segments: the stretches of audio between two TX echoes
+        segStart: [-Infinity], // the audio clock each segment starts at
+        segRow: [null],        // the echo row that opens each segment
+        maxT: -Infinity,       // the newest t placed, either column
+        tokSeg: [0, 0, 0],     // the segment each column's open word belongs to
         period: CHAR_SAMPLES,
         lastT: [null, null, null],
         tok: [0, 0, 0],        // open token id per stream (0 = none)
@@ -295,14 +313,76 @@
       row.el.classList.add("rtty-tape-gap");
     }
 
+    // The segment a t belongs to: the audio before the first echo is segment
+    // 0, between the first and the second echo 1, and so on. The audio clock
+    // stops while we transmit, so a character's t says which side of an echo
+    // it was on the air -- however late it is decoded (DeepRTTY, the native
+    // builds' DEC 2, prints a window of 8 s at a time, typically AFTER our TX
+    // has started: its last over before our TX must still land above the echo).
+    function segOf(L, t) {
+      let k = L.segStart.length - 1;
+      while (k > 0 && t < L.segStart[k]) k--;
+      return k;
+    }
+
+    // Row index and column of a position in a burst. A normal burst's
+    // positions run on the tape's one line (row = pos / columnChars); a late
+    // burst has rows of its own, slotted between two existing rows -- a row
+    // index is only a sort key (rowFor keeps the DOM in index order).
+    function slotOf(burst, pos) {
+      if (!burst.late) return {index: Math.floor(pos / columnChars), col: pos % columnChars};
+      const k = Math.floor((pos - burst.pos0) / columnChars);
+      return {index: Math.min(burst.late.base + k * burst.late.step, burst.late.last),
+        col: (pos - burst.pos0) % columnChars};
+    }
+
+    function rowIndexAfter(L, index) {
+      for (const row of L.rows) if (row.index > index) return row.index;
+      return index + 1;
+    }
+
+    function addBurst(L, burst) {
+      let at = L.bursts.length;
+      while (at > 0 && L.bursts[at - 1].t0 > burst.t0) at--;
+      L.bursts.splice(at, 0, burst);
+      return burst;
+    }
+
+    // A character that came after the tape had moved on: the burst of its
+    // segment whose time covers it, else a LATE burst for it -- in the pause
+    // after the last burst that began before it (or at the segment's start),
+    // on rows of its own between that burst's last row and the next row, under
+    // a rule like any reception after a pause. DEC 1 is never late; the
+    // classic DEC 2 at most a character.
+    function lateBurst(L, seg, t) {
+      const gapSamples = BURST_GAP_CHARS * L.period;
+      let prev = null;
+      for (let i = L.bursts.length - 1; i >= 0; i--) {
+        const b = L.bursts[i];
+        if (b.seg !== seg) continue;
+        if (t >= b.t0 - L.period / 2 && t <= b.lastT + gapSamples) return b;
+        if (!prev && b.t0 <= t) prev = b;
+      }
+      let after;
+      if (prev) after = slotOf(prev, prev.lastPos).index;
+      else if (L.segRow[seg] !== null) after = L.segRow[seg];
+      else after = (L.rows.length ? L.rows[0].index : 0) - 1;
+      const next = rowIndexAfter(L, after);
+      const base = after + (next - after) / 2;
+      const step = (next - base) / 64;
+      return addBurst(L, {t0: t, pos0: 0, lastT: t, lastPos: 0, gapBefore: true, seg,
+        late: {base, step, last: next - step}});
+    }
+
     // Where a character goes: the burst it belongs to decides the anchor, the
     // time since that anchor decides the slot.
     function placeChar(L, s, t) {
       const gapSamples = BURST_GAP_CHARS * L.period;
+      const seg = segOf(L, t);
+      if (t > L.maxT) L.maxT = t;
       let burst = L.burst;
-      if (burst && t < burst.t0 - L.period / 2 && L.prevBurst &&
-          t <= L.prevBurst.lastT + gapSamples) {
-        burst = L.prevBurst;                  // a late DEC 2 char from the burst before
+      if (seg !== L.seg || (burst && t < burst.t0 - L.period / 2)) {
+        burst = lateBurst(L, seg, t);
       } else if (!burst || L.segmentBreak || t > burst.lastT + gapSamples) {
         // A new burst. After an echo (or at the very start) it opens a fresh
         // row. After a pause it keeps the pause's real length -- unless that
@@ -318,24 +398,26 @@
             gapBefore = true;
           }
         }
-        L.prevBurst = L.segmentBreak ? null : burst;
-        burst = L.burst = {t0: t, pos0, lastT: t, lastPos: pos0, gapBefore};
+        burst = L.burst = addBurst(L, {t0: t, pos0, lastT: t, lastPos: pos0, gapBefore, seg, late: null});
         L.segmentBreak = false;
       }
       let pos = burst.pos0 + Math.round((t - burst.t0) / L.period);
       if (pos < burst.pos0) pos = burst.pos0;
-      // never two characters of the same column in one slot
-      for (;;) {
-        const row = L.byIndex.get(Math.floor(pos / columnChars));
-        if (!row || !row.slots[s][pos % columnChars]) break;
+      // never two characters of the same column in one slot (bounded: a late
+      // burst's last row takes whatever overflows it)
+      for (let n = 0; n < 4 * columnChars; n++) {
+        const at = slotOf(burst, pos);
+        const row = L.byIndex.get(at.index);
+        if (!row || !row.slots[s][at.col]) break;
         pos++;
       }
       if (t > burst.lastT) burst.lastT = t;
       if (pos > burst.lastPos) burst.lastPos = pos;
-      const row = rowFor(Math.floor(pos / columnChars), L);
-      if (burst.gapBefore && Math.floor(pos / columnChars) === Math.floor(burst.pos0 / columnChars) && !row.gap)
+      const at = slotOf(burst, pos);
+      const row = rowFor(at.index, L);
+      if (burst.gapBefore && at.index === slotOf(burst, burst.pos0).index && !row.gap)
         markGap(row);
-      return {row, col: pos % columnChars};
+      return {row, col: at.col, seg};
     }
 
     function learnPeriod(L, s, t) {
@@ -349,7 +431,10 @@
     // The clickable word a character belongs to: a run of non-blank characters
     // of one column in decode order -- the same in both modes, whatever the
     // layout does with the characters.
-    function tokenFor(L, e) {
+    function tokenFor(L, e, seg) {
+      // a word never spans our own TX (the echo between two segments)
+      if (L.tok[e.s] && L.tokSeg[e.s] !== seg) L.tok[e.s] = 0;
+      L.tokSeg[e.s] = seg;
       if (isBlankChar(e.ch)) { L.tok[e.s] = 0; return 0; }
       if (!L.tok[e.s]) { L.tok[e.s] = nextTokId++; L.tokChars.set(L.tok[e.s], ""); }
       const tok = L.tok[e.s];
@@ -359,8 +444,8 @@
 
     function applyChar(L, e) {
       learnPeriod(L, e.s, e.t);
-      const {row, col} = placeChar(L, e.s, e.t);
-      const tok = tokenFor(L, e);
+      const {row, col, seg} = placeChar(L, e.s, e.t);
+      const tok = tokenFor(L, e, seg);
       row.slots[e.s][col] = {ch: e.ch, snr: e.snr, tok};
       e.row = row.index;
       return row;
@@ -371,27 +456,54 @@
     function cleanNewRow(L, t, gap) {
       const row = rowFor(L.lastRow + 1, L);
       row.t0 = t;
+      row.seg = L.seg;
       if (gap) markGap(row);
       L.segmentBreak = false;
       return row;
     }
 
+    // A late DEC 2 character in CLEAN: the newest row of its segment that
+    // began before its t and still has room (or the next one of the segment
+    // that has). None: a row of its own -- at the end in the live segment,
+    // else slotted in after the segment's last row, above the echo that ends it.
+    function cleanLateRow(L, seg, t) {
+      const rows = L.rows.filter(r => !r.echo && r.seg === seg);
+      let pick = null;
+      for (const r of rows) if (r.t0 <= t) pick = r;
+      if (!pick) pick = rows[0] || null;
+      if (pick && pick.slots[2].length >= columnChars)
+        pick = rows.find(r => r.index > pick.index && r.slots[2].length < columnChars) || null;
+      if (pick) return pick;
+      if (seg === L.seg) return cleanNewRow(L, t, false);
+      const after = rows.length ? rows[rows.length - 1].index
+        : (L.segRow[seg] !== null ? L.segRow[seg] : (L.rows.length ? L.rows[0].index : 0) - 1);
+      const row = rowFor(after + (rowIndexAfter(L, after) - after) / 2, L);
+      row.t0 = t;
+      row.seg = seg;
+      return row;
+    }
+
     function applyCharClean(L, e) {
-      const pause = L.lastAnyT !== null && e.t - L.lastAnyT > CLEAN_PAUSE_SAMPLES;
+      const seg = segOf(L, e.t);
+      if (e.t > L.maxT) L.maxT = e.t;
+      const cur = L.lastRow >= 0 ? L.byIndex.get(L.lastRow) : null;
+      // DEC 2 written into a row before the newest: the classic one a
+      // character late, DeepRTTY seconds late and across our own TX
+      const late = e.s === 2 && (seg !== L.seg || (cur && !cur.echo && !L.segmentBreak && e.t < cur.t0));
+      const pause = !late && L.lastAnyT !== null && e.t - L.lastAnyT > CLEAN_PAUSE_SAMPLES;
       // The pause's rule separates words on screen, so it ends them for the
       // click too -- "AB", silence, "DL2XYZ" is two words here, not ABDL2XYZ.
       if (pause) L.tok = [0, 0, 0];
-      const tok = tokenFor(L, e);
+      const tok = tokenFor(L, e, seg);
       const blank = !tok;
       if (L.lastAnyT === null || e.t > L.lastAnyT) L.lastAnyT = e.t;
-      const cur = L.lastRow >= 0 ? L.byIndex.get(L.lastRow) : null;
-      const fresh = !cur || cur.echo || L.segmentBreak || pause;
-      let row = fresh ? null : cur;
-      if (row && e.s === 2 && e.t < row.t0) {
-        const prev = L.byIndex.get(row.index - 1);
-        if (prev && !prev.echo && !row.gap && prev.slots[2].length < columnChars) row = prev;
+      let row;
+      if (late) row = cleanLateRow(L, seg, e.t);
+      else {
+        const fresh = !cur || cur.echo || L.segmentBreak || pause;
+        row = fresh ? null : cur;
+        if (row && row.slots[e.s].length >= columnChars) row = null;   // full: a new row
       }
-      if (row && row.slots[e.s].length >= columnChars) row = null;   // full: a new row
       if (blank) {
         // A blank ends the word and is drawn once, between two words: never at
         // the start of a row, never twice in a row, never opening a row.
@@ -448,8 +560,14 @@
       echo.container = echo.containers[0];
       scheduleEchoLight(echo);
       L.segmentBreak = true;
-      L.burst = null; L.prevBurst = null;
-      L.tok = [0, 0, 0];
+      L.burst = null;
+      // a new segment of audio starts here: what was on the air before the
+      // echo's t, however late decoded, stays above this row
+      row.t0 = e.t;
+      L.seg++;
+      L.segStart.push(e.t);
+      L.segRow.push(row.index);
+      L.tok[1] = 0;
       e.row = row.index;
       return row;
     }
@@ -665,12 +783,15 @@
     // "CQ CQ DE OK1HRA" must never be mistaken for a station to log).
     // Displayed uppercase (what actually goes out -- both TX methods already
     // uppercase at the encoding stage, this just makes the echo agree).
-    function echoTx(text) {
+    // meta.t: the decoders' audio clock when the TX began (their totalSamples)
+    // -- what a late DEC 2 character is compared with to stay above the echo.
+    // Without it, the newest t on the tape.
+    function echoTx(text, meta) {
       const upper = String(text).toUpperCase();
       const echo = {text: upper, startedAt: Date.now(), failed: false,
         times: RttyCodec.charStartTimes(upper), timers: [], containers: [], charSpans: []};
       if (!layout) ensureLayout();
-      const e = {kind: "e", echo};
+      const e = {kind: "e", echo, t: meta && Number.isFinite(meta.t) ? meta.t : layout.maxT + 1};
       events.push(e);
       applyEcho(layout, e);
       empty.hidden = true;
@@ -705,6 +826,16 @@
       layout = null;
       body.textContent = "";
       empty.hidden = false;
+    }
+
+    // What DEC 2 is: "deep" (DeepRTTY, native builds) or "classic" -- the
+    // column head's tooltip and label only.
+    function setDec2Kind(kind) {
+      const span = head.querySelector(".rtty-tape-head2");
+      if (!span) return;
+      const deep = kind === "deep";
+      span.textContent = deep ? "DEC 2 · DeepRTTY" : "DEC 2";
+      span.title = deep ? DEC2_TITLE_DEEP : DEC2_TITLE_CLASSIC;
     }
 
     function setDual(on) {
@@ -778,7 +909,7 @@
     }
 
     return {
-      pushChar, pushShift, clear, echoTx, markEchoFailed, setDual, setClean, destroy,
+      pushChar, pushShift, clear, echoTx, markEchoFailed, setDual, setDec2Kind, setClean, destroy,
       clean: () => clean,
       lastEcho: () => lastEcho,
       forgetEcho: () => { lastEcho = null; },

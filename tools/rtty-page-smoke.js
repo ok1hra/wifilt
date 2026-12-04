@@ -779,6 +779,86 @@ const PAGE_SCRIPT = `
     window.dispatchEvent(new StorageEvent("storage", {key: "wifilt.data.rtty-settings"}));
     await sleep(50);
 
+    // ---- 9d. a LATE DEC 2 (DeepRTTY on the native builds, 2026-12-04) ------
+    // DeepRTTY prints 8-s windows seconds after the air, typically after our
+    // TX began. Its characters carry the same t as DEC 1's; they must land on
+    // DEC 1's slots however many bursts and echoes came in between.
+    {
+      const ltEl = document.body.appendChild(document.createElement("div"));
+      ltEl.style.width = "900px";
+      let ltWord = null;
+      const lt = RttyRxLog.create({el: ltEl, maxChars: 4000, columnChars: 20,
+        floorRgb: [40, 40, 40], onToken: w => { ltWord = w; }});
+      const lp = (stream, text, t0) => Array.from(text).forEach((ch, i) =>
+        lt.pushChar(ch, {stream, t: t0 + i * CS, snrDb: 12}));
+      const T0 = 50000;
+      // DEC 1 live: three receptions, then our TX
+      lp(1, "CQ TEST OK1ABC", T0);
+      lp(1, "OK1ABC DE DL2XYZ", T0 + 60 * CS);
+      lp(1, "DL2XYZ 599 001", T0 + 120 * CS);
+      lt.echoTx("TU 599", {t: T0 + 150 * CS});
+      // DEC 2: all of it AFTER the echo, plus a word DEC 1 slept through
+      lp(2, "CQ TEST OK1ABC", T0);
+      lp(2, "OK1ABC DE DL2XYZ", T0 + 60 * CS);
+      lp(2, "PA3ZZZ", T0 + 95 * CS);
+      lp(2, "DL2XYZ 599 001", T0 + 120 * CS);
+      // DEC 1 after the TX
+      lp(1, "QRZ", T0 + 155 * CS);
+      const txt = r => ({dec1: r.dec1 || "", dec2: r.dec2 || "", echo: r.echo, gap: r.gap});
+      let lr = lt.rowsText().map(txt);
+      const echoAt = lr.findIndex(r => r.echo === "TU 599");
+      const before = lr.slice(0, echoAt).filter(r => r.dec1.trim());
+      check("late DEC 2: every row above the echo holds the same text in both columns",
+        echoAt > 0 && before.length >= 3 && before.every(r => r.dec1 === r.dec2),
+        JSON.stringify(lr));
+      check("late DEC 2: nothing of the air before our TX lands below the echo",
+        lr.slice(echoAt + 1).every(r => !r.dec2.trim()) && lr[lr.length - 1].dec1 === "QRZ",
+        JSON.stringify(lr.slice(echoAt)));
+      const pa = lr.findIndex(r => r.dec2.includes("PA3ZZZ"));
+      const de = lr.findIndex(r => r.dec1.includes("DE DL2XYZ"));
+      const rst = lr.findIndex(r => r.dec1.includes("599"));
+      check("late DEC 2: a word only DEC 2 read, in DEC 1's pause, gets its own row in its place, under a rule",
+        pa > de && pa < rst && lr[pa].gap && !lr[pa].dec1.trim(), JSON.stringify(lr));
+      // the same events re-laid (a width change) give the same tape
+      const live = JSON.stringify(lr);
+      lt.setDual(false); lt.setDual(true);
+      check("late DEC 2: re-laying the tape reproduces it exactly",
+        JSON.stringify(lt.rowsText().map(txt)) === live, JSON.stringify(lt.rowsText()));
+      lt.destroy(); ltEl.remove();
+
+      // A word DEC 2 was in the middle of when the echo ARRIVED (but which
+      // was on the air before it) stays one word for the click.
+      const wEl = document.body.appendChild(document.createElement("div"));
+      const wl = RttyRxLog.create({el: wEl, maxChars: 500, columnChars: 20, onToken: w => { ltWord = w; }});
+      Array.from("AAAA OK1HRA").forEach((ch, i) => wl.pushChar(ch, {stream: 1, t: 1000 + i * CS}));
+      Array.from("AAAA OK1").forEach((ch, i) => wl.pushChar(ch, {stream: 2, t: 1000 + i * CS}));
+      wl.echoTx("TU", {t: 1000 + 20 * CS});
+      Array.from("HRA").forEach((ch, i) => wl.pushChar(ch, {stream: 2, t: 1000 + (8 + i) * CS}));
+      const tok = Array.from(wEl.querySelectorAll(".rtty-tape-s2 .rtty-tok")).find(n => n.textContent === "H");
+      ltWord = null;
+      if (tok) tok.click();
+      check("late DEC 2: an echo arriving mid-word does not cut the word", ltWord === "OK1HRA", String(ltWord));
+      wl.destroy(); wEl.remove();
+
+      // CLEAN: a late DEC 2 character goes to the row its t falls in, rows back
+      // and above the echo -- DEC 1 untouched.
+      const cEl = document.body.appendChild(document.createElement("div"));
+      const cc = RttyRxLog.create({el: cEl, maxChars: 2000, columnChars: 10, clean: true, onToken: () => {}});
+      const cp = (stream, text, t0) => Array.from(text).forEach((ch, i) => cc.pushChar(ch, {stream, t: t0 + i * CS}));
+      cp(1, "AAAAAAAAA BBBBBBBBB CCCCCCCCC", 1000);
+      cc.echoTx("TU", {t: 1000 + 40 * CS});
+      cp(1, "QRZ", 1000 + 45 * CS);
+      const dec1Before = cc.rowsText().map(r => r.dec1 || "");
+      cp(2, "XYZ", 1000 + 11 * CS);          // during the B row
+      const cr = cc.rowsText().map(r => ({dec1: r.dec1 || "", dec2: r.dec2 || "", echo: r.echo}));
+      const xyz = cr.findIndex(r => r.dec2.includes("XYZ"));
+      check("CLEAN late DEC 2: into the row its t falls in, above the echo, DEC 1 untouched",
+        xyz >= 0 && cr[xyz].dec1.includes("B") && xyz < cr.findIndex(r => r.echo === "TU") &&
+          JSON.stringify(cr.map(r => r.dec1)) === JSON.stringify(dec1Before),
+        JSON.stringify(cr));
+      cc.destroy(); cEl.remove();
+    }
+
     // ---- 10. squelch in dB above the noise, USOS switch, v1 migration -----
     // The page booted from a v1 store with squelchThreshold 40 (a raw
     // magnitude). 40 dB would be a nonsense level on the new scale; the

@@ -50,6 +50,12 @@
   // the box does not.
   #define CAP_WATCH 1
 
+  // DEC 2 of the RTTY page and QRPlog's RTTY palette = DeepRTTY, e04's neural
+  // decoder run in the browser (data/rtty-dec2.js). Its weights are 5.2 MB:
+  // tools/prepare-spiffs-tree.sh ships deeprtty* in the PC/RPi packages only,
+  // and /health.json says "deepRtty": true so the pages know to load them.
+  #define CAP_DEEP_RTTY 1
+
   // Remote access (native/platform/vpn.cpp): the n2n edge to the supernode on
   // remoteqth.com, run by its own systemd service and configured from SETUP.
   // Linux only -- the helper and the units are systemd's; Windows was decided
@@ -97,6 +103,7 @@
   #define CAP_BAND_DECODER  1
   #define CAP_WATCH         0
   #define CAP_VPN           0
+  #define CAP_DEEP_RTTY     0
 
   // The box owns its ports: a listener is always where the sketch put it.
   #define PLATFORM_PORT(requested)           ((uint16_t)(requested))

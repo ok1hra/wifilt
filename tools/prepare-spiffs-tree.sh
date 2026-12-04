@@ -57,7 +57,9 @@ while IFS= read -r -d '' file; do
   # Same for the update wizard: the box has no OTA (native/update/).
   case "$(basename "$file")" in
     # Remote access (vpn-setup.js) is native Linux only as well (CAP_VPN).
-    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*)
+    # DEC 2 = DeepRTTY (deeprtty.js, -stream, -worker and the 5.2 MB weights
+    # deeprtty.bin) does not fit the box's LittleFS at all (CAP_DEEP_RTTY).
+    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*)
       [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || continue ;;
   esac
   case "$file" in

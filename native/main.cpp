@@ -207,6 +207,8 @@ const AssetCheck kRequiredAssets[] = {
   {"/js8-brotli.wasm",   "the JS8 and Mercury modems"},
   {"/brotli-asset.js",   "the JS8 and Mercury modems"},
   {"/mercury-host.wasm", "the Mercury modem"},
+  {"/deeprtty.bin",      "RTTY DEC 2 = DeepRTTY (the pages fall back to the classic decoder)"},
+  {"/deeprtty-worker.js", "RTTY DEC 2 = DeepRTTY (the pages fall back to the classic decoder)"},
 };
 const char *const kGeneratedAssets[] = {"/js8-decoder.wasm.br", "/js8-jsc.bin.br",
                                         "/mercury-host.wasm.br"};

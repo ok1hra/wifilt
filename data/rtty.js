@@ -60,7 +60,7 @@
     "rttyRxLog", "rxSummary", "rttyRxClean", "rttyRxClear",
     "rttyTxText", "rttyTxAbort", "rttyTxState",
     "rttyStreamEnabled", "rttyStreamSubs",
-    "rttySquelchInput", "rttySquelchLive", "rttySecondDecoder", "rttyUsos", "rttyToneInput", "settingsSummary",
+    "rttySquelchInput", "rttySquelchLive", "rttySecondDecoder", "rttyDec2Status", "rttyUsos", "rttyToneInput", "settingsSummary",
     // AFC (grilled 2026-08-28, 3rd session): see the RttyAfc.createTracker()
     // wiring below for what these drive.
     "rttyAfcEnabled", "rttyAfcRateInput", "rttyAfcMaxDeviationInput",
@@ -562,9 +562,12 @@
     // audio path is itself duplex -- ic705-rx-audio-during-tx -- so without
     // this guard the waterfall/decoder would show our own signal as if it
     // were a received one).
-    if (session && session.ptt) return;
+    // DeepRTTY reads what it has not read yet now rather than after audio
+    // that is not coming (rtty-dec2.js); idempotent while PTT lasts.
+    if (session && session.ptt) { if (dec2) dec2.flush(); return; }
+    // DEC 2 first: it takes DEC 1's sample count as the clock of this chunk
+    if (dec2 && settings.secondDecoder) dec2.push(samples);
     if (decoder) decoder.pushSamples(samples);
-    if (decoder2 && settings.secondDecoder) decoder2.pushSamples(samples);
     scope.ingest(samples);
   }
 
@@ -579,7 +582,8 @@
   // loses, most of all in noise, static and next to another station; the
   // operator picks whichever copy came through. Same tone, squelch, REVERSE
   // and USOS as DEC 1 -- it has no settings of its own. Fed only while
-  // SETTINGS' "Second decoder" is on.
+  // SETTINGS' "Second decoder" is on, and only where DeepRTTY is not DEC 2
+  // (the box, or a browser DeepRTTY gave up in -- rtty-dec2.js below).
   const decoder2 = new RttyCodec.Decoder(RX_AUDIO_RATE,
     {toneHz: effective.toneHz, reverse: effective.reverse,
      squelchDb: settings.squelchDb, usos: settings.usos,
@@ -629,14 +633,31 @@
     streamFeed.push(1, ch);
     renderStatusPills();
   });
-  decoder2.onChar((ch, meta) => {
-    rxLog.pushChar(ch, Object.assign({}, meta, {stream: 2}));
-    streamFeed.push(2, ch);
-  });
   // FIGS/LTRS shifts take air time but print nothing; the tape needs them to
   // keep a word like OE3PAN free of blanks around the figure.
   decoder.onEvent(evt => { if (evt.type === "shift") rxLog.pushShift({stream: 1, t: evt.t}); });
-  decoder2.onEvent(evt => { if (evt.type === "shift") rxLog.pushShift({stream: 2, t: evt.t}); });
+  // What DEC 2 is: DeepRTTY on the native builds, the classic decoder2 above
+  // on the box and wherever DeepRTTY cannot run (rtty-dec2.js). Either way
+  // its characters go to the tape's second column and the TrxNet stream 2.
+  const dec2 = RttyDec2.create({
+    decoder2,
+    clock: () => decoder.totalSamples,
+    toneHz: () => effective.toneHz,
+    centreHz: () => afcTracker.offsetHz(),
+    reversed: () => effective.reverse,
+    usos: () => settings.usos,
+    onChar: (ch, meta) => {
+      rxLog.pushChar(ch, Object.assign({}, meta, {stream: 2}));
+      streamFeed.push(2, ch);
+    },
+    onShift: meta => rxLog.pushShift({stream: 2, t: meta.t}),
+    onKind: kind => rxLog.setDec2Kind(kind),
+    onStatus: (text, bad) => {
+      dom.rttyDec2Status.textContent = text;
+      dom.rttyDec2Status.hidden = !text;
+      dom.rttyDec2Status.classList.toggle("bad", bad);
+    },
+  });
 
   // §21: the squelch-open line break (kap.13.4) is gone -- the tape starts a
   // new row with a rule after any pause that would leave a row empty.
@@ -647,7 +668,7 @@
     // A DEC 2 that sat out a while restarts clean, not from stale audio --
     // and on DEC 1's sample clock: it was not fed meanwhile, so its own count
     // lags, and the tape lines the two columns up by that count.
-    if (on) { decoder2.reset(); decoder2.totalSamples = decoder.totalSamples; }
+    dec2.setOn(settings.secondDecoder);
     rxLog.setDual(settings.secondDecoder);
   }
 
@@ -681,7 +702,12 @@
   // from a failed attempt. Only one at a time needs tracking -- txBusy()
   // already keeps the two TX methods mutually exclusive.
   let lastTxEcho = null;   // {container, timers}
-  const echoTxText = text => { lastTxEcho = rxLog.echoTx(text); };
+  // The echo carries the audio clock at the TX's start: DeepRTTY's text from
+  // before it arrives afterwards and must stay above it (rtty-rxlog.js).
+  const echoTxText = text => {
+    lastTxEcho = rxLog.echoTx(text, {t: decoder.totalSamples});
+    dec2.flush();
+  };
   const markTxEchoFailed = echo => rxLog.markEchoFailed(echo);
 
   // ---- AFC (grilled 2026-08-28, 3rd/4th sessions) --------------------------
@@ -777,6 +803,7 @@
     // tracking drift around the OLD signal position is meaningless once the
     // dial has just jumped to a different one.
     afcReset();
+    dec2.flush();   // another station: DeepRTTY starts a new stream
   }
 
   // ---- TX: audio-stream method (kap.6.1) ----------------------------------
@@ -1536,10 +1563,7 @@
         const dualBefore = settings.secondDecoder;
         Object.assign(settings, next);
         if (settings.squelchDb > 0) squelchOnDb = settings.squelchDb;
-        if (settings.secondDecoder && !dualBefore) {
-          decoder2.reset();
-          decoder2.totalSamples = decoder.totalSamples;
-        }
+        if (settings.secondDecoder !== dualBefore) dec2.setOn(settings.secondDecoder);
         rxLog.setDual(settings.secondDecoder);
         setCleanText(settings.cleanText);
         if (fskSync.active() && !fskSync.fromRadio()) fskSync.setMarkHz(settings.fskMarkHz);

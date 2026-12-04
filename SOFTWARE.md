@@ -1364,7 +1364,8 @@ spectrum above it, and the decoded text below. Drag its title bar to move it, dr
 to make it taller or wider (never narrower than it opens) — the extra room goes to the decoded
 text, the waterfall stays as it is. Where you put it and how big you made it are remembered.
 The decoded text is the same two-column tape as on the full page, **DEC 1** beside **DEC 2**
-([section 6.4](#64-rx--the-decoded-text)); at the default width each column holds about 17
+([section 6.4](#64-rx--the-decoded-text)) — on the PC and Raspberry Pi builds DEC 2 is
+DeepRTTY, whose text comes a few seconds late; at the default width each column holds about 17
 characters, so widening the palette is worth it in a contest.
 
 Decoded characters are shaded by how strongly each one came through: dim grey when the tone
@@ -3608,6 +3609,27 @@ by clicking it.** Hover a column label for the same explanation.
 > which runs two words together. So read DEC 1 first and look across to DEC 2 when DEC 1 is
 > garbled — and turning DEC 2 off in a crowded contest costs little.
 
+**On the PC and Raspberry Pi builds DEC 2 is DeepRTTY.** There, the second column is not the
+averaging decoder above but [DeepRTTY](https://github.com/e04/DeepRTTY), a neural RTTY decoder
+by e04: on simulated noise it still copies cleanly about 4 dB below the point where DEC 1 falls
+apart, and it stays silent between overs instead of printing noise. It runs in your browser,
+not in WIFILT, and reads the audio **8 seconds at a time**, so its text arrives in pieces
+**some 5–10 seconds after** DEC 1's — still placed on the row and at the position where it was
+on the air, beside DEC 1's copy of the same characters. When you start transmitting it reads
+whatever it has not read yet straight away, so the last over before your reply is not left
+waiting; that text appears above your own transmission, where it belongs. The column head
+says *DEC 2 · DeepRTTY*; the line under *Second decoder* in SETTINGS shows how long one
+8-second read takes on this computer. DEC 1 is the same classic decoder as everywhere.
+
+- It costs CPU in the browser: on a recent PC an 8-second read takes about 1–2 seconds.
+  A computer (or a tablet) that needs more than about 5 seconds cannot keep up; DEC 2 then
+  switches back to the averaging decoder by itself and says why, in SETTINGS and in the QRPLog
+  palette's title line.
+- The network is 5 MB. The **WIFILT box (ESP32) has no room for it**, so there DEC 2 is
+  always the averaging decoder described above.
+- It handles 45.45 Bd / 170 Hz only — standard amateur RTTY — and uses the same tone, AFC
+  and REVERSE as DEC 1.
+
 The log is laid out like a teleprinter tape, in time: each row is a stretch of audio as wide
 as a column, and every character sits at the position of the moment it was received. So the
 same character from both decoders is always on the same row at the same place, and where the
@@ -3648,9 +3670,11 @@ that:
 
 - **DEC 1** is continuous text, character after character. Line breaks in the received text
   become a space, and a run of spaces becomes one. Once written, it never changes.
-- **DEC 2** goes into the row its time falls in — the newest one, or at most the row before
-  it — written continuously within that row. There are no amber marks: without time
-  positions there is nothing to compare character by character.
+- **DEC 2** goes into the row its time falls in — usually the newest one or the row before
+  it, but DeepRTTY's late text (PC and Raspberry Pi builds) may go several rows back, and
+  above your own transmission when it was received before it — written continuously within
+  that row. There are no amber marks: without time positions there is nothing to compare
+  character by character.
 - A row ends when either column is full; both then continue in the new row.
 - **2 seconds of silence in both columns** starts a new row under the dashed rule, and also
   ends the word in both — so a click never joins the text before a pause to the text after it.
@@ -3699,7 +3723,7 @@ USOS, default tone, AFC — and the FSK mark and the TrxNet text stream are fold
 |---|---|
 | **TX polarity** | `Normal` / `Reverse` — what this station's own AFSK transmits. Independent of the RX-only NORMAL/REVERSE pill in the header. |
 | **Squelch level** | 1–10 dB **above the noise**, default 3. The decoder measures the noise itself (in RTTY one of the two tones is always off, so the quieter filter is the noise), so the same setting means the same thing however loud the radio's LAN audio is. At 3 dB pure noise prints nothing and no readable signal is lost; raise it only if noise bursts still print. This only sets the level for when squelch *is* on; on/off is the header's SQL pill. |
-| **Second decoder** | on by default: shows DEC 2 beside DEC 1 in the RX log ([section 6.4](#64-rx--the-decoded-text)). The QRPLog palette follows it too. (The RX log's **CLEAN** layout is not here but on the button beside CLEAR — it is kept with these settings in this browser, and shared with the palette the same way.) |
+| **Second decoder** | on by default: shows DEC 2 beside DEC 1 in the RX log ([section 6.4](#64-rx--the-decoded-text)) — DeepRTTY on the PC and Raspberry Pi builds (the line under it shows its state), the averaging decoder on the box. The QRPLog palette follows it too. (The RX log's **CLEAN** layout is not here but on the button beside CLEAR — it is kept with these settings in this browser, and shared with the palette the same way.) |
 | **Unshift on space (USOS)** | on by default: after a space the decoder returns to letters, so one corrupted FIGURES shift garbles a word instead of the rest of the line. Turn it off for a station whose numbers come out as letters after a space — `599 PPQ` instead of `599 001` — which means it sends figures after a space without repeating FIGURES. This station's own transmissions always repeat FIGURES after a space, AFSK and FSK alike, so they read correctly either way. |
 | **Default TX/RX tone** | the lower of the two tones, in Hz, 500–2700. One number serves both receive and transmit. |
 | **AFC** | nudges the *decoder's* frequency to follow another station's drift on short messages such as a lone callsign. **This station's own transmit tone never moves.** |
@@ -5060,6 +5084,7 @@ serves from its own web UI, linked in the footer of the SETUP, JS8, RTTY, JTTY, 
 | Boost 1.81 headers | [boost.org](https://www.boost.org/) | BSL-1.0 |
 | Brotli decoder in `data/js8-brotli.wasm` | [google/brotli](https://github.com/google/brotli) | MIT |
 | DXCC prefix engine in `data/dxcc.js` | DJ1YFK, with AD1C's `cty.dat` | GPL |
+| DeepRTTY network and its stream read-out (`data/deeprtty.js`, weights `data/deeprtty.bin`), PC and Raspberry Pi builds only | [e04/DeepRTTY](https://github.com/e04/DeepRTTY) — e04; the JavaScript port from [IonoSpotter](https://github.com/ok1hra/skimmer-for-linux) | MIT (model), GPL-3.0-or-later (port) |
 | Wake-lock media in `data/wake-lock.js` | [NoSleep.js](https://github.com/richtr/NoSleep.js) — Rich Tibbett | MIT |
 | SETUP page's Wi-Fi QR code (`data/qrcode.min.js`) | [qrcodejs](https://github.com/davidshimjs/qrcodejs) — davidshimjs, after Kazuhiko Arase | MIT |
 | `String` and other core classes vendored into the native (PC) build | ESP32 Arduino core — see `native/arduino/NOTICE.md` | LGPL-2.1-or-later, one file MIT |
