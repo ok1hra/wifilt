@@ -488,6 +488,9 @@ char CwMsg[37] = "";
 #include "vpn.h"                // native Linux: remote access over the n2n VPN (SETUP)
 #include "vpn_code.h"
 #endif
+#if CAP_VOACAP
+#include "voacap.h"             // native Linux: VOACAP day of a spot's DXCC (dxc.html)
+#endif
 // See radio_transport.h's own comment on radioLanLocalControlPort(): 0 means
 // "use the real default (50001)", exactly today's behavior on the real
 // device and on native/ unless --lan-port-base overrides it.
@@ -6410,6 +6413,24 @@ void setupWebServer(void){
     webServer.send(200, "application/json", "{\"ok\":true}");
   });
 #endif
+#if CAP_VOACAP
+  // VOACAP in the DX cluster (native/platform/voacap.cpp, data/voacap.js): the
+  // system's voacapl from a spot's DXCC to this station's locator. The box
+  // answers 404 here, and dxc.html then shows no icon. A day not yet computed
+  // is 202 -- the worker thread runs it, the page asks again; nothing blocks.
+  webServer.on("/voacap/status", HTTP_GET, [](){
+    webServer.sendHeader("Cache-Control", "no-store");
+    webServer.send(200, "application/json", nativeVoacapStatusJson(DxcLocator.c_str()).c_str());
+  });
+  webServer.on("/voacap/day", HTTP_GET, [](){
+    std::string out;
+    int code = nativeVoacapDay(DxcLocator.c_str(), webServer.arg("lat").c_str(), webServer.arg("lon").c_str(),
+                               webServer.arg("path").c_str(), webServer.arg("size").c_str(),
+                               webServer.arg("mode").c_str(), &out);
+    webServer.sendHeader("Cache-Control", "no-store");
+    webServer.send(code, "application/json", out.c_str());
+  });
+#endif
   webServer.on("/log",      HTTP_GET,  [](){ handleFileFromSPIFFS("/log.html"); });
   webServer.on("/datasync", HTTP_GET,  [](){ handleFileFromSPIFFS("/datasync.html"); });
   webServer.on("/data",     HTTP_GET,  [](){ handleFileFromSPIFFS("/data.html"); });
@@ -6441,7 +6462,11 @@ void setupWebServer(void){
     String j = "{\"locator\":\"" + DxcLocator + "\",\"callsign\":\"" + DxcCallsign
              + "\",\"trx2netid\":" + String(radioSlots[1].enabled ? 1 : 0)
              + ",\"trx3netid\":" + String(radioSlots[2].enabled ? 1 : 0)
-             + ",\"maphost\":\"" + DxcMapHost + "\"}";
+             + ",\"maphost\":\"" + DxcMapHost + "\""
+#if CAP_VOACAP
+             + ",\"voacap\":1"     // dxc.html loads voacap.js: the icon after each call
+#endif
+             + "}";
     webServer.send(200, "application/json", j);
   });
 

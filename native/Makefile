@@ -61,7 +61,7 @@ CXX_SOURCES := \
   arduino/Arduino.cpp arduino/WString.cpp arduino/Print.cpp \
   arduino/Stream.cpp arduino/IPAddress.cpp \
   platform/paths.cpp platform/process_args.cpp platform/update.cpp \
-  platform/vpn.cpp platform/vpn_code.cpp \
+  platform/vpn.cpp platform/vpn_code.cpp platform/voacap.cpp \
   platform/esp_compat.cpp platform/freertos_compat.cpp \
   fs/EEPROM.cpp fs/FS.cpp \
   net/WiFi.cpp net/WiFiUdp.cpp net/WebServer.cpp net/ESPmDNS.cpp \

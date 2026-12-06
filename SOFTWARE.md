@@ -56,6 +56,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [4.4 Working a spot](#44-working-a-spot)
  · [4.5 Views, columns and the toolbar](#45-views-columns-and-the-toolbar)
  · [4.6 Feeding the spots to a rotator's map](#46-feeding-the-spots-to-a-rotators-map)
+ · [4.7 VOACAP — propagation from a spot's country](#47-voacap--propagation-from-a-spots-country)
 
 **[5. DATA — JS8Call over ICOM-LAN](#5-data--js8call-over-icom-lan)**
  · [5.1 What the page is](#51-what-the-page-is)
@@ -344,6 +345,7 @@ built for both x86_64 PCs and 64-bit Raspberry Pi (aarch64):
 | CI-V over a serial wire, CW/RTTY GPIO keying, Status LED, POWER-OUT, Band Decoder | yes | no | no |
 | ICOM-LAN control + audio, TrxNet, QRPLog, DXC, the whole DATA page, LOGSYNC | yes | yes | yes |
 | A non-Icom radio, or an Icom without LAN, through [local-trx](#16-local-trx--any-radio-on-a-pc) | no | yes | yes |
+| VOACAP propagation from a DX spot's country ([section 4.7](#47-voacap--propagation-from-a-spots-country)) | no | yes, with the `voacapl` package | no |
 
 A radio without its own network port can go either way. The ESP32 board reaches it directly,
 over CI-V on a serial wire or over TrxNet. A PC reaches it through **local-trx**
@@ -2180,7 +2182,7 @@ that only one DXC window could be open at a time.
 |---|---|
 | **UTC** | spot time |
 | **kHz** | frequency — a link, see below |
-| **DX** | the spotted callsign — a link to a Google search |
+| **DX** | the spotted callsign — a link to a Google search. On a Linux PC or Raspberry Pi a small wheel icon follows it: VOACAP, [section 4.7](#47-voacap--propagation-from-a-spots-country) |
 | **km** | distance from your locator, with an arrow rotated to the bearing |
 | **Spotter** | who posted it — with repeat suppression on, whichever skimmer heard it *best* |
 | **Type** | `CQ`, `DE`, or blank |
@@ -2326,6 +2328,44 @@ tooltip names the rotator it is feeding.
 the interface, which accepts exactly one — so the map and this page evicted each other, and
 every eviction also dropped the cluster login. Pushing the spots into the rotator instead
 leaves that single slot for your own windows.
+
+### 4.7 VOACAP — propagation from a spot's country
+
+**Linux PC and Raspberry Pi only.** The wheel icon after a spot's callsign opens a floating
+palette with the propagation prediction from that callsign's DXCC country to your locator,
+the way VOACAP Online's DX Charts show it: the **24 UTC hours round the wheel**, the **bands as
+rings** from 160 m in the middle to 10 m outside, each cell coloured by the **reliability** —
+the share of the month's days a signal from there reaches you with the SNR the mode needs
+(blue rarely, red nearly always, nothing under 10 %). The dashed sector is the hour now, the
+yellow ring the spot's band; the middle shows that band's reliability now (or the best band
+when the spot is outside 160–10 m). Hovering over a cell reads out its REL, SNR and that
+hour's MUF.
+
+The palette does not block the page: drag it by its head anywhere, spots keep arriving under
+it, and the icon of another spot fills the same palette with that one. **×** closes it.
+
+| Switch | Meaning |
+|---|---|
+| **SP / LP** | short path, or the long path round the other side of the Earth (distance and bearing in the head follow it) |
+| **S / M / B** | the station heard: 10 W, 100 W or 1 kW between isotropic antennas |
+| **CW / SSB / FT8** | the SNR the mode needs: 24, 44 or 13 dB in 1 Hz. Taken from the spot — its *Mode* column, a word in *Info*, else the frequency (FT8 channels, the phone part of the band) — and switchable for the call that is open |
+
+SP/LP and the station size are remembered in this browser, together with where you put the
+palette.
+
+**What it is.** VOACAP (NTIA/ITS), computed on your own computer by the system's `voacapl`
+for the **median month** — a prediction, not today's ionosphere. The point is the DXCC's
+centre from cty.dat, so a large country (USA, Russia, Brazil) is one point. The sunspot
+number is NOAA SWPC's predicted smoothed SSN for the month, fetched once a month with the
+system's `curl` (nothing about your station goes with the request); without the internet a
+table of NOAA's predictions built into wifilt is used. Isotropic antennas make the
+reliability lower than VOACAP Online's default station; read it for *which band, which
+hour*, not as an absolute figure.
+
+**Installing.** `pi-setup` installs `voacapl` on a Raspberry Pi. On a PC:
+`sudo apt install voacapl` (Debian, Ubuntu). Without it the palette says so. Windows and the
+ESP32 board have no VOACAP: the board could neither hold nor run it, and there is no
+`voacapl` package for Windows — the icon is not shown there.
 
 ---
 

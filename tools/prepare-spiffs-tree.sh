@@ -59,7 +59,9 @@ while IFS= read -r -d '' file; do
     # Remote access (vpn-setup.js) is native Linux only as well (CAP_VPN).
     # DEC 2 = DeepRTTY (deeprtty.js, -stream, -worker and the 5.2 MB weights
     # deeprtty.bin) does not fit the box's LittleFS at all (CAP_DEEP_RTTY).
-    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*)
+    # The DX cluster's VOACAP palette (voacap.js) needs the system's voacapl
+    # behind /voacap/day, native Linux only (CAP_VOACAP).
+    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*)
       [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || continue ;;
   esac
   case "$file" in

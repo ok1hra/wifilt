@@ -5,6 +5,15 @@
 BASE_PKGS=(curl ca-certificates tar rsync libcap2-bin python3 nftables dnsmasq-base iw ethtool psmisc)
 # for working on the Pi over SSH; WIFILT itself does not need them
 ADMIN_PKGS=(tmux htop mc vim)
+# VOACAP for the DX cluster's propagation palette (native/platform/voacap.cpp):
+# the system's voacapl and its data, when the distribution has them -- asked
+# again after apt-get update, a fresh card has no package lists yet
+add_voacap_pkgs() {
+  [[ " ${BASE_PKGS[*]} " == *" voacapl "* ]] && return 0
+  apt-cache show voacapl >/dev/null 2>&1 && BASE_PKGS+=(voacapl voacapl-data)
+  return 0
+}
+add_voacap_pkgs
 
 missing_pkgs() {
   local p
@@ -34,6 +43,7 @@ run_packages() {
   local apt_opts=(-y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
   info "apt-get update"
   apt-get update -qq
+  add_voacap_pkgs
   if [[ ${ANS_UPGRADE:-0} == 1 ]]; then
     kernels_before=$(ls /lib/modules 2>/dev/null | tr '\n' ' ')
     info "apt-get full-upgrade (can take a while)"

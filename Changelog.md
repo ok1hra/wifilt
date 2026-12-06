@@ -11,6 +11,23 @@ published.
 
 ## Working tree — not committed
 
+**DXC: VOACAP palette after each spot (Linux PC and Raspberry Pi).**
+
+* A wheel icon after the spotted call opens a floating, draggable palette with the VOACAP
+  prediction from the call's DXCC to your locator: 24 UTC hours × 160–10 m, the hour now and
+  the spot's band marked, REL/SNR/MUF on hover. SP/LP, station size S/M/B (10 W/100 W/1 kW)
+  and mode CW/SSB/FT8 (the mode taken from the spot). Non-modal: spots keep coming, another
+  icon fills the same palette. The same view as IonoSpotter's.
+* `native/platform/voacap.cpp` runs the system's `voacapl` per path on demand in a worker
+  thread (`GET /voacap/status`, `/voacap/day` — 202 until computed, ~25 ms a run on a PC) and
+  keeps the result in memory; NOAA SWPC's predicted SSN fetched monthly with `curl`, a NOAA
+  table built in for offline machines. `CAP_VOACAP` = native Linux; `/dxcinfo` says
+  `"voacap":1` and only then does `dxc.html` load `voacap.js` (shipped in the PC/RPi packages
+  only). The box gains ~280 B in `dxc.html.gz` and nothing else.
+* `pi-setup` installs `voacapl` + `voacapl-data` when the distribution has them.
+* `tools/dxc-voacap-smoke.js` 28/28; checked end to end against the native build with Debian's
+  voacapl 0.7.6. Not yet tried on a Raspberry Pi.
+
 **QRPlog: exchange types for the RTTY contests, and a Cabrillo export.**
 
 * Three new exchange types: **NR+TEXT** (number + fixed text: VOLTA, SARTG New Year, a club

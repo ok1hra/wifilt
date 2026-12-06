@@ -66,6 +66,16 @@
     #define CAP_VPN 0
   #endif
 
+  // VOACAP in the DX cluster (native/platform/voacap.cpp): the icon after a
+  // spot's call opens its DXCC's day in a floating palette (data/voacap.js).
+  // The prediction is the system's voacapl, Debian's and Raspberry Pi OS's
+  // package -- Linux only; the box could neither hold nor run it.
+  #if defined(__linux__)
+    #define CAP_VOACAP 1
+  #else
+    #define CAP_VOACAP 0
+  #endif
+
   // Where the listeners the sketch names 80/82/83 really are. Ports below 1024
   // need a capability on a PC, so native/net/WiFi.cpp may have moved one to
   // +8000 (or the operator moved it with --port/--dxc-port/--audio-port).
@@ -104,6 +114,7 @@
   #define CAP_WATCH         0
   #define CAP_VPN           0
   #define CAP_DEEP_RTTY     0
+  #define CAP_VOACAP        0
 
   // The box owns its ports: a listener is always where the sketch put it.
   #define PLATFORM_PORT(requested)           ((uint16_t)(requested))

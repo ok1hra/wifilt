@@ -441,6 +441,7 @@ String WebServer::urlDecode(const String &text) {
 const char *WebServer::statusText(int code) {
   switch (code) {
     case 200: return "OK";
+    case 202: return "Accepted";
     case 204: return "No Content";
     case 302: return "Found";
     case 304: return "Not Modified";
