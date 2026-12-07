@@ -539,6 +539,36 @@
           <!-- The callsign the cluster logs in with is the station's, one section
                up. Nothing here duplicates it. -->
           <div class="setup-section-body">
+            <!-- No name: the pick only fills host and port below, which stay the
+                 stored settings. Picked from 70 telnet nodes, nine probes over
+                 14 min on 2026-12-07, all of these answered every one. The
+                 bracket is where the server sits, not where its sysop lives. -->
+            <label>Cluster
+              <div class="input-with-tip">
+                <select id="dxcPreset">
+                  <option value="">Custom…</option>
+                  <optgroup label="DX cluster spots">
+                    <option value="hra.remoteqth.com:7300">IonoSpotter — hra.remoteqth.com:7300 (OK)</option>
+                    <option value="db0sue.de:8000">DB0SUE — db0sue.de:8000 (Germany)</option>
+                    <option value="gb7djk.dxcluster.net:7300">GB7DJK — gb7djk.dxcluster.net:7300 (UK)</option>
+                    <option value="hamqth.com:7300">HamQTH — hamqth.com:7300 (Finland)</option>
+                    <option value="dxspider.co.uk:7300">G6NHU — dxspider.co.uk:7300 (London, UK)</option>
+                    <option value="dxc.hamserve.uk:7300">G1FEF — dxc.hamserve.uk:7300 (UK)</option>
+                    <option value="dx.da0bcc.de:7300">DA0BCC — dx.da0bcc.de:7300 (Falkenstein, Germany)</option>
+                    <option value="dxc.pi4cc.nl:8000">PI4CC — dxc.pi4cc.nl:8000 (Frankfurt, Germany)</option>
+                    <option value="dxfun.com:8000">EA4RCH — dxfun.com:8000 (Falkenstein, Germany)</option>
+                    <option value="dxc.ve7cc.net:23">VE7CC — dxc.ve7cc.net:23 (British Columbia, Canada)</option>
+                    <option value="w3lpl.net:7373">W3LPL — w3lpl.net:7373 (USA)</option>
+                    <option value="dx.w1nr.net:7300">W1NR — dx.w1nr.net:7300 (USA)</option>
+                  </optgroup>
+                  <optgroup label="Skimmers only (Reverse Beacon Network)">
+                    <option value="telnet.reversebeacon.net:7000">RBN CW/RTTY — telnet.reversebeacon.net:7000 (USA)</option>
+                    <option value="telnet.reversebeacon.net:7001">RBN FT8/FT4 — telnet.reversebeacon.net:7001 (USA)</option>
+                  </optgroup>
+                </select>
+                <span class="help-tip" data-tip="Fills in host and port. Custom… leaves them for you to type. The RBN feeds carry only skimmer spots, and a lot of them.">?</span>
+              </div>
+            </label>
             <label>DXC host
               <div class="input-with-tip">
                 <input type="text" name="dxchost" maxlength="64" placeholder="ve7cc.net" value="">
@@ -560,6 +590,36 @@
             <p class="setup-note">Logs in as <b id="dxcLoginCall">—</b>, from the Identity section above.</p>
           </div>
         </details>
+        <script>
+          // Cluster pick <-> host/port. The select is a shortcut, never the
+          // stored value: picking fills the two fields, typing in them moves the
+          // pick to whichever entry they now match, or to Custom….
+          (function () {
+            var pick = document.getElementById('dxcPreset');
+            var host = document.querySelector('[name="dxchost"]');
+            var port = document.querySelector('[name="dxcport"]');
+            if (!pick || !host || !port) return;
+            function sync() {
+              var key = host.value.trim().toLowerCase() + ':' + String(port.value).trim();
+              var hit = Array.prototype.some.call(pick.options, function (o) { return o.value === key; });
+              pick.value = hit ? key : '';
+            }
+            pick.addEventListener('change', function () {
+              if (!pick.value) { host.focus(); return; }
+              var at = pick.value.lastIndexOf(':');
+              host.value = pick.value.slice(0, at);
+              port.value = pick.value.slice(at + 1);
+              [host, port].forEach(function (el) {
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+              });
+            });
+            host.addEventListener('input', sync);
+            port.addEventListener('input', sync);
+            // applySetupData() writes the stored values without events.
+            window.syncDxcPreset = sync;
+          })();
+        </script>
 
         <details class="setup-section" id="rkeySection">
           <summary class="setup-section-title">Remote CW key <span class="setup-local-badge" title="Stored in NVS on the interface. A firmware flash never writes there, so these survive an update.">eeprom</span></summary>
@@ -905,6 +965,7 @@
           });
         });
         setupNames.forEach(function (name) { setValue(name, data[name]); });
+        if (window.syncDxcPreset) window.syncDxcPreset();
 
         setValue('cwIpOnConnect', data.cwIpOnConnect);
         setValue('webpacing', data.webpacing);
