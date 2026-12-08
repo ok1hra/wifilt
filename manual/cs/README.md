@@ -1,0 +1,109 @@
+# WIFILT — Uživatelský manuál po stránkách
+
+[English](../en/README.md) · [Úvod manuálu](../README.md)
+
+WIFILT je webové rozhraní pro transceivery Icom v síti (ICOM-LAN) a přes **local-trx** prakticky
+pro jakékoli rádio připojené k PC: závodní deník, DX cluster, digitální druhy provozu JS8Call,
+RTTY, JTTY, WSPR a Mercury a nastavení stanice — vše v prohlížeči. Běží na krabičce RemoteQTH s
+ESP32, na linuxovém PC, na Raspberry Pi i ve Windows.
+
+Každá stránka rozhraní má zde vlastní kapitolu. Kapitola začíná snímkem obrazovky s **očíslovanými**
+ovládacími prvky; seznam pod ním vysvětluje každé číslo a jak ho používat. Paletky, dialogy a
+sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
+
+> Snímky jsou z linuxové verze (Raspberry Pi) s Kenwoodem TS-480 za local-trx a rádiem na umělé
+> zátěži — proto jsou seznamy přijatého provozu prázdné. Soukromé údaje (MAC adresa, hesla, klíče,
+> adresa VPN) jsou zamaskované. Popisky rozhraní jsou anglicky, tak jak je uvidíte na obrazovce.
+> Úplná referenční příručka se všemi podrobnostmi a důvody chování je
+> [SOFTWARE.md](../../SOFTWARE.md) (anglicky).
+
+## Obsah
+
+| Stránka | Adresa | Kapitola |
+|---|---|---|
+| Navigační lišta | každá stránka | [níže](#navigační-lišta) |
+| **QRPLog** — deník | `/log` | [qrplog.md](qrplog.md) |
+| **DXC** — DX cluster | `/dxc.html` | [dxc.md](dxc.md) |
+| **DATA → JS8Call-ICOM** | `/data` | [data-js8call.md](data-js8call.md) |
+| **DATA → RTTY-ICOM** | `/rtty.html` | [data-rtty.md](data-rtty.md) |
+| **DATA → JTTY** | `/jtty.html` | [data-jtty.md](data-jtty.md) |
+| **DATA → WSPR** | `/wspr.html` | [data-wspr.md](data-wspr.md) |
+| **DATA → Mercury** | `/mercury.html` | [data-mercury.md](data-mercury.md) |
+| **SETUP** — nastavení | `/setup` | [setup.md](setup.md) |
+| **LOGSYNC** — záloha, import, synchronizace | `/datasync` | [logsync.md](logsync.md) |
+| **BD** — pásmový dekodér (HW rev 04) | `/bd` | [bd.md](bd.md) |
+| **UPDATE** — aktualizace z webu (PC, RPi) | `/update.html` | [update.md](update.md) |
+| **WATCH** — diváci datových stránek (PC, RPi) | `/watch.html` | [watch.md](watch.md) |
+| **LCD OI3 — menu RPI** | Open Interface III | [oi3-lcd.md](oi3-lcd.md) |
+
+## Navigační lišta
+
+![Navigační lišta](../img/nav-bar.png)
+
+1. **Logo** — otevře panel *O aplikaci* (odkazy na projekt a RemoteQTH):
+
+   ![O aplikaci](../img/nav-about.png)
+
+2. **QRPLog** — [deník](qrplog.md).
+3. **DXC** — [DX cluster](dxc.md). V QRPLogu rozdělí stránku; z ostatních stránek se otevře ve
+   vlastním okně 600×750.
+4. **DATA** — digitální druhy provozu ([JS8Call](data-js8call.md), [RTTY](data-rtty.md),
+   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md)), vybírané ve vlastní
+   podnavigaci stránky. Rádio smí v jednu chvíli ovládat jen jeden z nich.
+5. **SETUP** — [nastavení](setup.md); vede i na [LOGSYNC](logsync.md). Na desce s
+   [pásmovým dekodérem](bd.md) následuje záložka **BD**.
+6. **Stavový roh** — zprava: verze firmware (`FW 20261208`); **síla WiFi** v dBm (červeně od
+   −70 dBm; na PC/RPi vlastní WiFi počítače s označením `PC` / `RPI`, na kabelu chybí);
+   **VPN · n**, když je stanice ve své [VPN pro vzdálený přístup](setup.md#remote-access) s n
+   dalšími zařízeními (červené **VPN ✕**, když supernode neodpovídá); oranžové
+   **`→ <verze> ▲`**, když existuje novější firmware (odkaz na instalátor, na PC/RPi na
+   [stránku aktualizace](update.md)); u rádia s GPS (IC-705) lokátor **`GPS JO60WC`** — kliknutím
+   se otevře panel s úplnou polohou, MGRS, výškou, rychlostí a stářím fixu. Červené **OFFLINE**
+   znamená, že prohlížeč ztratil spojení s interfejsem.
+
+## Kde WIFILT běží
+
+| | Krabička ESP32 | Linux PC / Raspberry Pi | Windows |
+|---|---|---|---|
+| Rádia přes ICOM-LAN, CI-V, TrxNet | ano | ano | ano |
+| Jakékoli rádio přes **local-trx** | (local-trx na PC) | ano | ano |
+| Aktualizace z webu ([UPDATE](update.md)) | webový instalátor | ano | ano |
+| [WATCH](watch.md), [Vzdálený přístup](setup.md#remote-access) | ne | ano (VPN: Linux) | WATCH ano |
+| VOACAP v DXC, dekodér DeepRTTY | ne | ano | DeepRTTY |
+| [BD](bd.md) pásmový dekodér | HW rev 04 | ne | ne |
+
+### local-trx
+
+**local-trx** je malý program na PC (nebo na Raspberry Pi), díky kterému se jakékoli rádio tváří
+jako Icom v síti: audio bere ze zvukové karty rádia (USB), CAT přes hamlib (nebo TrxNet) a PTT/CW/FSK
+přes sériový adaptér. V [SETUP → Rádio](setup.md#krok-3--rádio) zaškrtnete u slotu ICOM-LAN
+**LOCAL-TRX**; vlastní nastavovací stránka local-trx je na portu **8765** daného počítače. S
+Kenwoodem TS-480 umí nahradit i čelní panel rádia ([paletka TS480](qrplog.md#paletka-ts480)). Na
+Raspberry Pi vše připraví průvodce `pi-setup` a [Open Interface III](oi3-lcd.md) může na svém LCD
+ukazovat stav Pi.
+
+## Co je uloženo kde
+
+| Úložiště | Obsah | Přežije aktualizaci firmware | Přežije smazání dat prohlížeče |
+|---|---|---|---|
+| NVS (`eeprom`) | WiFi, značka, lokátor, přihlášení k rádiu, cluster, TrxNet | ano | ano |
+| konfigurační oddíl (`config`) | sloty rádií, nastavení LOG, kalibrace TX zisku, makra, profil stanice JS8, GIT LOG SYNC | ano | ano |
+| **prohlížeč** | **váš deník** | ano | **ne — ztracen natrvalo** |
+
+Deník zálohujte přes [GIT LOG SYNC](qrplog.md#git-log-sync--paletka-) nebo [LOGSYNC](logsync.md).
+Před aktualizací si stáhněte konfiguraci (SETUP → *Download config*).
+
+## Bezpečnost vysílání
+
+Tyto funkce klíčují vysílač, některé i bez toho, abyste v tu chvíli cokoli mačkali: kalibrace TX
+audia a **CAL PLAN**, **maják WSPR**, **heartbeaty** JS8, **automatické odpovědi**, **Repeat
+CQ** a **SEND LATER**, **TUNE** na stránkách DATA, **Mercury** (volání, CQ, přenosy, odpovědi v
+LISTEN), vysílání RTTY/JTTY, **makra QRPLogu** (Enter), **TUNE/TUNE+ koncového stupně**.
+
+- **Enable radio TX** (SETTINGS stránky JS8 / WSPR) je hlavní vypínač; vypnutý = žádná funkce
+  DATA nevysílá.
+- **Bezobslužný provoz potřebuje živý prohlížeč** — zavřete stránku a vysílání skončí.
+- **Jedno rádio, jeden operátor** — rádio drží jen jedna stránka DATA; nic si session nevezme
+  samo.
+- **Maják WSPR nikdy neklíčuje nad 10 W.**
+- Nevysílá: hlášení IP adresy v CW (jen příposlech) a APRS-IS brána (jen internet).

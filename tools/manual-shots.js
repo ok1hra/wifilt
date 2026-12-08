@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+// manual-shots.js -- the annotated screenshots of the per-page manual (manual/).
+//
+//   node tools/manual-shots.js [--base http://192.168.1.19] [--only name,name] [spec ...]
+//
+// Drives a headless Chrome against a RUNNING WIFILT (ESP32 or native) and writes
+// manual/img/<shot>.png. Each spec in tools/manual-shots/<page>.js lists shots;
+// a shot opens a page, optionally opens a palette/section with harmless clicks,
+// redacts private values (MAC, passwords, keys), draws numbered red markers on
+// the controls the manual describes, and takes the picture.
+//
+// SAFETY: a spec never clicks anything that keys the radio or takes over the
+// radio session (START, TUNE, TX, macros, TAKE THE SESSION OVER HERE). The
+// headless profile is kept in $MANUAL_PROFILE (default: a temp dir) so a seeded
+// demo log survives between runs; it never touches a real browser's data.
+//
+// Needs puppeteer-core (PUPPETEER_CORE=/path/to/node_modules/puppeteer-core)
+// and Chrome (CHROME=/usr/bin/google-chrome).
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const ROOT = path.resolve(__dirname, '..');
+const args = process.argv.slice(2);
+const opt = (k, d) => { const i = args.indexOf(k); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
+const BASE = opt('--base', process.env.WIFILT_BASE || 'http://192.168.1.19');
+const ONLY = (opt('--only', '') || '').split(',').filter(Boolean);
+const OUT = opt('--out', path.join(ROOT, 'manual', 'img'));
+const PROFILE = process.env.MANUAL_PROFILE || path.join(os.tmpdir(), 'wifilt-manual-profile');
+const puppeteer = require(process.env.PUPPETEER_CORE || 'puppeteer-core');
+const specDir = path.join(__dirname, 'manual-shots');
+const specs = (args.length ? args : fs.readdirSync(specDir).filter(f => f.endsWith('.js')).map(f => f.replace(/\.js$/, '')));
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---- in-page helpers -------------------------------------------------------
+// Marker: red disc with a white number. `at` picks the corner of the element
+// the disc sits on: tl tr bl br l r t b c (default tl). `box:true` also
+// outlines the element.
+async function annotate(page, marks) {
+  await page.evaluate((marks) => {
+    document.querySelectorAll('.__mshot').forEach(e => e.remove());
+    const layer = document.createElement('div');
+    layer.className = '__mshot';
+    layer.style.cssText = 'position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none';
+    document.body.appendChild(layer);
+    const missing = [];
+    for (const m of marks) {
+      let el = null;
+      if (m.sel) {
+        const all = [...document.querySelectorAll(m.sel)];
+        el = all.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; })[m.i || 0] || null;
+      } else if (m.text) {
+        const want = m.text;
+        const cands = [...document.querySelectorAll(m.in || 'button,a,label,summary,span,div,th,td,h2,h3,h4,legend,b,strong')]
+          .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
+          .filter(e => (e.textContent || '').trim().replace(/\s+/g, ' ') === want || (m.contains && (e.textContent || '').includes(want)));
+        cands.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+        el = cands[m.i || 0] || null;
+      }
+      let r;
+      if (el) r = el.getBoundingClientRect();
+      else if (m.rect) r = { left: m.rect[0], top: m.rect[1], width: m.rect[2], height: m.rect[3], right: m.rect[0] + m.rect[2], bottom: m.rect[1] + m.rect[3] };
+      else { missing.push(m.n + ':' + (m.sel || m.text)); continue; }
+      const sx = window.scrollX, sy = window.scrollY;
+      const D = 22;
+      const at = m.at || 'tl';
+      let x = r.left, y = r.top;
+      if (at.includes('r')) x = r.left + r.width; if (at === 't' || at === 'b' || at === 'c') x = r.left + r.width / 2;
+      if (at.includes('b')) y = r.top + r.height; if (at === 'l' || at === 'r' || at === 'c') y = r.top + r.height / 2;
+      // push the disc outward from the corner so it does not hide the label
+      const o = m.out == null ? 7 : m.out;
+      if (at === 'tl' || at === 'l' || at === 'bl') x -= o; if (at === 'tr' || at === 'r' || at === 'br') x += o;
+      if (at === 'tl' || at === 't' || at === 'tr') y -= o; if (at === 'bl' || at === 'b' || at === 'br') y += o;
+      x += (m.dx || 0); y += (m.dy || 0);
+      if (m.box !== false && (el || m.rect)) {
+        const b = document.createElement('div');
+        b.style.cssText = `position:absolute;left:${r.left + sx - 2}px;top:${r.top + sy - 2}px;width:${r.width + 4}px;height:${r.height + 4}px;border:2px solid rgba(255,59,48,.85);border-radius:4px;box-sizing:border-box`;
+        layer.appendChild(b);
+      }
+      const d = document.createElement('div');
+      d.textContent = m.n;
+      d.style.cssText = `position:absolute;left:${x + sx - D / 2}px;top:${y + sy - D / 2}px;width:${D}px;height:${D}px;border-radius:50%;background:#ff3b30;color:#fff;font:bold 13px/22px Arial,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff,0 1px 4px rgba(0,0,0,.6)`;
+      layer.appendChild(d);
+    }
+    return missing;
+  }, marks).then(missing => { if (missing.length) console.warn('   missing marks:', missing.join(', ')); });
+}
+
+// Replace private values before the picture: MAC, passwords, keys, tokens.
+async function redact(page, extra) {
+  await page.evaluate((extra) => {
+    const mac = /\b([0-9A-F]{2}:){5}[0-9A-F]{2}\b/gi;
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n; while ((n = walk.nextNode())) if (mac.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(mac, 'AA:BB:CC:DD:EE:FF');
+    document.querySelectorAll('input[type=password]').forEach(i => { if (i.value) i.value = 'xxxxxxxx'; });
+    // A field is replaced by a detached copy: a page that re-renders its form
+    // (JS8 SETTINGS does) would otherwise write the real value back in.
+    for (const [sel, val] of Object.entries(extra || {})) document.querySelectorAll(sel).forEach(e => {
+      if ('value' in e && e.tagName !== 'BUTTON') { const c = e.cloneNode(true); c.value = val; c.setAttribute('value', val); e.replaceWith(c); }
+      else e.textContent = val;
+    });
+  }, extra);
+}
+
+async function clickText(page, text, within) {
+  const ok = await page.evaluate((text, within) => {
+    const els = [...document.querySelectorAll(within || 'button,a,summary,label,[role=button],.fold-head,h2,h3,div,span')]
+      .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
+      .filter(e => (e.textContent || '').trim().replace(/\s+/g, ' ') === text);
+    els.sort((a, b) => a.getBoundingClientRect().width * a.getBoundingClientRect().height - b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+    if (!els[0]) return false; els[0].click(); return true;
+  }, text, within);
+  if (!ok) console.warn('   clickText: not found', text);
+  return ok;
+}
+
+const helpers = { sleep, annotate, redact, clickText, BASE };
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await puppeteer.launch({
+    executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true,
+    userDataDir: PROFILE,
+    args: ['--no-sandbox', '--lang=en-US', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--hide-scrollbars'],
+  });
+  let failed = 0;
+  let held = null;   // a page kept open for the next shot(s) with reuse:true
+  try {
+    for (const s of specs) {
+      const spec = require(s.includes('/') ? path.resolve(s) : path.join(specDir, s + '.js'));
+      for (const shot of spec) {
+        if (ONLY.length && !ONLY.includes(shot.name) && !shot.session) continue;
+        // reuse:true continues on the page the previous shot left open (a DATA
+        // page that has been decoding for minutes), instead of loading it again
+        const reuse = !!(shot.reuse && held);
+        if (!reuse && held) { await held.close(); held = null; }
+        const page = reuse ? held : await browser.newPage();
+        if (!reuse) {
+          page.on('dialog', d => d.dismiss());
+          page.on('pageerror', e => { if (process.env.VERBOSE) console.warn('   pageerror', e.message); });
+        }
+        const vp = shot.viewport || { width: 1400, height: 900 };
+        await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+        if (!reuse && shot.storage) await page.evaluateOnNewDocument((st) => {
+          // Merge palette open/closed state into localStorage before the page reads it.
+          for (const [k, v] of Object.entries(st)) {
+            if (v === null) { localStorage.removeItem(k); continue; }
+            let cur = {}; try { cur = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) {}
+            localStorage.setItem(k, JSON.stringify(Object.assign(cur, v)));
+          }
+        }, shot.storage);
+        if (!reuse && shot.intercept) {
+          // serve a page from the source tree instead of the interface (e.g. BD,
+          // which only a HW rev 04 board serves), the rest comes from BASE
+          await page.setRequestInterception(true);
+          page.on('request', (req) => {
+            const u = new URL(req.url());
+            const rule = shot.intercept[u.pathname];
+            if (!rule) {
+              const local = path.join(ROOT, 'data', u.pathname);
+              if (shot.serveData && u.origin === new URL(BASE).origin && u.pathname !== '/' && fs.existsSync(local) && fs.statSync(local).isFile()) {
+                const ext = path.extname(local);
+                const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
+                return req.respond({ status: 200, contentType: type, body: fs.readFileSync(local) });
+              }
+              return req.continue();
+            }
+            if (rule.file) return req.respond({ status: 200, contentType: rule.type || 'text/html', body: fs.readFileSync(path.join(ROOT, rule.file)) });
+            return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(rule.json) });
+          });
+        }
+        try {
+          if (shot.html) await page.setContent(typeof shot.html === 'function' ? shot.html() : shot.html, { waitUntil: 'load' });
+          else if (!reuse) await page.goto(BASE + shot.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          await sleep(shot.wait || (reuse ? 500 : 5000));
+          await page.evaluate(() => document.querySelectorAll('.__mshot').forEach(e => e.remove()));
+          if (shot.css) await page.addStyleTag({ content: shot.css });
+          if (shot.prepare) await shot.prepare(page, helpers);
+          if (shot.noShot) { console.log('ok', shot.name, '(no picture)'); if (shot.keep) held = page; else if (!process.env.KEEP) await page.close(); continue; }
+          await redact(page, shot.redact);
+          if (shot.marks) await annotate(page, shot.marks);
+          await sleep(300);
+          const file = path.join(OUT, shot.name + '.png');
+          if (shot.clip) {
+            let clip = shot.clip;
+            if (typeof clip === 'string' || Array.isArray(clip)) {
+              // one selector, or several: the picture is their union (+ markers)
+              clip = await page.evaluate((sels, pad) => {
+                let L = 1e9, T = 1e9, R = -1e9, B = -1e9, any = false;
+                for (const sel of sels) {
+                  const el = [...document.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width > 0);
+                  if (!el) continue;
+                  const r = el.getBoundingClientRect(); any = true;
+                  L = Math.min(L, r.left); T = Math.min(T, r.top); R = Math.max(R, r.right); B = Math.max(B, r.bottom);
+                }
+                if (!any) return null;
+                const x = Math.max(0, L + scrollX - pad), y = Math.max(0, T + scrollY - pad);
+                const w = Math.min(document.documentElement.scrollWidth - x, R - L + 2 * pad);
+                return { x, y, width: w, height: B - T + 2 * pad };
+              }, Array.isArray(clip) ? clip : [clip], shot.pad == null ? 16 : shot.pad);
+            }
+            if (!clip) throw new Error('clip element not found: ' + shot.clip);
+            const fits = clip.y + clip.height <= vp.height && clip.x + clip.width <= vp.width;
+            await page.screenshot({ path: file, clip, captureBeyondViewport: !fits });
+          } else {
+            await page.screenshot({ path: file, fullPage: !!shot.fullPage });
+          }
+          if (shot.after) await shot.after(page, helpers);
+          console.log('ok', shot.name);
+        } catch (e) { failed++; console.log('ERR', shot.name, e.message); }
+        if (shot.keep) held = page;
+        else { held = null; if (!process.env.KEEP) await page.close(); }
+      }
+    }
+    if (held) await held.close();
+  } finally { if (!process.env.KEEP) await browser.close(); }
+  process.exit(failed ? 1 : 0);
+})();

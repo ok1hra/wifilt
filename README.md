@@ -145,6 +145,9 @@ settings. Start at [SOFTWARE.md § 2](SOFTWARE.md#2-first-run).
 
 ## Manuals
 
+- **[User manual, page by page](manual/README.md)** — every page of the web interface and the
+  OI3 LCD menu, with numbered screenshots, in English and Czech
+  ([en](manual/en/README.md) · [cs](manual/cs/README.md)).
 - **[SOFTWARE.md](SOFTWARE.md)** — the web interface: first run, QRPLog, DXC, JS8Call,
   RTTY-ICOM, the WSPR beacon, Mercury file transfer, SETUP, LOGSYNC and the band decoder.
 - **[HARDWARE.md](HARDWARE.md)** — the ESP32 and the RemoteQTH interface board: which radios
