@@ -54,6 +54,9 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
    [pásmovým dekodérem](bd.md) následuje záložka **BD**.
 6. **Stavový roh** — zprava: verze firmware (`FW 20261208`); **síla WiFi** v dBm (červeně od
    −70 dBm; na PC/RPi vlastní WiFi počítače s označením `PC` / `RPI`, na kabelu chybí);
+   **červené `RPI`** — i na kabelu — když má Raspberry Pi nainstalovanou ochranu proti výpadku
+   napájení, ale SD karta je **odemčená** (zapisovatelná; vysvětlení po najetí myší, zamyká se v
+   konzoli `sudo fslock lock`);
    **VPN · n**, když je stanice ve své [VPN pro vzdálený přístup](setup.md#remote-access) s n
    dalšími zařízeními (červené **VPN ✕**, když supernode neodpovídá); oranžové
    **`→ <verze> ▲`**, když existuje novější firmware (odkaz na instalátor, na PC/RPi na
@@ -69,7 +72,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 | Jakékoli rádio přes **local-trx** | (local-trx na PC) | ano | ano |
 | Aktualizace z webu ([UPDATE](update.md)) | webový instalátor | ano | ano |
 | [WATCH](watch.md), [Vzdálený přístup](setup.md#remote-access) | ne | ano (VPN: Linux) | WATCH ano |
-| VOACAP v DXC, dekodér DeepRTTY | ne | ano | DeepRTTY |
+| VOACAP v DXC a QRPLogu, dekodér DeepRTTY, [paletka CW](qrplog.md#paletka-cw-deepcw) (DeepCW) | ne | ano | DeepRTTY, paletka CW |
 | [BD](bd.md) pásmový dekodér | HW rev 04 | ne | ne |
 
 ### local-trx

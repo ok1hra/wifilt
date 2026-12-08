@@ -309,6 +309,14 @@ Raspberry Pi, `PC -48 dBm` elsewhere (Linux only for now), with the same red at 
 is left out when the computer is on a cable, is itself the hotspot (WiFi in AP mode), or
 is not connected.
 
+On a Raspberry Pi with the power-loss protection installed (fslock,
+[section 1.7](#17-a-raspberry-pi-station)), a **red `RPI`** says the SD card is **unlocked** —
+writable, so a power cut can damage the system. It is shown even on a cable (then without the
+dBm); hovering over it explains it and gives the command, `sudo fslock lock`, or says the Pi
+locks itself at the next reboot when that is already set. A locked Pi, a Pi without fslock and
+a PC show the label as before. The state is read again whenever the page comes back after
+**OFFLINE**, so a lock or unlock (both reboot) shows up by itself.
+
 On a radio that reports a GPS position over CI-V (the IC-705), the same corner starts with
 the station's locator — `GPS JO60WC`. It is dimmed to `GPS --` while the receiver waits for
 its first fix, dims again showing the last known square when the fix is lost (the tooltip
@@ -509,7 +517,9 @@ WIFILT, local-trx and the Wi-Fi portal is on the data card and stays; any other 
 system (packages, an SSH key, files outside those settings) needs `sudo fslock unlock` first.
 After the reboot, `sudo fslock status` should show the data card and every path *on card*.
 Answer no to keep it unlocked and lock it later with `sudo fslock lock`. Each login, and the
-tmux status bar, says whether the system is locked.
+tmux status bar, says whether the system is locked; in the web interface an unlocked Pi shows
+a red **`RPI`** in the navigation bar (hover for the explanation), and the OI3 LCD a blinking
+open lock.
 
 **Updating a locked Pi** needs no extra steps: `wifilt-pi-setup` asks its questions, unlocks,
 reboots, finishes the update by itself after the reboot and then **locks again** after a delay
@@ -655,8 +665,13 @@ WIFILT restarts, crashes or updates itself — remote access is exactly what is 
 4. **Devices in this VPN** on each device then lists the others with their addresses; **open ↗**
    opens one in a new tab.
 
+**To set up another device elsewhere**, **EXPORT CONNECTION SHEET (.html)** under *Devices in
+this VPN* downloads one HTML file with all of it: the code and its QR, the VPN addresses,
+supernode, community and key, and the steps below filled in for this network — for another
+WIFILT, an edge on Linux, hin2n, and the `/etc/hosts` line.
+
 The pairing code **is** the network: whoever has it can reach the station, whose web interface
-has no password. Keep it like a password. It is part of **Download config**
+has no password. Keep it — and the connection sheet — like a password. It is part of **Download config**
 ([section 9.10](#910-save-download-and-upload-the-configuration)), so a restore brings the
 station back into its VPN; keep that file just as private. To change the key, **LEAVE NETWORK**
 on every device and create a new network.
@@ -1466,6 +1481,30 @@ are WSJT-X's compact forms — `CQ {MYCALL} CQ`, `{DXCALL} {EXCH}`, `{EXCH}`,
 with spaces, so a numbered exchange is packed under the RTTY Roundup profile in one frame.
 Live entry is the JTTY page's only.
 
+### 3.6c The CW palette (DeepCW)
+
+PC, Raspberry Pi and Windows builds only (`/health.json` `"deepCw"`; the box has no room for
+the 800 KB network). In CW and CW-R a **CW** button before TRX1 opens a palette that decodes the
+radio's audio with e04's narrow **DeepCW** network, the same decoder and loop as IonoSpotter's
+CW palette. It takes the shared audio link like the RTTY palette (role `cw`, the same
+"held elsewhere" card) and only one of the RTTY / JTTY / CW palettes is open at a time.
+
+* The **strip** shows 200–1000 Hz of audio; the yellow dashed line is the radio's **CW pitch**
+  (read over CI-V 14 09 when the radio answers, else the ⚙ value, 600 Hz), the green ticks the
+  bin being decoded — the loudest keyed one within 100 Hz of the pitch. **Click a signal** and
+  the dial moves so it sits on the pitch (CW works like USB, CW-R like LSB: the sign follows).
+* **AUTOTUNE** does the same for the signal being decoded, by itself once after each retune
+  (⚙ *autotune*, on) or on the pill; green when the signal is on the pitch.
+* Every second the last 8 s of audio go through the network in a Web Worker. Text older than
+  2 s before the window's end is written for good; the rest shows as a grey tail the next window
+  may still change. Paler letters are less certain; 2.5 s of key-up starts a new line.
+* **Click a word** and it goes to Call or EXCH, wherever the caret was — the palette never takes
+  the keyboard.
+* ⚙: passband (250–700 Hz), autotune, the fallback pitch; kept in this browser.
+
+Receive only: CW still goes out from the macros through the interface's keyer, and the audio is
+skipped while the radio transmits.
+
 ### 3.7 The status bar
 
 The strip between the journal and the input row, reading left to right:
@@ -2122,6 +2161,7 @@ The **?** button opens this list.
 | `Alt+G` | toggle the **global** switch on the input row |
 | `Alt+K` | type a message and send it — CW, or RTTY on a new line ([section 3.4](#34-working-a-station)) |
 | `Alt+S` | open / close the statistics palette — QSOs, and states, zones or WPX prefixes ([section 3.16](#316-statistics)) |
+| `Alt+V` | Linux PC / Raspberry Pi: open / close the **VOACAP palette** for the call in Call ([section 4.7](#47-voacap--propagation-from-a-spots-country)) |
 | `Alt+T` | S&P, RTTY palette open: **AUTOTUNE** — move the dial so the received signal sits on the markers ([section 3.6](#36-the-rtty-palette)) |
 | `Alt+Enter` | log the QSO without sending a macro |
 | `Alt++` / `Alt+-` | text size of the logged QSOs below — the numpad `+` / `-` work too |
@@ -2354,6 +2394,14 @@ it, and the icon of another spot fills the same palette with that one. **×** cl
 
 SP/LP and the station size are remembered in this browser, together with where you put the
 palette.
+
+**In QRPLog.** The same palette opens over the log, for the call being typed: a small wheel
+after the country in the DXCC line under the input row, or `Alt+V` (again on the same call
+closes it). The band and mode come from the radio; the caret stays in *Call*. While it is open
+it follows the field — type another call and after a short pause it shows that one. The DX
+cluster in QRPLog's split pane hands its spots to this palette too, so it floats over the whole
+log rather than only over the cluster's half; a spot opened from the cluster stays until
+another is opened.
 
 **What it is.** VOACAP (NTIA/ITS), computed on your own computer by the system's `voacapl`
 for the **median month** — a prediction, not today's ionosphere. The point is the DXCC's
@@ -3682,7 +3730,9 @@ copy gets a faint amber background (DEC 1 stays unmarked as the reference), so t
 straight to the words worth comparing. A pause
 long enough to leave a whole row empty is not drawn as blank rows: the next reception starts
 on a fresh row under a thin dashed rule. *Second decoder* in SETTINGS turns DEC 2 off, and
-the log goes back to one column.
+the log goes back to one column; *Classic decoder* turns DEC 1's column off and leaves DEC 2
+alone (DEC 1 still runs underneath: the SNR pill, the AFC and AUTOTUNE work from it). At least
+one of the two stays on — the last one's box cannot be unticked.
 
 Characters are shaded by how strongly each one came through: dim grey when the tone pair was
 barely above the noise, white for a solid signal, and **green for an exceptionally strong
@@ -3767,7 +3817,8 @@ USOS, default tone, AFC — and the FSK mark and the TrxNet text stream are fold
 |---|---|
 | **TX polarity** | `Normal` / `Reverse` — what this station's own AFSK transmits. Independent of the RX-only NORMAL/REVERSE pill in the header. |
 | **Squelch level** | 1–10 dB **above the noise**, default 3. The decoder measures the noise itself (in RTTY one of the two tones is always off, so the quieter filter is the noise), so the same setting means the same thing however loud the radio's LAN audio is. At 3 dB pure noise prints nothing and no readable signal is lost; raise it only if noise bursts still print. This only sets the level for when squelch *is* on; on/off is the header's SQL pill. |
-| **Second decoder** | on by default: shows DEC 2 beside DEC 1 in the RX log ([section 6.4](#64-rx--the-decoded-text)) — DeepRTTY on the PC and Raspberry Pi builds (the line under it shows its state), the averaging decoder on the box. The QRPLog palette follows it too. (The RX log's **CLEAN** layout is not here but on the button beside CLEAR — it is kept with these settings in this browser, and shared with the palette the same way.) |
+| **Classic decoder (DEC 1)** | on by default: DEC 1's column in the RX log. Off leaves DEC 2 alone; the decoder keeps running for the SNR, AFC and AUTOTUNE. Never both off. The QRPLog palette follows it. |
+| **Second decoder** | on by default (labelled *DeepRTTY decoder* where DEC 2 is DeepRTTY): shows DEC 2 beside DEC 1 in the RX log ([section 6.4](#64-rx--the-decoded-text)) — DeepRTTY on the PC and Raspberry Pi builds (the line under it shows its state), the averaging decoder on the box. The QRPLog palette follows it too. (The RX log's **CLEAN** layout is not here but on the button beside CLEAR — it is kept with these settings in this browser, and shared with the palette the same way.) |
 | **Unshift on space (USOS)** | on by default: after a space the decoder returns to letters, so one corrupted FIGURES shift garbles a word instead of the rest of the line. Turn it off for a station whose numbers come out as letters after a space — `599 PPQ` instead of `599 001` — which means it sends figures after a space without repeating FIGURES. This station's own transmissions always repeat FIGURES after a space, AFSK and FSK alike, so they read correctly either way. |
 | **Default TX/RX tone** | the lower of the two tones, in Hz, 500–2700. One number serves both receive and transmit. |
 | **AFC** | nudges the *decoder's* frequency to follow another station's drift on short messages such as a lone callsign. **This station's own transmit tone never moves.** |
@@ -4628,6 +4679,7 @@ to hear it.
 
 | Field | Meaning |
 |---|---|
+| **Cluster** | a list of clusters that answered every probe in a test, and the Reverse Beacon Network feeds (skimmer spots only, and a lot of them); picking one fills host and port, *Custom…* leaves them to you. The first is **IonoSpotter**, `ionospotter.remoteqth.com:7300` |
 | **DXC host** | hostname or IP of the telnet server, e.g. `ve7cc.net` |
 | **DXC port** | telnet port; commonly `7300` or `23` |
 | **Rotator map host** | host, or `host:port`, of an IP-rotator whose map should show these spots — `ip-rotator.local`. **Empty turns the feed off**, which is the default. What it does is [section 4.6](#46-feeding-the-spots-to-a-rotators-map); the interface itself never talks to the rotator, the DXC page in your browser does. |
@@ -4884,6 +4936,7 @@ The first paragraph links *How to connect, step by step* to section 1.9 of this 
 | **Device name** + **SAVE** | how this computer appears on the others, up to 15 of `A-Z 0-9 / . _ -`; by default the callsign and `RPI` or `PC`. The VPN address is derived from it, so a new name means a new address |
 | **Pairing code** — **SHOW** / **HIDE**, **COPY**, **QR** | the code of this network: shown, copied (the button says **COPIED**), or as a QR code for a phone |
 | **Devices in this VPN** | the other devices: name, VPN address, *direct* or *via supernode*, when last heard, and **open ↗** to open its web interface |
+| **EXPORT CONNECTION SHEET (.html)** | downloads `wifilt-vpn-<name>-<date>.html`: one self-contained page (no script, nothing fetched — it opens offline and prints) with the pairing code and its QR, this station's and the other devices' VPN addresses, supernode, community, key and encryption, and the steps for another WIFILT, a Linux computer without WIFILT (the `edge` command filled in), hin2n on Android, the `/etc/hosts` line and the usual connection problems. **It gives access to the station: keep it like a password** |
 | **Advanced** → **Supernode** + **SAVE** | another n2n 3 supernode, `host:port`; every device of the network must use the same one. Empty = `remoteqth.com:82` |
 | **Advanced** → for another n2n 3 client | supernode, community, key and encryption, for *hin2n* or an edge by hand — filled once the code is shown |
 | **LEAVE NETWORK** | this device forgets the code and leaves; the others keep it |
@@ -5128,6 +5181,7 @@ serves from its own web UI, linked in the footer of the SETUP, JS8, RTTY, JTTY, 
 | Boost 1.81 headers | [boost.org](https://www.boost.org/) | BSL-1.0 |
 | Brotli decoder in `data/js8-brotli.wasm` | [google/brotli](https://github.com/google/brotli) | MIT |
 | DXCC prefix engine in `data/dxcc.js` | DJ1YFK, with AD1C's `cty.dat` | GPL |
+| DeepCW network (`data/deepcw-net.js`, `deepcw-worker.js`, weights `data/deepcw-net.bin`) and QRPLog's CW palette (`data/log-cw-panel.js`), PC, Raspberry Pi and Windows builds only | [e04/deepcw-engine](https://github.com/e04/deepcw-engine) — e04; the JavaScript port and the palette from [IonoSpotter](https://github.com/ok1hra/skimmer-for-linux) | MIT (model), GPL-3.0-or-later |
 | DeepRTTY network and its stream read-out (`data/deeprtty.js`, weights `data/deeprtty.bin`), PC and Raspberry Pi builds only | [e04/DeepRTTY](https://github.com/e04/DeepRTTY) — e04; the JavaScript port from [IonoSpotter](https://github.com/ok1hra/skimmer-for-linux) | MIT (model), GPL-3.0-or-later (port) |
 | Wake-lock media in `data/wake-lock.js` | [NoSleep.js](https://github.com/richtr/NoSleep.js) — Rich Tibbett | MIT |
 | SETUP page's Wi-Fi QR code (`data/qrcode.min.js`) | [qrcodejs](https://github.com/davidshimjs/qrcodejs) — davidshimjs, after Kazuhiko Arase | MIT |

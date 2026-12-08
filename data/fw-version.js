@@ -12,6 +12,11 @@
   // asked / not native / no updater, and the ESP32 behaviour below applies.
   var updMode   = null;    // 'systemd' | 'pi' | 'pi-locked' | 'manual'
   var updRev    = null;    // newest REV the updater found
+  // fslock (Raspberry Pi power-loss protection): the root is writable although
+  // fslock is installed -> the host label goes red. lockNext = it locks at the
+  // next boot. Only changes across a reboot, so asked again after OFFLINE.
+  var fsUnlocked = false;
+  var fsLockNext = false;
 
   // Versions are REV ("20261113") or REV.BUILD ("20261113.1", a same-day
   // release), compared part by part so ".10" is newer than ".9".
@@ -106,6 +111,7 @@
       '.topbar-vpn-bad{color:#dc2626;font-weight:700;}' +
       '.topbar-wifi-rssi{color:inherit;}' +
       '.topbar-wifi-rssi-bad{color:#dc2626;font-weight:700;}' +
+      '.topbar-host-unlocked{color:#dc2626;font-weight:700;cursor:help;}' +
       '.topbar-gps{color:inherit;}' +
       '.topbar-gps-muted{opacity:.55;}' +
       '.topbar-gps-manual{color:#d97706;font-weight:700;}' +
@@ -666,11 +672,27 @@
     } else if (hostName !== null) {
       // Labelled ("RPI -48 dBm") so it is never read as the ESP32's figure.
       // Nothing at all when the host is wired, a hotspot or not associated.
-      if (hostRssi !== null && hostRssi > -999) {
+      var hostWord = hostName === 'RPI' ? 'Raspberry Pi' : 'computer';
+      var hasRssi = hostRssi !== null && hostRssi > -999;
+      if (hasRssi) {
         rssi.className = 'topbar-wifi-rssi' + (hostRssi <= -70 ? ' topbar-wifi-rssi-bad' : '');
+        rssi.title = 'WiFi signal of the ' + hostWord + ' running WIFILT (not an ESP32)';
+      }
+      if (fsUnlocked) {
+        // The label on its own (wired Pi: no dBm) so the warning never hides.
+        var lbl = document.createElement('span');
+        lbl.className = 'topbar-host-unlocked';
+        lbl.textContent = hostName;
+        lbl.title = 'UNLOCKED: the ' + hostWord + '\u2019s SD card is writable, so a power cut ' +
+          'can damage the system.' +
+          (fsLockNext ? ' It locks itself at the next reboot.'
+                      : ' Lock it in a console: sudo fslock lock (it reboots).') +
+          ' Locked, the SD card is read-only and the settings live on the USB data card.' +
+          ' Unlock only for maintenance: sudo fslock unlock.';
+        rssi.appendChild(lbl);
+        if (hasRssi) rssi.appendChild(document.createTextNode(' ' + hostRssi + ' dBm'));
+      } else if (hasRssi) {
         rssi.textContent = hostName + ' ' + hostRssi + ' dBm';
-        rssi.title = 'WiFi signal of the ' + (hostName === 'RPI' ? 'Raspberry Pi' : 'computer') +
-          ' running WIFILT (not an ESP32)';
       } else {
         rssiShown = false;
       }
@@ -784,6 +806,8 @@
           : null;
         updState = u.state || 'idle';
         updPct   = Number(u.pct) || 0;
+        fsUnlocked = u.lockable === true && u.locked === false;
+        fsLockNext = u.lockNext === true;
         render();
       })
       .catch(function () {})
@@ -849,6 +873,7 @@
       })
       .then(function (d) {
         failCount = 0;
+        var wasOffline = offline;
         offline = false;
         if (d && d.fwRev) {
           localRev = String(d.fwRev);
@@ -858,7 +883,9 @@
           wifiRssi = Number.isFinite(n) ? n : null;
         }
         if (d && typeof d.hostName === 'string') {
-          if (hostName === null && updMode === null) fetchUpdateInfo();
+          // Back after OFFLINE (a reboot, e.g. fslock lock/unlock): the lock
+          // state may have changed.
+          if ((hostName === null && updMode === null) || wasOffline) fetchUpdateInfo();
           if (hostName === null && vpnAvail === null) fetchVpnInfo();
           hostName = d.hostName;
           var h = Number(d.hostRssi);

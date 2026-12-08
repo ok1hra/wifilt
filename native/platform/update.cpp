@@ -236,6 +236,18 @@ std::string nativeUpdateInfoJson() {
   out += nativeUpdateMode();
   out += "\",\"locked\":";
   out += rootIsOverlay() ? "true" : "false";
+  // lockable: fslock is installed, so an unlocked root deserves the topbar's
+  // red RPI. lockNext: cmdline.txt already asks for the overlay (fslock lock
+  // --no-reboot), so it locks at the next boot.
+  out += ",\"lockable\":";
+  out += nativePiLockable() ? "true" : "false";
+  out += ",\"lockNext\":";
+#ifdef _WIN32
+  out += "false";
+#else
+  out += readFile("/boot/firmware/cmdline.txt", 4096).find("overlayroot=tmpfs") != std::string::npos
+         ? "true" : "false";
+#endif
   out += ",\"check\":";
   std::string check = readFile(std::string(kStateDir) + "/check.json", 4096);
   out += looksLikeObject(check) ? trim(check) : "null";

@@ -6135,6 +6135,10 @@ void setupWebServer(void){
     // DEC 2 = DeepRTTY (data/rtty-dec2.js): this build carries its network
     out += ",\"deepRtty\":true";
 #endif
+#if CAP_DEEP_CW
+    // QRPlog's CW palette (data/log-cw-panel.js): this build carries DeepCW
+    out += ",\"deepCw\":true";
+#endif
     out += "}";
     webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     webServer.send(200, "application/json", out);

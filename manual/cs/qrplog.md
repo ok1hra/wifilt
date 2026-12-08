@@ -31,7 +31,8 @@ pod ním pásmová mapa, stavový řádek rádia, vstupní řádek a lišta tla�
    nich editovatelné pole **kHz** a výběr druhu provozu pro ruční zápis; zvolený druh provozu
    určuje i výchozí report.
 9. **DXCC psané značky** — kontinent, země, prefix, zóna CQ a ITU, posun místního času,
-   vzdálenost (QRB) a azimut (Az) od vašeho lokátoru. Obsahuje-li kód lokátor, ukáže se i jeho
+   vzdálenost (QRB) a azimut (Az) od vašeho lokátoru. Na Linux PC a Raspberry Pi otevře malé
+   kolečko za zemí [paletku VOACAP](#voacap-altv). Obsahuje-li kód lokátor, ukáže se i jeho
    azimut a vzdálenost. Malá šipka vlevo od *Call* ukazuje směr.
 10. **Call** — značka protistanice. `Mezerník` aktivuje [hledání značek](#hledání-duplicit-a-částí-značek).
     Kmitočet nebo druh provozu zapsaný sem a potvrzený `Enter` místo volání přeladí rádio
@@ -209,6 +210,7 @@ deníku posun vypne.
 | `Alt+G` | přepnout **global** (duplicity ve všech denících) |
 | `Alt+K` | [volný text](#volný-text-altk) |
 | `Alt+S` | [paletka statistiky](#statistika-alts) |
+| `Alt+V` | [paletka VOACAP](#voacap-altv) pro značku v Call (Linux PC / Raspberry Pi) |
 | `Alt+T` | AUTOTUNE v [paletce RTTY](#paletka-rtty) (jen S&P) |
 | `Alt+Enter` | zapsat bez odeslání makra |
 | `Alt++` / `Alt+-` | velikost písma deníku |
@@ -283,7 +285,8 @@ Otevře se jen tehdy, když text opravdu může odejít (ne ve fonických druzí
 5. **✕** — zavřít (vrátí audio rádia).
 6. **Živé spektrum** se značkami mark/space.
 7. **Vodopád** — **kliknutím ladíte**: v RTTY se posune ladění rádia, v USB-D/LSB-D tón audia.
-8. **Dekódovaný text** — dva sloupce, DEC 1 a DEC 2 (na PC/RPi DeepRTTY). Jas = síla
+8. **Dekódovaný text** — dva sloupce, DEC 1 a DEC 2 (na PC/RPi/Windows DeepRTTY; každý jde
+   vypnout na stránce RTTY-ICOM v SETTINGS). Jas = síla
    signálu. **Klikněte na slovo** a vloží se do Call nebo EXCH, podle toho, kde byl kurzor;
    během míření text stojí (oranžový rámeček).
 
@@ -302,7 +305,31 @@ propustným pásmem RX a pod ním zprávy kolem RX kmitočtu a vše s vaší zna
 vodopádu** posloucháte a odpovídáte tam (Shift+klik: jen vysílání), **kliknutím na slovo** ho
 vložíte do Call/EXCH, **dvojklikem na řádek** naladíte stanici a převezmete její značku.
 Dokud je otevřená, vše co QRPLog posílá v USB-D/LSB-D jde jako JTTY (editor maker má záložku
-JTTY). Otevřená je vždy jen jedna z paletek RTTY/JTTY.
+JTTY). Otevřená je vždy jen jedna z paletek RTTY/JTTY/CW.
+
+### Paletka CW (DeepCW)
+
+Jen PC, Raspberry Pi a Windows. V CW / CW-R otevře tlačítko **CW** (před TRX1) okno, které
+dekóduje audio rádia neuronovým dekodérem **DeepCW** od e04 (stejným jako v IonoSpotteru):
+
+![Paletka CW](../img/qrplog-cw-palette.png)
+
+1. **Titulek** — tažením přesunete; rohem změníte velikost (místo navíc dostane text).
+2. **AUTOTUNE** — posune ladění tak, aby klíčovaný signál seděl na CW pitchi rádia; zelené,
+   když tam je. S volbou *autotune* v ⚙ to udělá samo jednou po každém přeladění.
+3. **CLEAR** — vymaže text.
+4. **Stav** — kmitočet dekódované stanice a její síla v dB; po najetí myší použitý pitch.
+5. **⚙** — propustné pásmo (250–700 Hz), autotune a pitch pro rádio, které ho neřekne.
+6. **✕** — zavřít (vrátí audio rádia).
+7. **Pásek** — audio kolem pitche (žlutá čárkovaná čára); zelené značky ukazují dekódovaný
+   tón. **Kliknutím na signál** ho dáte na pitch (posune se ladění; v CW-R správným směrem).
+8. **Text** — zapisuje se natrvalo asi 2 s za audiem (síť čte 8 s najednou); šedý konec ještě
+   není rozhodnutý. Bledší písmena = méně jistá. **Klikněte na slovo** a vloží se do Call nebo
+   EXCH, podle toho, kde byl kurzor.
+
+Pitch se čte z rádia (CI-V 14 09), když odpoví, jinak platí hodnota z ⚙ (600 Hz). Paletka jen
+přijímá: CW vysílají makra jako dosud. Audio rádia sdílí s JS8Call, WSPR, Mercury, RTTY a JTTY
+stejně jako paletka RTTY.
 
 ### Statistika (Alt+S)
 
@@ -315,6 +342,18 @@ JTTY). Otevřená je vždy jen jedna z paletek RTTY/JTTY.
    Řádek **MULT** dává násobiče na pásmo, pod ním je seznam všech různých násobičů. Volba se
    pamatuje pro každý deník zvlášť.
 4. **✕** — zavřít (totéž udělá znovu `Alt+S`; `Esc` ne — ten zůstává přerušením vysílání).
+
+### VOACAP (Alt+V)
+
+**Jen Linux PC a Raspberry Pi.** Kolečko za zemí psané značky nebo `Alt+V` otevře stejnou
+paletku šíření jako DX cluster — z DXCC značky k vašemu lokátoru, 24 hodin UTC × pásma, pásmo a
+druh provozu podle rádia. Ovládání popisuje [DXC → VOACAP](dxc.md#voacap--paletka-šíření).
+
+- Kurzor zůstává v **Call**; paletka plave nad deníkem a přetahuje se za hlavičku.
+- Dokud je otevřená, **sleduje pole Call**: napíšete jinou značku a po krátké pauze ukáže ji.
+- Další `Alt+V` na stejné značce ji zavře (`Esc` ne — ten zůstává přerušení vysílání).
+- V [děleném okně](dxc.md) otevírají ikony VOACAP z clusteru tutéž paletku nad deníkem; spot
+  otevřený odtud v ní zůstane, dokud neotevřete jiný.
 
 ### Paletka TS480
 

@@ -60,7 +60,7 @@
     "rttyRxLog", "rxSummary", "rttyRxClean", "rttyRxClear",
     "rttyTxText", "rttyTxAbort", "rttyTxState",
     "rttyStreamEnabled", "rttyStreamSubs",
-    "rttySquelchInput", "rttySquelchLive", "rttySecondDecoder", "rttyDec2Status", "rttyUsos", "rttyToneInput", "settingsSummary",
+    "rttySquelchInput", "rttySquelchLive", "rttyClassicDecoder", "rttySecondDecoder", "rttySecondDecoderLabel", "rttyDec2Status", "rttyUsos", "rttyToneInput", "settingsSummary",
     // AFC (grilled 2026-08-28, 3rd session): see the RttyAfc.createTracker()
     // wiring below for what these drive.
     "rttyAfcEnabled", "rttyAfcRateInput", "rttyAfcMaxDeviationInput",
@@ -615,6 +615,7 @@
     el: dom.rttyRxLog,
     maxChars: RX_LOG_MAX_CHARS,
     dual: settings.secondDecoder,
+    dec1: settings.classicDecoder,
     clean: settings.cleanText,
     onToken: word => {
       if (!dxcChannel) return;
@@ -630,7 +631,7 @@
     state.rxChars++;
     if (Number.isFinite(meta.snrDb)) state.lastSnrDb = meta.snrDb;
     rxLog.pushChar(ch, Object.assign({}, meta, {stream: 1}));
-    streamFeed.push(1, ch);
+    if (settings.classicDecoder) streamFeed.push(1, ch);
     renderStatusPills();
   });
   // FIGS/LTRS shifts take air time but print nothing; the tape needs them to
@@ -651,7 +652,10 @@
       streamFeed.push(2, ch);
     },
     onShift: meta => rxLog.pushShift({stream: 2, t: meta.t}),
-    onKind: kind => rxLog.setDec2Kind(kind),
+    onKind: kind => {
+      rxLog.setDec2Kind(kind);
+      dom.rttySecondDecoderLabel.textContent = kind === "deep" ? "DeepRTTY decoder (DEC 2)" : "Second decoder (DEC 2)";
+    },
     onStatus: (text, bad) => {
       dom.rttyDec2Status.textContent = text;
       dom.rttyDec2Status.hidden = !text;
@@ -670,6 +674,23 @@
     // lags, and the tape lines the two columns up by that count.
     dec2.setOn(settings.secondDecoder);
     rxLog.setDual(settings.secondDecoder);
+    renderDecoderSwitches();
+  }
+
+  // DEC 1's column (the decoder itself keeps running: SNR, AFC, the clock).
+  function setClassicDecoder(on) {
+    settings.classicDecoder = !!on;
+    saveSettings();
+    rxLog.setDec1(settings.classicDecoder);
+    renderDecoderSwitches();
+  }
+
+  // Never both off: the one left on cannot be unticked.
+  function renderDecoderSwitches() {
+    dom.rttyClassicDecoder.checked = settings.classicDecoder;
+    dom.rttySecondDecoder.checked = settings.secondDecoder;
+    dom.rttyClassicDecoder.disabled = settings.classicDecoder && !settings.secondDecoder;
+    dom.rttySecondDecoder.disabled = settings.secondDecoder && !settings.classicDecoder;
   }
 
   // CLEAR pill (RX summary row): wipes the log itself, not the decoder state --
@@ -1500,6 +1521,7 @@
 
     // §21: DEC 2 beside DEC 1 in the RX tape.
     dom.rttySecondDecoder.addEventListener("change", () => setSecondDecoder(dom.rttySecondDecoder.checked));
+    dom.rttyClassicDecoder.addEventListener("change", () => setClassicDecoder(dom.rttyClassicDecoder.checked));
 
     // AFC (grilled 2026-08-28, 3rd session). Turning it off resets the
     // detector immediately, same reasoning as setToneFromSpaceHz()'s own
@@ -1565,6 +1587,8 @@
         if (settings.squelchDb > 0) squelchOnDb = settings.squelchDb;
         if (settings.secondDecoder !== dualBefore) dec2.setOn(settings.secondDecoder);
         rxLog.setDual(settings.secondDecoder);
+        rxLog.setDec1(settings.classicDecoder);
+        renderDecoderSwitches();
         setCleanText(settings.cleanText);
         if (fskSync.active() && !fskSync.fromRadio()) fskSync.setMarkHz(settings.fskMarkHz);
         if (!settings.afcEnabled) afcReset();
@@ -1598,7 +1622,7 @@
     // setToneFromSpaceHz() uses on the way back in.
     renderToneField();
     dom.rttyTxPolarity.value = settings.txPolarity;
-    dom.rttySecondDecoder.checked = settings.secondDecoder;
+    renderDecoderSwitches();
     dom.rttyUsos.checked = settings.usos;
     // The radio's own Mark Frequency, for the models it cannot be read from
     // (and as the fallback for a read that times out on the ones it can).

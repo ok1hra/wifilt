@@ -271,6 +271,7 @@
       if (!!effective.secondDecoder !== dec2On) dec2.setOn(!!effective.secondDecoder);
       dec2On = !!effective.secondDecoder;
       rxLog.setDual(dec2On);
+      rxLog.setDec1(effective.classicDecoder !== false);
       rxLog.setClean(!!stored.cleanText);
     }
     var cleanPill = el && document.getElementById('rttyPanelClean');
@@ -571,6 +572,7 @@
       // carries the dark ones the full page uses.
       floorRgb: RttyRxLog.floorRgbFrom(el),
       dual: dec2On,
+      dec1: effective.classicDecoder !== false,
       clean: !!stored.cleanText,
       onToken: onTokenClicked
     });
@@ -583,7 +585,7 @@
     streamFeed = RttyStreamFeed.create({ session: function () { return session; } });
     decoder.onChar(function (ch, meta) {
       rxLog.pushChar(ch, Object.assign({}, meta, { stream: 1 }));
-      streamFeed.push(1, ch);
+      if (effective.classicDecoder !== false) streamFeed.push(1, ch);
     });
     // shifts print nothing but take air time -- the tape needs them (rtty.js)
     decoder.onEvent(function (evt) {
@@ -1089,6 +1091,11 @@
     var handover = 0;
     if (open && global.JttyPanel && global.JttyPanel.isOpen()) {
       global.JttyPanel.setOpen(false);
+      handover = 400;
+    }
+    // the CW palette (log-cw-panel.js, native builds) likewise
+    if (open && global.CwPanel && global.CwPanel.isOpen()) {
+      global.CwPanel.setOpen(false);
       handover = 400;
     }
     if (open && !el) build();

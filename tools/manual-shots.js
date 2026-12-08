@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // manual-shots.js -- the annotated screenshots of the per-page manual (manual/).
 //
-//   node tools/manual-shots.js [--base http://192.168.1.19] [--only name,name] [spec ...]
+//   node tools/manual-shots.js [--base http://192.168.1.19] [--only name,name] [--local-data] [spec ...]
+//
+// --local-data: pages and assets come from this checkout's data/ (what the
+// next release will serve), everything else (/state, /cmd, audio) from BASE;
+// /health.json gets the native-only flags the checkout's build would add.
+// For photographing what the interface does not run yet.
 //
 // Drives a headless Chrome against a RUNNING WIFILT (ESP32 or native) and writes
 // manual/img/<shot>.png. Each spec in tools/manual-shots/<page>.js lists shots;
@@ -26,6 +31,7 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); if (i < 0) return d; const v = args[i + 1]; args.splice(i, 2); return v; };
 const BASE = opt('--base', process.env.WIFILT_BASE || 'http://192.168.1.19');
 const ONLY = (opt('--only', '') || '').split(',').filter(Boolean);
+const LOCAL = (() => { const i = args.indexOf('--local-data'); if (i < 0) return false; args.splice(i, 1); return true; })();
 const OUT = opt('--out', path.join(ROOT, 'manual', 'img'));
 const PROFILE = process.env.MANUAL_PROFILE || path.join(os.tmpdir(), 'wifilt-manual-profile');
 const puppeteer = require(process.env.PUPPETEER_CORE || 'puppeteer-core');
@@ -123,7 +129,11 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
   const browser = await puppeteer.launch({
     executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true,
     userDataDir: PROFILE,
-    args: ['--no-sandbox', '--lang=en-US', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--hide-scrollbars'],
+    args: ['--no-sandbox', '--lang=en-US', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--hide-scrollbars',
+      // a page served from data/ by request interception has no address of its
+      // own; Chrome then treats its fetches to the interface's LAN address as
+      // public -> private and blocks them (OFFLINE). --local-data needs them.
+      '--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,LocalNetworkAccessChecks'],
   });
   let failed = 0;
   let held = null;   // a page kept open for the next shot(s) with reuse:true
@@ -151,16 +161,26 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
             localStorage.setItem(k, JSON.stringify(Object.assign(cur, v)));
           }
         }, shot.storage);
-        if (!reuse && shot.intercept) {
+        if (!reuse && (shot.intercept || LOCAL)) {
           // serve a page from the source tree instead of the interface (e.g. BD,
           // which only a HW rev 04 board serves), the rest comes from BASE
           await page.setRequestInterception(true);
-          page.on('request', (req) => {
+          page.on('request', async (req) => {
             const u = new URL(req.url());
-            const rule = shot.intercept[u.pathname];
+            const rule = (shot.intercept || {})[u.pathname];
+            const same = u.origin === new URL(BASE).origin;
+            if (!rule && LOCAL && same && u.pathname === '/health.json') {
+              try {
+                const h = await (await fetch(BASE + '/health.json')).json();
+                if (h.platform && h.platform !== 'esp32') h.deepCw = true;
+                return req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify(h) });
+              } catch (e) { return req.continue(); }
+            }
             if (!rule) {
-              const local = path.join(ROOT, 'data', u.pathname);
-              if (shot.serveData && u.origin === new URL(BASE).origin && u.pathname !== '/' && fs.existsSync(local) && fs.statSync(local).isFile()) {
+              let local = path.join(ROOT, 'data', u.pathname);
+              const isFile = f => fs.existsSync(f) && fs.statSync(f).isFile();
+              if (LOCAL && !isFile(local) && isFile(local + '.html')) local += '.html';
+              if ((shot.serveData || LOCAL) && same && u.pathname !== '/' && isFile(local)) {
                 const ext = path.extname(local);
                 const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml' }[ext] || 'application/octet-stream';
                 return req.respond({ status: 200, contentType: type, body: fs.readFileSync(local) });

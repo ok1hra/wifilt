@@ -6,12 +6,17 @@ const ALL_CLOSED = {
   'wifilt-log-stats': { open: false },
   'wifilt-log-split': { open: false },
   'wifilt-ts480-panel': { open: false },
+  'wifilt-cw-panel': { open: false },
 };
 const only = (over) => Object.assign({}, ALL_CLOSED, over || {});
 const W = 9000;
 const typeCall = async (p, h, txt) => { await p.focus('#inpCall'); await p.keyboard.type(txt, { delay: 60 }); await h.sleep(1200); };
 const alt = async (p, key) => { await p.keyboard.down('Alt'); await p.keyboard.press(key); await p.keyboard.up('Alt'); };
 const GS_REDACT = { '#gsRepo': 'owner/log-repository' };
+// The CW palette needs the radio in CW: tuned there (CAT only) just for its
+// shot, then back to where it was found.
+let found = null;
+const post = (h, body) => fetch(h.BASE + '/cmd?radio=lan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 module.exports = [
   {
@@ -146,6 +151,46 @@ module.exports = [
       { n: 7, sel: '#rttyPanelWaterfall', at: 'r', dx: -24, out: 0, box: false },
       { n: 8, sel: '#rttyPanelRx', at: 'tr', dx: -24, dy: 24, out: 0, box: false },
     ],
+  },
+  {
+    name: 'tune-cw', url: '/state', noShot: true, wait: 500, prepare: async (p, h) => {
+      found = await (await fetch(h.BASE + '/state?radio=lan')).json();
+      console.log('   tune-cw: found the radio at', found.frequency, found.mode);
+      await post(h, { type: 'setFrequency', frequency: '7025000' });
+      await h.sleep(700);
+      await post(h, { type: 'setMode', mode: 'CW' });
+      await h.sleep(1500);
+    },
+  },
+  {
+    name: 'qrplog-cw-palette', url: '/log', wait: 35000, viewport: { width: 1400, height: 760 },
+    storage: only({ 'wifilt-cw-panel': { open: true, x: 40, width: 520, height: 260, gap: 120 } }),
+    clip: ['#cwPanel'], pad: 18,
+    marks: [
+      { n: 1, sel: '#cwPanelHead .rtty-panel-title', at: 'l', dx: -2 },
+      { n: 2, sel: '#cwPanelAuto', at: 'b' },
+      { n: 3, sel: '#cwPanelClear', at: 'b' },
+      { n: 4, sel: '#cwPanelState', at: 'b' },
+      { n: 5, sel: '#cwPanelGear', at: 'b' },
+      { n: 6, sel: '#cwPanelClose', at: 'r', dx: 2 },
+      { n: 7, sel: '#cwPanelStrip', at: 'r', dx: -24, out: 0, box: false },
+      { n: 8, sel: '#cwPanelRx', at: 'tr', dx: -24, dy: 24, out: 0, box: false },
+    ],
+  },
+  {
+    name: 'tune-back', url: '/state', noShot: true, wait: 500, prepare: async (p, h) => {
+      if (!found || !found.frequency) { console.warn('   tune-back: nothing to restore'); return; }
+      for (let i = 0; i < 3; i++) {
+        await post(h, { type: 'setFrequency', frequency: String(found.frequency) });
+        await h.sleep(700);
+        if (found.mode) await post(h, { type: 'setMode', mode: found.mode });
+        await h.sleep(1500);
+        const now = await (await fetch(h.BASE + '/state?radio=lan')).json();
+        if (now.frequency === found.frequency && now.mode === found.mode) break;
+        console.warn('   tune-back: radio still at', now.frequency, now.mode);
+      }
+      found = null;
+    },
   },
   {
     name: 'qrplog-ts480', url: '/log', wait: 15000, viewport: { width: 1400, height: 760 },

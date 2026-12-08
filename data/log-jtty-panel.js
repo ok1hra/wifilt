@@ -634,6 +634,11 @@
       global.RttyPanel.setOpen(false);
       handover = HANDOVER_MS;
     }
+    // the CW palette (log-cw-panel.js, native builds) likewise
+    if (open && global.CwPanel && global.CwPanel.isOpen()) {
+      global.CwPanel.setOpen(false);
+      handover = HANDOVER_MS;
+    }
     if (open && !el) build();
     if (el) el.style.display = open ? '' : 'none';
     if (open) {

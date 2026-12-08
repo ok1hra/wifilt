@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QRPLog — WIFILT</title>
-  <link rel="stylesheet" href="/log.css?v=a0f1337d">
+  <link rel="stylesheet" href="/log.css?v=6a98f8cc">
 </head>
 <body>
   <!-- Split shell (2026-09-07). Everything the log itself is lives in the RIGHT
@@ -165,7 +165,7 @@
       <span id="sbDxccGroup">
         <span class="sb-extra"><span class="sb-sep">|</span><span id="sbContinent">--</span></span>
         <span class="sb-sep">|</span>
-        <span id="sbCountry">--</span>
+        <span id="sbCountry">--</span><span id="sbVoacap" hidden></span>
         <span class="sb-sep">|</span>
         <span id="sbPrefix">--</span>
         <span class="sb-extra"><span class="sb-sep">|</span><span id="sbCq">CQ--</span></span>
@@ -301,6 +301,11 @@
              open -- they share the tab's session token. -->
         <button id="btnJttyPopup" class="btn-trx" type="button" hidden
                 title="JTTY waterfall and decoded messages, over the log">JTTY</button>
+        <!-- CW palette (log-cw-panel.js): e04's DeepCW network on the radio's
+             audio, PC/RPi/Windows builds only (/health.json "deepCw"). Shown
+             in CW / CW-R; one audio palette open at a time, as above. -->
+        <button id="btnCwPopup" class="btn-trx" type="button" hidden
+                title="CW decoder (DeepCW): the audio around the CW pitch and the decoded text, over the log">CW</button>
         <button class="btn-trx btn-trx-active" data-trx="1" id="btnTrx1" type="button">TRX1</button>
         <button class="btn-trx" data-trx="2" id="btnTrx2" type="button">TRX2</button>
         <button class="btn-trx" data-trx="3" id="btnTrx3" type="button">TRX3</button>
@@ -367,6 +372,7 @@
             <tr><td><kbd>Alt+G</kbd></td><td>Toggle the <em>global</em> switch on the input row — duplicates searched across all logs, or just this one</td></tr>
             <tr><td><kbd>Alt+K</kbd></td><td>Type a message and send it — CW, or RTTY on a new line. <kbd>Enter</kbd> sends, <kbd>Esc</kbd> discards it and stops a transmission in progress</td></tr>
             <tr><td><kbd>Alt+S</kbd></td><td>Statistics palette — QSOs per band and mode (duplicates not counted), multipliers: US/VE states or zones from EXCH, WPX prefixes from the call</td></tr>
+            <tr><td><kbd>Alt+V</kbd></td><td>VOACAP palette for the call in Call — propagation from its DXCC, 24 h &times; bands (PC and Raspberry Pi only; the icon after the country does the same)</td></tr>
             <tr><td><kbd>Alt+T</kbd></td><td>RTTY palette, S&amp;P only: <em>AUTOTUNE</em> — move the dial so the received signal sits on the markers (real FSK, RTTY/RTTY-R)</td></tr>
             <tr><td><kbd>Alt+Enter</kbd></td><td>Log QSO without sending memory</td></tr>
             <tr><td><kbd>Alt++</kbd></td><td>Larger text in the logged QSOs below — numpad <kbd>+</kbd> too</td></tr>
@@ -389,12 +395,12 @@
   <script src="/ports.js"></script>
   <script src="/port-move-banner.js?v=7e3a569f"></script>
   <script src="/mgrs.js?v=6a363b6c"></script>
-  <script src="/fw-version.js?v=f4016fb2"></script>
+  <script src="/fw-version.js?v=3485b0fc"></script>
   <script src="/dxcc.js?v=18f894b6"></script>
   <script src="/log-db.js?v=84a052c3"></script>
   <script src="/station-identity.js?v=a1a20249"></script>
   <script src="/log-export.js?v=4865d3c5"></script>
-  <script src="/log.js?v=94b09b20"></script>
+  <script src="/log.js?v=7bee7872"></script>
   <!-- After log.js: it reads window.LogRadio (for setRunMode) and log.js reads
        window.LogDxcSplit only from inside a channel callback, never at load. -->
   <script src="/log-dxc-split.js?v=295ebac7"></script>
@@ -417,7 +423,7 @@
   <script src="/rtty-codec.js?v=f902ad99"></script>
   <script src="/rtty-afc.js?v=ec376292"></script>
   <script src="/station-profile.js?v=e6441027"></script>
-  <script src="/rtty-settings.js?v=0da8b40b"></script>
+  <script src="/rtty-settings.js?v=15d621dc"></script>
   <script src="/spectrum.js?v=018a722c"></script>
   <script src="/audio-health.js?v=9efe092e"></script>
   <script src="/js8-aud1.js?v=f1390df5"></script>
@@ -429,17 +435,26 @@
   <script src="/lan-gate.js?v=75f2464b"></script>
   <script src="/rtty-fsk-sync.js?v=2ff31327"></script>
   <script src="/rtty-scope.js?v=c2f2337f"></script>
-  <script src="/rtty-rxlog.js?v=b7887772"></script>
+  <script src="/rtty-rxlog.js?v=783b2aaa"></script>
   <script src="/rtty-dec2.js?v=8a975868"></script>
   <!-- DEC 2 = DeepRTTY, native builds only: rtty-dec2.js loads these when
        /health.json says the build has them. Never fetched on the box. -->
+  <!-- VOACAP palette, native Linux only: log.js loads it when /dxcinfo says
+       "voacap" (the same rule as dxc.html). Never fetched on the box. -->
+  <template id="voaJs"><script src="/voacap.js?v=0280c52c"></script></template>
+  <!-- CW palette (DeepCW), PC/RPi/Windows only: log.js loads these when
+       /health.json says "deepCw" (the worker and the weights come after). -->
+  <template id="deepCwScripts">
+    <script src="/deepcw-net.js?v=be92edf7"></script>
+    <script src="/log-cw-panel.js?v=4b984fa7"></script>
+  </template>
   <template id="deepRttyScripts">
     <script src="/deeprtty.js?v=71f9bd09"></script>
     <script src="/deeprtty-stream.js?v=6730803d"></script>
   </template>
   <script src="/rtty-afsk-tx.js?v=998de20c"></script>
   <script src="/rtty-stream-feed.js?v=855b19dd"></script>
-  <script src="/log-rtty-panel.js?v=f0a243fd"></script>
+  <script src="/log-rtty-panel.js?v=1e673c28"></script>
   <!-- JTTY palette: the same shared modules the JTTY page runs; jtty-modem.js
        again as the receiver's Worker (its ?v= is read from this tag). -->
   <script src="/jtty-settings.js?v=b3bdb35c"></script>
@@ -449,6 +464,6 @@
   <script src="/jtty-rxlog.js?v=d1144e1b"></script>
   <script src="/jtty-rx.js?v=4fe4f4c4"></script>
   <script src="/jtty-tx.js?v=3669a343"></script>
-  <script src="/log-jtty-panel.js?v=2ceef57e"></script>
+  <script src="/log-jtty-panel.js?v=407dd1f5"></script>
 </body>
 </html>

@@ -20,7 +20,7 @@
 //             older install without the updater -- the page offers a download
 const char *nativeUpdateMode();
 
-// {"mode":..., "locked":bool, "check":{...}|null, "state":"idle|running|..."}
+// {"mode":..., "locked":bool, "lockable":bool, "lockNext":bool, "check":{...}|null, "state":"idle|running|..."}
 // check is the updater's check.json verbatim (newest REV, asset, error).
 std::string nativeUpdateInfoJson();
 

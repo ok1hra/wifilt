@@ -174,7 +174,8 @@ A whole matrix at once: **CAL PLAN** in the top bar of the DATA pages.
 ![DX Cluster](../img/setup-dxcluster.png)
 
 1. **Cluster** — a list of tested clusters and the Reverse Beacon Network feeds; picking one
-   fills host and port. *Custom…* leaves them to you.
+   fills host and port. *Custom…* leaves them to you. The first entry is **IonoSpotter**,
+   `ionospotter.remoteqth.com:7300` (skimmer spots from OK).
 2. **DXC host** — telnet server, e.g. `hamqth.com`.
 3. **DXC port** — commonly `7300` or `23`.
 4. **Rotator map host** — `host` or `host:port` of an IP-rotator whose map should show the
@@ -261,6 +262,12 @@ on remoteqth.com. Everything acts at once (no *Save & Restart*).
    while not paired), every other one enters the code and **JOIN**.
 5. **SHOW**, 6. **COPY**, 7. **QR** — show, copy, or display the code as a QR code for a phone.
 8. **Devices in this VPN** — the other devices: name, address, direct / via supernode, **open ↗**.
+   **EXPORT CONNECTION SHEET (.html)** under it downloads one HTML file with everything
+   another device needs: the pairing code and its QR, the VPN addresses, supernode, community,
+   key and encryption, and step-by-step instructions for another WIFILT, a Linux computer
+   without WIFILT (the `edge` command filled in), hin2n on Android, the `/etc/hosts` line and
+   what to do when it does not connect. It opens offline in any browser and prints well.
+   **Keep it like a password** — it gives access to the station.
 9. **Advanced** — another supernode, and the settings for a plain n2n client (hin2n).
 10. **LEAVE NETWORK** — this device forgets the code; the others keep it.
 

@@ -56,6 +56,12 @@
   // and /health.json says "deepRtty": true so the pages know to load them.
   #define CAP_DEEP_RTTY 1
 
+  // QRPlog's CW palette: e04's DeepCW network run in the browser
+  // (data/log-cw-panel.js, deepcw-net.js, -worker.js, the 800 KB weights
+  // deepcw-net.bin). PC/RPi/Windows packages only, like DeepRTTY; /health.json
+  // says "deepCw": true and only then does QRPlog load the palette.
+  #define CAP_DEEP_CW 1
+
   // Remote access (native/platform/vpn.cpp): the n2n edge to the supernode on
   // remoteqth.com, run by its own systemd service and configured from SETUP.
   // Linux only -- the helper and the units are systemd's; Windows was decided
@@ -114,6 +120,7 @@
   #define CAP_WATCH         0
   #define CAP_VPN           0
   #define CAP_DEEP_RTTY     0
+  #define CAP_DEEP_CW       0
   #define CAP_VOACAP        0
 
   // The box owns its ports: a listener is always where the sketch put it.

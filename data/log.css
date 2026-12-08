@@ -2465,6 +2465,10 @@ body {
 .rtty-panel-rx.rtty-tape-single .rtty-tape-head { display: none; }
 .rtty-panel-rx.rtty-tape-single .rtty-tape-row { grid-template-columns: 1fr; background: none; }
 .rtty-panel-rx.rtty-tape-single .rtty-tape-s2 { display: none; }
+.rtty-panel-rx.rtty-tape-only2 .rtty-tape-head { grid-template-columns: 1fr; }
+.rtty-panel-rx.rtty-tape-only2 .rtty-tape-head span:first-child { display: none; }
+.rtty-panel-rx.rtty-tape-only2 .rtty-tape-row { grid-template-columns: 1fr; background: none; }
+.rtty-panel-rx.rtty-tape-only2 .rtty-tape-row:not(.rtty-tape-probe) .rtty-tape-s1 { display: none; }
 .rtty-panel-rx .rtty-tape-gap { border-top: 1px dashed var(--line); margin-top: 3px; padding-top: 3px; }
 .rtty-panel-rx .rtty-tape-probe { visibility: hidden; height: 0; overflow: hidden; }
 /* the empty last row and the amber hold frame -- see rtty.css */
@@ -2682,3 +2686,9 @@ body {
   display: flex; justify-content: space-between; gap: 8px;
   font-size: 11px; border-top: 1px solid var(--pa-line); padding-top: 5px;
 }
+
+/* VOACAP icon after the country (log.js, native Linux only): voacap.js styles it for
+   the dark DXC table, the status bar is light. */
+#sbVoacap .voa-ico { color: #2f6b45; padding: 0 0 0 5px; vertical-align: -2px; }
+#sbVoacap .voa-ico:hover { color: #0a4c3d; }
+#sbVoacap .voa-ico svg { width: 15px; height: 15px; }

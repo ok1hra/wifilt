@@ -264,6 +264,7 @@ module.exports = [
     { n: 2, sel: '#rttyFskOutputMode', at: 'tl' },
     { n: 3, sel: '#rttyTxPolarity', at: 'tl' },
     { n: 4, sel: '#rttySquelchInput', at: 'tl' },
+    { n: 5, sel: '#rttyClassicDecoder', at: 'tl' },
     { n: 5, sel: '#rttySecondDecoder', at: 'tl' },
     { n: 6, sel: '#rttyUsos', at: 'l', dx: -8 },
     { n: 7, sel: '#rttyToneInput', at: 'tl' },

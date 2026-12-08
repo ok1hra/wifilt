@@ -1,6 +1,6 @@
 'use strict';
 /**
- * voacap.js — the VOACAP palette of the DX cluster (dxc.html)
+ * voacap.js — the VOACAP palette of the DX cluster (dxc.html) and of QRPlog
  *
  * The icon after a spot's call opens the day of the call's DXCC: 24 UTC hours
  * round a wheel, the bands as rings from 160 m in the middle to 10 m outside,
@@ -9,6 +9,12 @@
  * the same author), here as a floating palette that never blocks the table: it
  * is moved by its head, stays open while spots come in, and a click on another
  * call's icon fills it with that call.
+ *
+ * QRPlog (log.html) loads it too: the icon after the Call field's DXCC and
+ * Alt+V open the call being typed in, and the DX cluster in QRPlog's split
+ * pane (an iframe) hands its spots to this page's palette, so it floats over
+ * the whole log and not only over the cluster's half. The palette therefore
+ * carries its own colours and buttons rather than the page's.
  *
  * The prediction is the server's (native/platform/voacap.cpp: the system's
  * voacapl, native Linux only). The box has no VOACAP: /dxcinfo does not say
@@ -51,7 +57,11 @@
     '.c-dx .dx-link{display:inline-block;max-width:calc(100% - 15px * var(--zoom));overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}' +
     '.voa-ico,.voa-ico:hover{display:inline-block;border:0;background:none;padding:0 0 0 calc(3px * var(--zoom));margin:0;color:var(--dim);cursor:pointer;line-height:0;vertical-align:middle}' +
     '.voa-ico:hover{color:#e8ffe8}.voa-ico svg{width:calc(11px * var(--zoom));height:calc(11px * var(--zoom))}' +
-    '.voa-pal{position:fixed;z-index:60;width:min(340px,calc(100vw - 8px));max-height:calc(100vh - 8px);overflow:auto;background:#050705;border:1px solid #285230;box-shadow:0 6px 22px rgba(0,0,0,.7);color:var(--fg);font-size:12px}' +
+    '.voa-pal{--fg:#b8f7c0;--dim:#6e8f74;--line:#1b3320;--head:#102416;--warn:#ffd166;--btn:#18341f;--btn2:#23472c;color-scheme:dark;' +
+      'position:fixed;z-index:95;width:min(340px,calc(100vw - 8px));max-height:calc(100vh - 8px);overflow:auto;background:#050705;border:1px solid #285230;box-shadow:0 6px 22px rgba(0,0,0,.7);color:var(--fg);' +
+      'font:12px/1.3 ui-monospace,SFMono-Regular,Consolas,Monaco,"Liberation Mono",monospace;text-align:left}' +
+    '.voa-pal button{font:inherit;background:var(--btn);color:var(--fg);border:1px solid var(--line);padding:2px 5px;border-radius:0;min-height:0;cursor:pointer}' +
+    '.voa-pal button:hover{background:var(--btn2)}' +
     '.voa-hd{display:flex;align-items:center;gap:6px;padding:2px 2px 2px 6px;background:var(--head);border-bottom:1px solid #285230;cursor:move;user-select:none;touch-action:none}' +
     '.voa-hd b{color:#d8ffd8}.voa-sub{color:var(--dim);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.voa-x{padding:0 6px;line-height:16px}' +
@@ -346,8 +356,8 @@
 
   // ── open ──────────────────────────────────────────────────────────────────
 
-  // o: a DXC table row (call in data-dx, kHz in .freq-link, the mode cell) or
-  // {call, khz, mode}
+  // o: a DXC table row (call in data-dx, kHz in .freq-link, the mode cell) --
+  // also one from the cluster's iframe in QRPlog -- or {call, khz, mode, info}
   function open(o) {
     if (!o) return;
     var call, khz, mode, info = '';
@@ -357,7 +367,7 @@
       khz = parseFloat(f ? f.getAttribute('data-freq') : '');
       mode = m ? m.textContent : '';
       info = c ? c.textContent : '';
-    } else { call = o.call; khz = +o.khz; mode = o.mode; }
+    } else { call = o.call; khz = +o.khz; mode = o.mode; info = o.info || ''; }
     if (!call) return;
     if (!el) build();
     var e = global.DXCC && DXCC.lookupDxcc ? DXCC.lookupDxcc(call) : null;
@@ -429,6 +439,9 @@
   style.textContent = CSS;
   document.head.appendChild(style);
 
-  global.Voacap = { icon: ICON, open: open, close: close, relColor: relColor };
+  function isOpen() { return !!(el && cur && el.style.display !== 'none'); }
+  function openCall() { return cur ? cur.call : ''; }
+
+  global.Voacap = { icon: ICON, open: open, close: close, isOpen: isOpen, openCall: openCall, relColor: relColor };
 
 })(window);

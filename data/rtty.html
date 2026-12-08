@@ -9,7 +9,7 @@
      genuinely RTTY's, same split as wspr.css/mercury.css.
      docs/rtty-implementace.md -- grilled 2026-08-27. -->
 <link rel="stylesheet" href="/data.css?v=2af27e00">
-<link rel="stylesheet" href="/rtty.css?v=4d57ce99">
+<link rel="stylesheet" href="/rtty.css?v=78d4cf48">
 <!-- ?popup=1 strips this page down to the modem itself, hiding both nav
      bars. QRPLOG's RTTY button opened it that way until 2026-09-07, when it
      became an in-page palette instead (data/log-rtty-panel.js); the switch is
@@ -288,9 +288,15 @@
       <!-- §21 (2026-09-25): a second decoder beside the first in the RX log.
            Replaced the kap.13.4 "Squelch-open marker" here: the two-column
            tape starts a new row with a rule after a pause by itself. -->
-      <label>Second decoder
+      <!-- 2026-12-08: each decoder on its own switch; at least one stays on
+           (the other's box is locked while it is the only one). -->
+      <label>Classic decoder (DEC 1)
+        <input id="rttyClassicDecoder" type="checkbox">
+        <small>The classic decoder, reading each bit at its centre: immediate, and the reference the SNR, AFC and AUTOTUNE work from (it keeps running for them while switched off — only its column goes).</small>
+      </label>
+      <label><span id="rttySecondDecoderLabel">Second decoder (DEC 2)</span>
         <input id="rttySecondDecoder" type="checkbox">
-        <small>Shows DEC 2 beside DEC 1 in the RX log, row for row; click whichever copy of a word came through. On the PC and Raspberry Pi builds DEC 2 is DeepRTTY, a neural decoder that reads about 4 dB deeper than DEC 1 but prints a few seconds late (it reads 8 s of audio at a time, in this browser). On the WIFILT box, or when this computer is too slow for it, DEC 2 averages each bit instead of reading its centre and copies better in noise, static and next to another station.</small>
+        <small>Shows DEC 2 beside DEC 1 in the RX log, row for row (or alone, with the classic decoder off); click whichever copy of a word came through. On the PC, Raspberry Pi and Windows builds DEC 2 is DeepRTTY, a neural decoder that reads about 4 dB deeper than DEC 1 but prints a few seconds late (it reads 8 s of audio at a time, in this browser). On the WIFILT box, or when this computer is too slow for it, DEC 2 averages each bit instead of reading its centre and copies better in noise, static and next to another station.</small>
         <small class="rtty-dec2-status" id="rttyDec2Status" hidden></small>
       </label>
       <label>Unshift on space (USOS)
@@ -371,13 +377,13 @@
 <script src="/ports.js"></script>
 <script src="/lan-gate.js?v=75f2464b"></script>
 <script src="/watch-link.js?v=19dc6845"></script>
-<script src="/fw-version.js?v=f4016fb2"></script>
+<script src="/fw-version.js?v=3485b0fc"></script>
 <script src="/rtty-codec.js?v=f902ad99"></script>
 <script src="/rtty-afc.js?v=ec376292"></script>
 <script src="/trxnet-peers.js?v=9a2bd921"></script>
 <script src="/rtty-presets.js?v=5ec21ec3"></script>
 <script src="/station-profile.js?v=e6441027"></script>
-<script src="/rtty-settings.js?v=0da8b40b"></script>
+<script src="/rtty-settings.js?v=15d621dc"></script>
 <script src="/spectrum.js?v=018a722c"></script>
 <!-- js8-aud1.js: the shared AUD1 RX+TX contract, unchanged, same file
      wspr.html loads directly (no Worker here, unlike Mercury). js8-tx.js is
@@ -419,7 +425,7 @@
      drifting copies of all three. Load order: rtty.js consumes them. -->
 <script src="/rtty-fsk-sync.js?v=2ff31327"></script>
 <script src="/rtty-scope.js?v=c2f2337f"></script>
-<script src="/rtty-rxlog.js?v=b7887772"></script>
+<script src="/rtty-rxlog.js?v=783b2aaa"></script>
 <script src="/rtty-dec2.js?v=8a975868"></script>
 <!-- DEC 2 = DeepRTTY, native builds only: rtty-dec2.js loads these when
      /health.json says the build has them. Never fetched on the box. -->
@@ -430,6 +436,6 @@
 <script src="/rtty-afsk-tx.js?v=998de20c"></script>
 <script src="/rtty-stream-feed.js?v=855b19dd"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/rtty.js?v=dae254e5"></script>
+<script src="/rtty.js?v=d899f646"></script>
 </body>
 </html>

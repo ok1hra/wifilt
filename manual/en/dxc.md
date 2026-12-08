@@ -173,3 +173,7 @@ Spot activity per band — a quick look at which bands are open.
 
 It is a **median-month prediction** for the centre of the DXCC country — read it for *which
 band, which hour*, not as an absolute figure.
+
+In **QRPLog's split pane** the icon opens the palette in QRPLog itself, so it can be dragged
+anywhere over the log, not only over the cluster's half. QRPLog also opens it for the call
+being typed — see [QRPLog](qrplog.md#voacap-altv).

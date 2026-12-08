@@ -61,7 +61,10 @@ while IFS= read -r -d '' file; do
     # deeprtty.bin) does not fit the box's LittleFS at all (CAP_DEEP_RTTY).
     # The DX cluster's VOACAP palette (voacap.js) needs the system's voacapl
     # behind /voacap/day, native Linux only (CAP_VOACAP).
-    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*)
+    # QRPlog's CW palette (log-cw-panel.js) runs DeepCW (deepcw-net.js,
+    # -worker.js and the 800 KB weights deepcw-net.bin): PC/RPi/Windows only
+    # (CAP_DEEP_CW).
+    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*)
       [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || continue ;;
   esac
   case "$file" in

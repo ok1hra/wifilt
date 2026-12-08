@@ -172,3 +172,7 @@ Aktivita spotů po pásmech — rychlý přehled, která pásma jsou otevřená.
 
 Je to **předpověď pro medián měsíce** pro střed země DXCC — čtěte z ní *které pásmo a kterou
 hodinu*, ne absolutní hodnotu.
+
+V **děleném okně QRPLogu** ikona otevře paletku přímo v QRPLogu, takže jde přetáhnout kamkoli
+přes deník, ne jen přes polovinu s clusterem. QRPLog ji umí otevřít i pro právě psanou značku —
+viz [QRPLog](qrplog.md#voacap-altv).

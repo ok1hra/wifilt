@@ -69,7 +69,7 @@ on a TS-480 behind local-trx menu 43) — in memory only.
 1. **CLEAN** — plain text in decode order instead of the time-aligned tape (shared with the
    QRPLog palette).
 2. **CLEAR** — empty the log.
-3. **Log** — two columns when the second decoder is on: **DEC 1** (reads each bit at its centre)
+3. **Log** — two columns when both decoders are on (one when either is off, see SETTINGS 5): **DEC 1** (reads each bit at its centre)
    and **DEC 2** (on PC/Raspberry Pi the neural **DeepRTTY**, ~4 dB deeper, text arrives in 8 s
    pieces; on the box an averaging decoder). Read DEC 1 first, look across to DEC 2 when DEC 1 is
    garbled. Brightness = strength (green = very strong). **Click a word** to put it into QRPLog's
@@ -94,7 +94,11 @@ Contest exchanges are better sent from QRPLog, whose macros build them.
    **NET_ID** and the live peer list. Station-wide (QRPLog uses it too).
 3. **TX polarity** — what your AFSK transmits (independent of the RX REVERSE pill).
 4. **Squelch level** — 1–10 dB above the noise (default 3).
-5. **Second decoder** — DEC 2 beside DEC 1 (DeepRTTY state under it).
+5. **Classic decoder (DEC 1)** and **Second decoder (DEC 2)** — each column on its own switch;
+   at least one stays on (the last one cannot be unticked). On PC, Raspberry Pi and Windows the
+   second one reads **DeepRTTY decoder (DEC 2)** and its state is under it; on the box it is the
+   averaging decoder. With the classic one off the log shows DEC 2 alone — DEC 1 keeps running
+   in the background for the SNR, AFC and AUTOTUNE. The QRPLog palette follows both switches.
 6. **Unshift on space (USOS)** — back to letters after a space; turn off for a station whose
    `599 001` comes out as `599 PPQ`.
 7. **Default TX/RX tone** — the lower tone, 500–2700 Hz (AFSK).

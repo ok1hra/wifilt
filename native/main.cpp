@@ -209,6 +209,9 @@ const AssetCheck kRequiredAssets[] = {
   {"/mercury-host.wasm", "the Mercury modem"},
   {"/deeprtty.bin",      "RTTY DEC 2 = DeepRTTY (the pages fall back to the classic decoder)"},
   {"/deeprtty-worker.js", "RTTY DEC 2 = DeepRTTY (the pages fall back to the classic decoder)"},
+  {"/deepcw-net.bin",    "QRPlog's CW palette (DeepCW)"},
+  {"/deepcw-worker.js",  "QRPlog's CW palette (DeepCW)"},
+  {"/log-cw-panel.js",   "QRPlog's CW palette (DeepCW)"},
 };
 const char *const kGeneratedAssets[] = {"/js8-decoder.wasm.br", "/js8-jsc.bin.br",
                                         "/mercury-host.wasm.br"};

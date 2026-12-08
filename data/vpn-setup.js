@@ -84,6 +84,11 @@
           '<table class="vpn-peers" id="vpnPeers"><tbody></tbody></table>' +
           '<p class="setup-hint" id="vpnNoPeers">No other device is connected right now.</p>' +
         '</div>' +
+        '<div class="unattended-actions"><button type="button" id="vpnExportBtn">EXPORT CONNECTION SHEET (.html)</button>' +
+          '<span class="help-tip" data-tip="Downloads one HTML file with everything another device needs to join: ' +
+            'the pairing code and its QR, the VPN addresses, the supernode, community and key, and the steps for ' +
+            'WIFILT, a Linux computer without WIFILT and hin2n on Android. Opens in any browser, offline. ' +
+            'Anyone with the file can reach this station: keep it like a password.">?</span></div>' +
         '<details class="vpn-advanced"><summary>Advanced</summary>' +
           '<label>Supernode' +
             '<div class="input-with-tip">' +
@@ -471,6 +476,171 @@
     s.onerror = function () { el.hidden = true; };
     document.head.appendChild(s);
   }
+
+  // ---- connection sheet (.html export) ---------------------------------------
+  // One self-contained file: no script, no external resource, so it opens the
+  // same offline, on a phone or printed. Every device value goes in escaped.
+
+  function escHtml(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // the pairing code as a PNG data URL ('' when the encoder is not there)
+  function qrDataUrl(text) {
+    return new Promise(function (resolve) {
+      var done = function () {
+        try {
+          var box = document.createElement('div');
+          new window.QRCode(box, { text: text, width: 220, height: 220 });
+          var c = box.querySelector('canvas');
+          resolve(c ? c.toDataURL('image/png') : '');
+        } catch (e) { resolve(''); }
+      };
+      if (window.QRCode) { done(); return; }
+      var sc = document.createElement('script');
+      sc.src = '/qrcode.min.js';
+      sc.onload = done;
+      sc.onerror = function () { resolve(''); };
+      document.head.appendChild(sc);
+    });
+  }
+
+  function sheetHtml(c, s, qr) {
+    var e = escHtml;
+    var ip = s && s.ip ? s.ip.replace(/\/\d+$/, '') : '';
+    var desc = (s && s.desc) || '';
+    var host = /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) || !location.hostname
+      ? 'wifilt-pi.local' : location.hostname;
+    var now = new Date();
+    var stamp = now.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+    var peers = (s && Array.isArray(s.peers)) ? s.peers : [];
+    var sn = c.supernode || 'remoteqth.com:82';
+    var row = function (k, v, mono) {
+      return '<tr><th>' + e(k) + '</th><td' + (mono ? ' class="m"' : '') + '>' + v + '</td></tr>';
+    };
+    var peerRows = peers.map(function (p) {
+      var pip = String(p.ip || '').replace(/\/\d+$/, '');
+      return '<tr><td>' + e(p.desc || '(no name yet)') + '</td><td class="m">' + e(pip || '?') + '</td><td>' +
+        (/^\d+\.\d+\.\d+\.\d+$/.test(pip) ? '<a href="http://' + e(pip) + '/">http://' + e(pip) + '/</a>' : '') +
+        '</td></tr>';
+    }).join('');
+    var edgeCmd = 'sudo N2N_KEY=' + c.key + ' /usr/local/sbin/edge -d wlvpn0 -c ' + c.community +
+      ' -l ' + sn + ' -A4 -I LAPTOP -f';
+    return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>WIFILT remote access — ' + e(desc || 'station') + '</title><style>' +
+      'body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#1f2b24;background:#fff}' +
+      'h1{font-size:1.5em;margin:.2em 0}h2{font-size:1.15em;margin:1.6em 0 .4em;border-bottom:2px solid #0e6d53;padding-bottom:.15em}' +
+      'table{border-collapse:collapse;width:100%;margin:.4em 0}th,td{text-align:left;padding:.3em .5em;border-bottom:1px solid #d8d0c2;vertical-align:top}' +
+      'th{width:11em;font-weight:600;color:#3d4a43}.m,code,pre{font-family:ui-monospace,Consolas,"Liberation Mono",monospace}' +
+      '.m{word-break:break-all}pre{background:#f2efe8;border:1px solid #d8d0c2;padding:.6em .8em;overflow-x:auto;white-space:pre-wrap;word-break:break-all;font-size:13px}' +
+      '.warn{background:#fff4e0;border:1px solid #e3a33a;padding:.6em .8em;border-radius:6px}' +
+      '.code{font-size:1.25em;font-weight:700;letter-spacing:.03em}.qr{float:right;margin:0 0 8px 16px;text-align:center;font-size:12px;color:#66756d}' +
+      '.qr img{display:block;width:180px;height:180px;image-rendering:pixelated}ol li{margin:.25em 0}small{color:#66756d}' +
+      '@media print{body{margin:0}a{color:inherit}}' +
+      '</style></head><body>' +
+      '<h1>WIFILT remote access</h1>' +
+      '<p><small>Connection sheet of the VPN of <b>' + e(desc || '?') + '</b>, exported ' + e(stamp) +
+        ' from ' + e(location.host) + '.</small></p>' +
+      '<p class="warn"><b>Keep this file like a password.</b> Whoever has the pairing code or the key below can reach ' +
+        'the station, and its web interface has no password of its own. Do not e-mail it unencrypted or post it anywhere. ' +
+        'To shut out a leaked code: LEAVE NETWORK on every device and create a new network.</p>' +
+
+      '<h2>1. The network</h2>' +
+      (qr ? '<div class="qr"><img alt="QR code of the pairing code" src="' + qr + '">pairing code</div>' : '') +
+      '<table>' +
+        row('Pairing code', '<span class="code m">' + e(c.code) + '</span>') +
+        row('This station', e(desc || '?')) +
+        row('Its VPN address', ip ? '<span class="m">' + e(ip) + '</span> &rarr; <a href="http://' + e(ip) + '/">http://' +
+          e(ip) + '/</a>' : 'not assigned yet (the VPN was not connected at export time)') +
+        row('Supernode', e(sn), true) +
+        row('Community', e(c.community), true) +
+        row('Key', e(c.key), true) +
+        row('Encryption', e(c.cipher || 'ChaCha20') + ' (edge option <code>-A4</code>)') +
+        row('IP address', 'given by the supernode (automatic, derived from the device name)') +
+        row('n2n version', '3 (tested 3.1.1); Debian\'s own n2n package is version 1 and does not work') +
+      '</table>' +
+      (peerRows ? '<p>Other devices connected at export time:</p><table><tr><th>Device</th><th>VPN address</th><th>Web</th></tr>' +
+        peerRows + '</table>' : '') +
+      '<p><small>The VPN address comes from the device name and stays the same until the device is renamed.</small></p>' +
+
+      '<h2>2. Another computer with WIFILT (Linux PC or Raspberry Pi)</h2>' +
+      '<ol><li>Install WIFILT with <code>sudo ./install.sh</code> (a Raspberry Pi: <code>curl -fsSL https://ok1hra.github.io/wifilt/pi-setup | bash</code>). ' +
+        'It brings n2n 3.1.1 along.</li>' +
+        '<li>Open its web page &rarr; <b>SETUP &rarr; Remote access</b>.</li>' +
+        '<li>Paste the pairing code above into <b>Pairing code</b> and press <b>JOIN</b>.</li>' +
+        '<li>Within seconds <b>Devices in this VPN</b> lists ' + e(desc || 'the station') +
+        '; <b>open &#8599;</b> opens its web interface.</li></ol>' +
+      '<p><small>Without the web page: <code>wifilt --vpn-pair ' + e(c.code) + ' --vpn-enable --vpn-desc NAME</code> ' +
+        '(as the user WIFILT runs as), or for a new Raspberry Pi: ' +
+        '<code>curl -fsSL https://ok1hra.github.io/wifilt/pi-setup | PI_SETUP_VPN_CODE=' + e(c.code) + ' bash</code></small></p>' +
+
+      '<h2>3. A Linux computer without WIFILT</h2>' +
+      '<p>Download the n2n edge built for WIFILT from <a href="https://ok1hra.github.io/wifilt/#n2n">ok1hra.github.io/wifilt/#n2n</a> ' +
+        '(<a href="https://ok1hra.github.io/wifilt/n2n-edge-3.1.1-linux-x86_64.tar.gz">x86-64</a>, ' +
+        '<a href="https://ok1hra.github.io/wifilt/n2n-edge-3.1.1-linux-arm64.tar.gz">ARM64</a>; glibc 2.34 or newer), then:</p>' +
+      '<pre>tar xzf n2n-edge-3.1.1-linux-x86_64.tar.gz\n' +
+        'sudo install -m 0755 n2n-edge-3.1.1-linux-x86_64/edge /usr/local/sbin/edge\n' + e(edgeCmd) + '</pre>' +
+      '<p>Replace <code>LAPTOP</code> with a name of this computer (1–15 of A–Z 0–9 / . _ -, different from every other device: ' +
+        'the supernode derives the address from it). <code>-f</code> keeps the edge in the terminal, Ctrl+C stops it. ' +
+        'Then open <a href="http://' + e(ip || '10.x.y.z') + '/">http://' + e(ip || '10.x.y.z') + '/</a>. ' +
+        'An n2n built by hand needs version 3.1.1, <code>./configure --enable-pthread</code> and <code>PREFIX=/usr/local</code>.</p>' +
+
+      '<h2>4. Android: hin2n</h2>' +
+      '<p>Install <b>hin2n</b> and add a setting with:</p><table>' +
+        row('N2N version', 'v3') +
+        row('Supernode', e(sn), true) +
+        row('Community', e(c.community), true) +
+        row('Encryption', e(c.cipher || 'ChaCha20')) +
+        row('Key', e(c.key), true) +
+        row('IP address', 'from the supernode (DHCP / automatic)') +
+        row('Device description', 'a name of the phone, e.g. PHONE (unique in the network)') +
+      '</table><p>Connect, then open ' + (ip ? '<span class="m">http://' + e(ip) + '/</span>' : 'the station\'s VPN address') +
+        ' in the phone\'s browser.</p>' +
+
+      '<h2>5. A name instead of the address</h2>' +
+      '<p><code>.local</code> names do not cross the VPN (multicast DNS). One line in <code>/etc/hosts</code> of the laptop ' +
+        '(Windows: <code>C:\\Windows\\System32\\drivers\\etc\\hosts</code>) gives the station its home name back, ' +
+        'and the browser then shows the same QSO log at home and away:</p>' +
+      '<pre>' + e(ip || '10.x.y.z') + '   ' + e(host) + '</pre>' +
+      '<p><small>While the line is there the name goes through the VPN at home too; with the edge stopped comment it out.</small></p>' +
+
+      '<h2>6. When it does not connect</h2><table>' +
+        row('CONNECTING', 'the supernode has not answered: the device must be able to send UDP to port ' +
+          e(sn.split(':').pop()) + ' of ' + e(sn.split(':')[0]) + ' (some guest Wi-Fi and company networks block it)') +
+        row('SUPERNODE LOST', 'no answer from the supernode for over a minute; the devices cannot meet until it is back') +
+        row('n2n MISSING', '<code>/usr/local/sbin/edge</code> is not there: SETUP &rarr; Remote access &rarr; INSTALL n2n') +
+        row('via supernode', 'no direct path between the two routers; it works, only slower') +
+        row('Windows', 'the Windows build of WIFILT has no remote access; use a Linux computer or a phone') +
+      '</table>' +
+      '<p><small>The manual: <a href="' + e(MANUAL) + '">' + e(MANUAL) + '</a></small></p>' +
+      '</body></html>\n';
+  }
+
+  $('vpnExportBtn').addEventListener('click', function () {
+    var btn = $('vpnExportBtn');
+    showError('');
+    Promise.all([getJson('/vpn/code'), getJson('/vpn/status')]).then(function (r) {
+      var c = r[0], s = r[1];
+      if (!c.code) throw new Error('this device is not paired');
+      return qrDataUrl(c.code).then(function (qr) {
+        var blob = new Blob([sheetHtml(c, s, qr)], { type: 'text/html;charset=utf-8' });
+        var name = 'wifilt-vpn-' + String(s.desc || 'station').toLowerCase().replace(/[^a-z0-9._-]+/g, '-') + '-' +
+          new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.html';
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+        btn.textContent = 'DOWNLOADED';
+        window.setTimeout(function () { btn.textContent = 'EXPORT CONNECTION SHEET (.html)'; }, 2000);
+      });
+    }).catch(function (err) { showError('Export: ' + (err.message || err)); });
+  });
 
   $('vpnCodeQr').addEventListener('click', function () {
     var box = $('vpnQr');

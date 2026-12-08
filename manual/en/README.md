@@ -53,7 +53,9 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
    follows on a board with the [band decoder](bd.md).
 6. **Status corner** — from the right: the firmware revision (`FW 20261208`); the **WiFi signal**
    in dBm (red at −70 dBm or worse; on a PC/RPi the computer's own WiFi, labelled `PC` / `RPI`,
-   absent on a cable); **VPN · n** when the station is in its [remote-access VPN](setup.md#remote-access)
+   absent on a cable); a **red `RPI`** — shown even on a cable — when the Raspberry Pi's
+   power-loss protection is installed but the SD card is **unlocked** (writable; hover for the
+   explanation, lock it in a console with `sudo fslock lock`); **VPN · n** when the station is in its [remote-access VPN](setup.md#remote-access)
    with n other devices (red **VPN ✕** when the supernode does not answer); an amber
    **`→ <revision> ▲`** when a newer firmware exists (a link to the installer, on a PC/RPi to the
    [update page](update.md)); on a radio with GPS (IC-705) the locator **`GPS JO60WC`** — click it
@@ -68,7 +70,7 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
 | Any radio through **local-trx** | (local-trx on a PC) | yes | yes |
 | Update from the web ([UPDATE](update.md)) | web installer | yes | yes |
 | [WATCH](watch.md), [Remote access](setup.md#remote-access) | no | yes (VPN: Linux) | WATCH yes |
-| VOACAP in DXC, DeepRTTY decoder | no | yes | DeepRTTY |
+| VOACAP in DXC and QRPLog, DeepRTTY decoder, [CW palette](qrplog.md#cw-palette-deepcw) (DeepCW) | no | yes | DeepRTTY, CW palette |
 | [BD](bd.md) band decoder | HW rev 04 | no | no |
 
 ### local-trx

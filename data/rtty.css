@@ -168,6 +168,11 @@ body.radio-transmitting .rtty-scope::after {
 .rtty-tape-single .rtty-tape-head { display: none; }
 .rtty-tape-single .rtty-tape-row { grid-template-columns: 1fr; background: none; }
 .rtty-tape-single .rtty-tape-s2 { display: none; }
+/* DEC 1 switched off: DEC 2 alone, its head kept (DeepRTTY says so) */
+.rtty-tape-only2 .rtty-tape-head { grid-template-columns: 1fr; }
+.rtty-tape-only2 .rtty-tape-head span:first-child { display: none; }
+.rtty-tape-only2 .rtty-tape-row { grid-template-columns: 1fr; background: none; }
+.rtty-tape-only2 .rtty-tape-row:not(.rtty-tape-probe) .rtty-tape-s1 { display: none; }
 /* empty rows skipped for a pause: one thin rule instead of blank lines */
 .rtty-tape-gap { border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 4px; }
 /* only there to measure how many characters fit a column */

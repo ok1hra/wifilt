@@ -171,7 +171,8 @@ Celou matici najednou: **CAL PLAN** v horní liště stránek DATA.
 ![DX Cluster](../img/setup-dxcluster.png)
 
 1. **Cluster** — seznam ověřených clusterů a proudů Reverse Beacon Network; výběr vyplní
-   adresu a port. *Custom…* je nechá na vás.
+   adresu a port. *Custom…* je nechá na vás. První položka je **IonoSpotter**,
+   `ionospotter.remoteqth.com:7300` (spoty skimmeru z OK).
 2. **DXC host** — telnet server, např. `hamqth.com`.
 3. **DXC port** — obvykle `7300` nebo `23`.
 4. **Rotator map host** — `host` nebo `host:port` IP-rotátoru, na jehož mapě se mají spoty
@@ -258,6 +259,12 @@ Vše působí hned (bez *Save & Restart*).
    dokud není spárováno), každé další zadá kód a **JOIN**.
 5. **SHOW**, 6. **COPY**, 7. **QR** — zobrazit, zkopírovat nebo ukázat kód jako QR pro telefon.
 8. **Devices in this VPN** — ostatní zařízení: jméno, adresa, přímo / přes supernode, **open ↗**.
+   **EXPORT CONNECTION SHEET (.html)** pod nimi stáhne jeden HTML soubor se vším, co potřebuje
+   další zařízení: párovací kód a jeho QR, VPN adresy, supernode, community, klíč a šifrování
+   a návody krok za krokem pro další WIFILT, linuxový počítač bez WIFILT (s vyplněným příkazem
+   `edge`), hin2n na Androidu, řádek do `/etc/hosts` a co dělat, když se nepřipojí. Otevře se
+   offline v jakémkoli prohlížeči a dobře se tiskne. **Chraňte ho jako heslo** — dává přístup ke
+   stanici.
 9. **Advanced** — jiný supernode a nastavení pro obyčejného klienta n2n (hin2n).
 10. **LEAVE NETWORK** — toto zařízení zapomene kód; ostatní si ho ponechají.
 

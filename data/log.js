@@ -1487,6 +1487,7 @@ const sbFreq      = document.getElementById('sbFreq');
 const sbMode      = document.getElementById('sbMode');
 const btnRttyPopup = document.getElementById('btnRttyPopup');
 const btnJttyPopup = document.getElementById('btnJttyPopup');
+const btnCwPopup = document.getElementById('btnCwPopup');
 const macroPreview = document.getElementById('macroPreview');
 const sbContinent = document.getElementById('sbContinent');
 const sbCountry   = document.getElementById('sbCountry');
@@ -1822,6 +1823,9 @@ function renderStatusBar() {
   // JTTY is audio only: USB-D/LSB-D, never real RTTY/FSK.
   const jttyLanOk = !window.JttyPanel || window.JttyPanel.lanReady() !== false;
   if (btnJttyPopup) btnJttyPopup.hidden = !(rttyPopupMg === 'DATA' && jttyLanOk);
+  // CW: only once the palette is loaded (a build with DeepCW, loadLogDeepCw)
+  if (btnCwPopup) btnCwPopup.hidden = !(window.CwPanel && rttyPopupMg === 'CW' &&
+                                        window.CwPanel.lanReady() !== false);
   // Preserve DXCC while call field has content; clear only when empty
   if (inpCall.value.trim()) {
     updateDxccFromCall();
@@ -1866,6 +1870,97 @@ function renderDxccStatus(dxcc) {
   sbUtc.textContent       = dxcc.utcOffset != null ? 'utc ' + dxcc.utcOffset : 'utc --';
   sbQrb.textContent       = dxcc.qrbKm  != null ? 'QRB ' + dxcc.qrbKm + 'km' : 'QRB --';
   sbAz.textContent        = dxcc.azimuthDeg != null ? 'Az ' + dxcc.azimuthDeg + '°' : 'Az --';
+}
+
+// ── VOACAP palette (native Linux only, data/voacap.js) ──────────────────────
+// /dxcinfo says "voacap" only where the build computes it; the box never loads
+// the script. The icon sits after the country in the DXCC status (Az is the
+// first thing a narrow status bar cuts off), Alt+V does the same,
+// and the DX cluster in the split pane opens this document's palette too (so
+// it floats over the whole log). While it is open it follows the Call field.
+
+let _voaTimer = 0;
+let _voaPending = '';
+let _voaOwned = '';     // the call this page last opened; a DXC spot is not followed
+
+// ── CW palette (DeepCW) ──────────────────────────────────────────────
+// PC/RPi/Windows builds only: /health.json says "deepCw" and then the
+// scripts of <template id="deepCwScripts"> are loaded one after another
+// (log-cw-panel.js needs DeepCwNet); the box never fetches them.
+function loadLogDeepCw() {
+  // log.js runs before the parser reaches the template at the end of <body>
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', loadLogDeepCw, { once: true });
+    return;
+  }
+  const t = document.getElementById('deepCwScripts');
+  if (!t || !t.content || loadLogDeepCw.on) return;
+  loadLogDeepCw.on = true;
+  fetch('/health.json', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(h => {
+      if (!h || h.deepCw !== true) return;
+      const srcs = Array.from(t.content.querySelectorAll('script[src]'), s => s.getAttribute('src'));
+      return srcs.reduce((chain, src) => chain.then(() => new Promise((ok, fail) => {
+        const sc = document.createElement('script');
+        sc.src = src;
+        sc.onload = ok;
+        sc.onerror = () => fail(new Error(src));
+        document.head.appendChild(sc);
+      })), Promise.resolve());
+    })
+    .catch(() => {});
+}
+
+function loadLogVoacap() {
+  const t = document.getElementById('voaJs');
+  if (window.Voacap || !t || loadLogVoacap.on) return;
+  loadLogVoacap.on = true;
+  const sc = document.createElement('script');
+  sc.src = t.content.querySelector('script').getAttribute('src');
+  sc.onload = () => {
+    const box = document.getElementById('sbVoacap');
+    if (!box || !window.Voacap) return;
+    box.innerHTML = Voacap.icon;
+    box.hidden = false;
+    const btn = box.querySelector('.voa-ico');
+    // the caret stays in Call
+    btn.addEventListener('mousedown', e => e.preventDefault());
+    btn.addEventListener('click', e => { e.preventDefault(); openLogVoacap(); });
+  };
+  document.head.appendChild(sc);
+}
+
+function openLogVoacap() {
+  const call = inpCall.value.trim().toUpperCase();
+  if (!window.Voacap || !call) return false;
+  Voacap.open({ call, khz: (app.frequency || 0) / 1000, mode: app.mode || '' });
+  _voaOwned = call;
+  return true;
+}
+
+function toggleLogVoacap() {
+  if (!window.Voacap) return;
+  if (Voacap.isOpen() && Voacap.openCall() === inpCall.value.trim().toUpperCase()) Voacap.close();
+  else openLogVoacap();
+}
+
+// An open palette follows a new call typed into Call, once typing pauses --
+// only while it shows what Call opened (a spot from the DXC pane stays).
+// updateDxccFromCall() also runs on every /state render, so the timer is
+// re-armed only when the call itself changed -- else the polls would keep
+// pushing it away.
+function followLogVoacap(dxcc) {
+  if (!window.Voacap || !Voacap.isOpen() || !dxcc || Voacap.openCall() !== _voaOwned) return;
+  const call = inpCall.value.trim().toUpperCase();
+  if (call === Voacap.openCall() || call === _voaPending) return;
+  _voaPending = call;
+  clearTimeout(_voaTimer);
+  _voaTimer = setTimeout(() => {
+    _voaPending = '';
+    const now = inpCall.value.trim().toUpperCase();
+    if (now && now !== Voacap.openCall() && Voacap.openCall() === _voaOwned) openLogVoacap();
+  }, 600);
 }
 
 // ── Exchange locator preview (VHF/UHF — triggered on spacebar in inpExch) ────
@@ -2381,6 +2476,13 @@ document.addEventListener('keydown', e => {
     if (window.LogStats) window.LogStats.toggle();
     return;
   }
+  // Alt+V — the VOACAP palette for the call in Call (native Linux only; no-op
+  // on the box). A second Alt+V on the same call closes it; the caret stays.
+  if (altHotkey(e, ['KeyV'], 'v')) {
+    e.preventDefault();
+    toggleLogVoacap();
+    return;
+  }
   // Alt+T — the RTTY palette's AUTOTUNE: retune the dial onto the received
   // signal. S&P only, like the pill; the palette refuses it itself when it is
   // closed or cannot (wrong mode, no audio, transmitting). The caret stays put.
@@ -2586,6 +2688,7 @@ function updateDxccFromCall() {
   }
 
   renderDxccStatus(dxcc);
+  followLogVoacap(dxcc);
 }
 
 // ── Blocked DXCC check ────────────────────────────────────────────────────────
@@ -5144,10 +5247,12 @@ function init() {
   pollState();
   pollAud1Role();
   checkStoragePersistence();
+  loadLogDeepCw();
 
   // Device locator fallback for azimuth display (when log has no myLocator set)
   fetch('/dxcinfo').then(r => r.json()).then(d => {
     if (d.locator) window._deviceLocator = d.locator;
+    if (d.voacap) loadLogVoacap();
   }).catch(() => {});
 
   // Load global LOG settings from ESP32 /log-config (shared across browsers)

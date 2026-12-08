@@ -113,7 +113,7 @@
     return {v: SCHEMA_VERSION, toneHz: 1500, reverse: false,
             squelchDb: SQUELCH_DB_DEFAULT, usos: true, rfPercent: null, txPolarity: "normal",
             afcEnabled: false, afcRateHzPerChar: 60, afcMaxDeviationHz: 60,
-            secondDecoder: true, cleanText: false, fskMarkHz: 2125};
+            classicDecoder: true, secondDecoder: true, cleanText: false, fskMarkHz: 2125};
   }
 
   function normalize(input) {
@@ -159,6 +159,12 @@
       // squelchNewlineEnabled is simply not carried over: the tape's own
       // pause rule replaced that marker.
       secondDecoder: source.secondDecoder !== false,
+      // 2026-12-08 (operator): each decoder on its own switch -- DEC 1 (the
+      // classic one, everywhere) and DEC 2 (DeepRTTY on PC/RPi/Windows, the
+      // integrating classic one on the box). DEC 1 keeps running for the SNR
+      // pill, the AFC and the tape's clock; off only hides its column. On
+      // unless explicitly off; never both off -- then DEC 1 comes back.
+      classicDecoder: source.classicDecoder !== false || source.secondDecoder === false,
       // The CLEAN pill (2026-09-28): the RX log as plain text in decode order
       // instead of the time tape (rtty-rxlog.js). One choice for the page and
       // the QRPlog palette -- a way of reading, not a property of a window.

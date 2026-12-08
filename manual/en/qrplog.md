@@ -31,7 +31,8 @@ top, below it the band map, the radio status bar, the input row and the button b
    box and a mode selector appear instead, so you can log by hand; the mode chosen there also
    sets the default report.
 9. **DXCC of the call being typed** — continent, country, prefix, CQ and ITU zone, local time
-   offset, distance (QRB) and bearing (Az) from your locator. When the exchange holds a
+   offset, distance (QRB) and bearing (Az) from your locator. On a Linux PC or Raspberry Pi a
+   small wheel after the country opens the [VOACAP palette](#voacap-altv). When the exchange holds a
    locator, its own azimuth and distance appear too. The small arrow left of *Call* points the
    bearing.
 10. **Call** — the station's callsign. `Space` arms the [call search](#duplicate-and-partial-call-search).
@@ -210,6 +211,7 @@ the offset off.
 | `Alt+G` | toggle **global** (duplicates across all logs) |
 | `Alt+K` | [free-text message](#free-text-message-altk) |
 | `Alt+S` | [statistics palette](#statistics-alts) |
+| `Alt+V` | [VOACAP palette](#voacap-altv) for the call in Call (Linux PC / Raspberry Pi) |
 | `Alt+T` | AUTOTUNE in the [RTTY palette](#rtty-palette) (S&P only) |
 | `Alt+Enter` | log without sending a macro |
 | `Alt++` / `Alt+-` | text size of the journal |
@@ -285,7 +287,8 @@ It opens only when the text can actually go out (not in phone modes).
 6. **Live spectrum** with the mark/space markers.
 7. **Waterfall** — **click to tune**: in RTTY it moves the radio's dial, in USB-D/LSB-D the
    audio tone.
-8. **Decoded text** — two columns, DEC 1 and DEC 2 (DeepRTTY on PC/RPi). Brightness = signal
+8. **Decoded text** — two columns, DEC 1 and DEC 2 (DeepRTTY on PC/RPi/Windows; either can be
+   switched off on the RTTY-ICOM page, SETTINGS). Brightness = signal
    strength. **Click a word** and it lands in Call or EXCH, wherever the cursor was; while you
    aim, the text holds still (amber frame).
 
@@ -304,7 +307,33 @@ waterfall with the RX passband and below it the messages near the RX offset and 
 your call. **Click the waterfall** to listen and answer there (Shift+click: transmit only),
 **click a word** to put it into Call/EXCH, **double-click a line** to tune to that station and
 take its call. While it is open, everything QRPLog sends in USB-D/LSB-D goes out as JTTY (the
-macro editor has a JTTY tab). Only one of the RTTY/JTTY palettes is open at a time.
+macro editor has a JTTY tab). Only one of the RTTY/JTTY/CW palettes is open at a time.
+
+### CW palette (DeepCW)
+
+PC, Raspberry Pi and Windows only. In CW / CW-R a **CW** button (before TRX1) opens a window
+that decodes the radio's audio with e04's neural **DeepCW** decoder (the same one as in
+IonoSpotter):
+
+![CW palette](../img/qrplog-cw-palette.png)
+
+1. **Title bar** — drag to move; the corner resizes (the extra room goes to the text).
+2. **AUTOTUNE** — moves the dial so the keyed signal sits on the radio's CW pitch; green when it
+   is there. With *autotune* in ⚙ it does this once by itself after each retune.
+3. **CLEAR** — empty the text.
+4. **State** — the frequency of the station decoded and its strength in dB; hover for the
+   pitch in use.
+5. **⚙** — passband (250–700 Hz), autotune, and the pitch used when the radio does not tell it.
+6. **✕** — close (hands the radio audio back).
+7. **Strip** — the audio around the pitch (yellow dashed line); the green ticks mark the tone
+   decoded. **Click a signal** to put it on the pitch (the dial moves; right way in CW-R too).
+8. **Text** — written for good about 2 s behind the audio (the network reads 8 s at a time);
+   the grey tail is not decided yet. Paler letters = less certain. **Click a word** and it
+   lands in Call or EXCH, wherever the cursor was.
+
+The pitch is read from the radio (CI-V 14 09) when it answers, otherwise the ⚙ value (600 Hz).
+The palette only receives: CW is sent by the macros as before. It shares the radio audio with
+JS8Call, WSPR, Mercury, RTTY and JTTY like the RTTY palette.
 
 ### Statistics (Alt+S)
 
@@ -317,6 +346,20 @@ macro editor has a JTTY tab). Only one of the RTTY/JTTY palettes is open at a ti
    call. The **MULT** row gives the multipliers per band, below them the list of all distinct
    multipliers. The choice is remembered per log.
 4. **✕** — close (`Alt+S` again does the same; `Esc` does not — it stays the TX abort).
+
+### VOACAP (Alt+V)
+
+**Linux PC and Raspberry Pi only.** The wheel icon after the country of the call being typed,
+or `Alt+V`, opens the same propagation palette as the DX cluster — the call's DXCC to your
+locator, 24 UTC hours × bands, the band and mode taken from the radio. Its controls are
+described in [DXC → VOACAP](dxc.md#voacap--propagation-palette).
+
+- The caret stays in **Call**; the palette floats over the log and is dragged by its head.
+- While it is open it **follows the Call field**: type another call and, after a short pause,
+  it shows that one.
+- `Alt+V` again on the same call closes it (`Esc` does not — it stays the TX abort).
+- In the [split pane](dxc.md) the cluster's VOACAP icons open this same palette over the log;
+  a spot opened from there stays until you open another.
 
 ### TS480 palette
 

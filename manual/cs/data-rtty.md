@@ -67,7 +67,7 @@ za local-trx menu 43) — jen v paměti.
 1. **CLEAN** — prostý text v pořadí dekódování místo časově zarovnané pásky (sdíleno s paletkou
    QRPLogu).
 2. **CLEAR** — vymaže záznam.
-3. **Záznam** — se zapnutým druhým dekodérem dva sloupce: **DEC 1** (čte každý bit uprostřed) a
+3. **Záznam** — s oběma dekodéry dva sloupce (jeden, když je některý vypnutý, viz SETTINGS 5): **DEC 1** (čte každý bit uprostřed) a
    **DEC 2** (na PC/Raspberry Pi neuronový **DeepRTTY**, o ~4 dB citlivější, text přichází po 8s
    kusech; na krabičce průměrující dekodér). Čtěte nejdřív DEC 1, při zkomolení se podívejte do
    DEC 2. Jas = síla (zelená = velmi silný). **Kliknutím na slovo** ho vložíte do Call/Exch v
@@ -92,7 +92,11 @@ Závodní kódy se lépe posílají z QRPLogu, jehož makra je sestaví.
    a živým seznamem zařízení. Pro celou stanici (používá ho i QRPLog).
 3. **TX polarity** — co vysílá vaše AFSK (nezávisle na RX přepínači REVERSE).
 4. **Squelch level** — 1–10 dB nad šumem (výchozí 3).
-5. **Second decoder** — DEC 2 vedle DEC 1 (pod ním stav DeepRTTY).
+5. **Classic decoder (DEC 1)** a **Second decoder (DEC 2)** — každý sloupec má vlastní
+   přepínač; aspoň jeden zůstane zapnutý (poslední nejde odškrtnout). Na PC, Raspberry Pi a
+   Windows se druhý jmenuje **DeepRTTY decoder (DEC 2)** a pod ním je jeho stav; na krabičce je
+   to průměrující dekodér. S vypnutým klasickým ukazuje záznam jen DEC 2 — DEC 1 dál běží na
+   pozadí pro SNR, AFC a AUTOTUNE. Paletka v QRPLogu se řídí oběma přepínači.
 6. **Unshift on space (USOS)** — po mezeře zpět na písmena; vypněte pro stanici, jejíž `599 001`
    vychází jako `599 PPQ`.
 7. **Default TX/RX tone** — nižší tón, 500–2700 Hz (AFSK).

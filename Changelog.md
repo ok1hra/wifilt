@@ -11,6 +11,41 @@ published.
 
 ## Working tree — not committed
 
+**QRPLog: CW palette with DeepCW; the two RTTY decoders on their own switches.**
+
+* QRPLog (PC, Raspberry Pi, Windows): a **CW** button before TRX1 in CW / CW-R opens a palette
+  that decodes the radio's audio with e04's DeepCW network, ported from IonoSpotter (8795116):
+  the strip around the CW pitch (click a signal to put it on the pitch), AUTOTUNE (once after
+  each retune, or the pill; the right way in CW-R), text committed 2 s behind with a grey
+  tentative tail, a clicked word into Call/EXCH. The pitch is read from the radio (CI-V 14 09),
+  else ⚙ (600 Hz). Receive only; one of the RTTY/JTTY/CW palettes open at a time (lease role
+  `cw`). `/health.json` says `"deepCw"` (CAP_DEEP_CW); the box carries none of it
+  (prepare-spiffs-tree.sh). New `tools/log-cw-panel-smoke.js` (19 checks; a synthetic call
+  decodes).
+* RTTY-ICOM SETTINGS: **Classic decoder (DEC 1)** and **Second decoder (DEC 2)** are separate
+  switches, at least one on — DEC 2 alone is possible now (DEC 1 keeps running for SNR/AFC).
+  DEC 2's label says **DeepRTTY** where it is (PC/RPi/Windows). The QRPLog RTTY palette follows
+  both (`classicDecoder` in the RTTY settings and the station profile).
+
+**QRPLog: VOACAP palette; red RPI when the Pi is unlocked; VPN connection sheet; IonoSpotter's new address.**
+
+* QRPLog (Linux PC and Raspberry Pi): the VOACAP palette opens over the log for the call
+  being typed — a wheel after the country in the DXCC line, or `Alt+V` (again closes); band and
+  mode from the radio, the caret stays in Call, an open palette follows the Call field. The DXC
+  in QRPLog's split pane hands its spots to the log's palette, so it floats over the whole page
+  instead of being trapped in the iframe. `voacap.js` carries its own colours and buttons and
+  sits under QRPLog's dialogs (z-index 95). Loaded only where `/dxcinfo` says `"voacap"`.
+* Navigation bar: a red `RPI` (shown even on a cable) when fslock is installed but the root is
+  writable, with the explanation and `sudo fslock lock` on hover. `/update/info` gains
+  `lockable` (fslock installed) and `lockNext` (cmdline.txt already asks for the overlay); the
+  page reads it again after every OFFLINE, since the state changes only across a reboot.
+* SETUP → Remote access: **EXPORT CONNECTION SHEET (.html)** downloads one self-contained page
+  with the pairing code and its QR, the VPN addresses, supernode/community/key/encryption and
+  filled-in steps for another WIFILT, an edge on Linux, hin2n, `/etc/hosts` and the usual
+  problems.
+* SETUP → DX Cluster: IonoSpotter is `ionospotter.remoteqth.com:7300`.
+* Manual (`manual/en`, `manual/cs`, `SOFTWARE.md`) updated for all of the above.
+
 **Raspberry Pi: the web update installs missing system packages (voacapl); DXC VOACAP icon fixed; fslock login names the unlock command.**
 
 * After the new version answers, the web updater (`wifilt-update.sh`) on a Pi set up by

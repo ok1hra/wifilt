@@ -164,6 +164,7 @@
   //   el          the scrolling log container
   //   maxChars    scrollback budget in decoded characters (both columns)
   //   dual        show DEC 2 beside DEC 1 (default true)
+  //   dec1        show DEC 1 (default true); off with dual on = DEC 2 alone
   //   floorRgb    weak-signal colour, default floorRgbFrom(el)
   //   ceilRgb     strong-signal colour, default white -- brighter than --text
   //               on purpose, a deliberate two-ended widen of the gradient
@@ -188,6 +189,11 @@
     const onToken = options.onToken || (() => {});
     const fixedColumnChars = options.columnChars || 0;
     let dual = options.dual !== false;
+    // DEC 1's column (2026-12-08): off leaves DEC 2 alone in the tape. Its
+    // characters are not kept then -- DEC 1 still decodes for the SNR and the
+    // clock, it is only not shown. Never off without DEC 2 (show1()).
+    let dec1 = options.dec1 !== false;
+    const show1 = () => dec1 || !dual;
     let clean = options.clean === true;
 
     const rgbString = c => `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -281,6 +287,7 @@
 
     function applyMode() {
       el.classList.toggle("rtty-tape-single", !dual);
+      el.classList.toggle("rtty-tape-only2", !show1());
       el.classList.toggle("rtty-tape-clean", clean);
     }
 
@@ -618,7 +625,7 @@
         const blank = !slot || isBlankChar(slot.ch);
         const otherSlot = other[i] && !other[i].shift ? other[i] : null;
         const otherBlank = !otherSlot || isBlankChar(otherSlot.ch);
-        const differs = dual && !clean && s === 2 &&
+        const differs = dual && show1() && !clean && s === 2 &&
           (blank !== otherBlank || (!blank && slot.ch !== otherSlot.ch));
         const tok = !blank && slot.tok ? slot.tok : 0;
         const color = blank ? null : colorForSnr(slot.snr);
@@ -752,6 +759,7 @@
     function pushChar(ch, meta) {
       const s = meta && meta.stream === 2 ? 2 : 1;
       if (s === 2 && !dual) return;
+      if (s === 1 && !show1()) return;
       let t = meta && Number.isFinite(meta.t) ? meta.t : null;
       if (t === null) t = (fallbackT[s] += CHAR_SAMPLES);
       const e = {kind: "c", s, ch, t, snr: meta && meta.snrDb};
@@ -769,6 +777,7 @@
     function pushShift(meta) {
       const s = meta && meta.stream === 2 ? 2 : 1;
       if (s === 2 && !dual) return;
+      if (s === 1 && !show1()) return;
       if (!meta || !Number.isFinite(meta.t)) return;
       if (!layout) ensureLayout();
       const e = {kind: "s", s, t: meta.t};
@@ -841,6 +850,22 @@
     function setDual(on) {
       if (dual === !!on) return;
       dual = !!on;
+      if (!show1()) {
+        events = events.filter(e => e.kind === "e" || e.s !== 1);
+        charCount = events.filter(e => e.kind === "c").length;
+      }
+      applyMode();
+      columnChars = 0;
+      ensureLayout();
+    }
+
+    // DEC 1's column on/off. Off drops what it had decoded: the tape then
+    // reads as DEC 2 alone, not as DEC 2 beside a frozen DEC 1.
+    function setDec1(on) {
+      if (dec1 === !!on) return;
+      dec1 = !!on;
+      if (!show1()) events = events.filter(e => e.kind === "e" || e.s !== 1);
+      charCount = events.filter(e => e.kind === "c").length;
       applyMode();
       columnChars = 0;
       ensureLayout();
@@ -909,7 +934,7 @@
     }
 
     return {
-      pushChar, pushShift, clear, echoTx, markEchoFailed, setDual, setDec2Kind, setClean, destroy,
+      pushChar, pushShift, clear, echoTx, markEchoFailed, setDual, setDec1, setDec2Kind, setClean, destroy,
       clean: () => clean,
       lastEcho: () => lastEcho,
       forgetEcho: () => { lastEcho = null; },
