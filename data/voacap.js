@@ -172,9 +172,6 @@
   }
 
   function build() {
-    var style = document.createElement('style');
-    style.textContent = CSS;
-    document.head.appendChild(style);
     el = document.createElement('div');
     el.className = 'voa-pal';
     el.style.display = 'none';
@@ -423,6 +420,14 @@
     }
     return ask();
   }
+
+  // The icon's style goes in with the script, not with the palette: dxc.html
+  // draws the icon in every row as soon as Voacap exists, and without it the
+  // icon is a plain dxc.html button -- border, background, padding -- that
+  // wraps under the call as a little square until the palette is first opened.
+  var style = document.createElement('style');
+  style.textContent = CSS;
+  document.head.appendChild(style);
 
   global.Voacap = { icon: ICON, open: open, close: close, relColor: relColor };
 

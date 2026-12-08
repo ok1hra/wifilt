@@ -1,7 +1,8 @@
 # fslock: system state notice at login (installed by pi-setup)
 case $- in *i*) ;; *) return 0 2>/dev/null ;; esac
 if [ "$(findmnt -no FSTYPE / 2>/dev/null)" = overlay ]; then
-  printf '\033[1;32m[fslock] The system is LOCKED -- changes outside /data are lost at reboot. To update: wifilt-pi-setup\033[0m\n'
+  printf '\033[1;32m[fslock] The system is LOCKED -- changes outside /data are lost at reboot.\033[0m\n'
+  printf '\033[1;32m[fslock] To unlock: sudo fslock unlock (reboots)   To update: sudo wifilt-pi-setup\033[0m\n'
 else
   printf '\033[1;33m[fslock] The system is UNLOCKED -- when done with changes: sudo fslock lock\033[0m\n'
 fi

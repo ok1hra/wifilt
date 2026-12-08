@@ -601,9 +601,11 @@ On a Raspberry Pi set up by `pi-setup`, the update from the web also refreshes t
 own helpers that are already there: the Wi-Fi setup portal (`wifi-fallback`), `fslock` and its
 login message, the tmux status bar and `wifilt-pi-setup` itself. The portal restarts at once
 only when its access point is not up, so whoever updates through the access point is not cut
-off; otherwise the new one starts at the next boot. It installs nothing new and asks nothing:
-a new installer step, the network profiles or the Wi-Fi country still need
-`sudo wifilt-pi-setup`.
+off; otherwise the new one starts at the next boot. Once the new version answers, it also
+installs the system packages that the installer's first step lists and that are missing (a
+package a new feature needs, such as `voacapl`); without the internet or with apt busy it
+only notes that in the update log, the update itself still counts. It asks nothing: a new
+installer step, the network profiles or the Wi-Fi country still need `sudo wifilt-pi-setup`.
 
 How it works, for those who want to check: WIFILT runs as an ordinary user and installs
 nothing itself. On Linux it leaves a request in `/var/lib/wifilt-update/req/`, and
@@ -2362,8 +2364,10 @@ table of NOAA's predictions built into wifilt is used. Isotropic antennas make t
 reliability lower than VOACAP Online's default station; read it for *which band, which
 hour*, not as an absolute figure.
 
-**Installing.** `pi-setup` installs `voacapl` on a Raspberry Pi. On a PC:
-`sudo apt install voacapl` (Debian, Ubuntu). Without it the palette says so. Windows and the
+**Installing.** `pi-setup` installs `voacapl` on a Raspberry Pi; a Pi set up before it came
+gets it with the next update from the web (or at once with `sudo wifilt-pi-setup`). On a PC:
+`sudo apt install voacapl voacapl-data` (Debian, Ubuntu). Without it the palette says so;
+once installed it works without restarting WIFILT. Windows and the
 ESP32 board have no VOACAP: the board could neither hold nor run it, and there is no
 `voacapl` package for Windows — the icon is not shown there.
 

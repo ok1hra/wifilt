@@ -736,6 +736,43 @@ install_package() {
   fi
   ST_STATE=running
   [[ " ${WAS_ACTIVE[*]} " == *" wifilt "* ]] || log "wifilt.service was not running, nothing to check"
+  pi_packages "$pkg"
+  return 0
+}
+
+# pi_packages PKG -- on a Pi set up by pi-setup, install the system packages
+# its step 1 would install and that are missing here. Its list (the archive's
+# pi/lib/packages.sh) grows between releases -- voacapl came with REV 20261206 --
+# and a web update was the only update most Pis ever get, so a feature needing
+# a new package stayed dead ("voacapl is not installed") until somebody ran
+# wifilt-pi-setup by hand. Here the root is writable (unlocked, or the resume of
+# a locked update), WIFILT already answers, and nothing in it is fatal: no
+# network or a busy apt only leaves a line in the log.
+PI_SETUP_MARK=/usr/local/sbin/wifilt-pi-setup
+pi_packages() {
+  local lib="$1/pi/lib/packages.sh" miss
+  [[ -x "$PI_SETUP_MARK" && -r "$lib" ]] || return 0
+  command -v apt-get >/dev/null 2>&1 || return 0
+  [[ $DRY_RUN -eq 1 ]] && { log "dry run: would install missing pi-setup packages"; return 0; }
+  # the list from the new package's pi-setup, in a subshell: the file defines
+  # more than this needs
+  miss="$( # shellcheck disable=SC1090
+    . "$lib" >/dev/null 2>&1 || exit 0
+    timeout 300 apt-get update -qq >> "$LOG" 2>&1 || exit 0
+    add_voacap_pkgs
+    missing_pkgs "${BASE_PKGS[@]}" "${ADMIN_PKGS[@]}" | tr '\n' ' ')"
+  miss="${miss%% }"
+  [[ -n "$miss" ]] || { log "pi-setup packages: all present"; return 0; }
+  progress 100 "installing system packages: $miss"
+  # shellcheck disable=SC2086
+  if DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a timeout 900 \
+       apt-get -y -o DPkg::Lock::Timeout=120 \
+       -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+       install $miss >> "$LOG" 2>&1; then
+    log "pi-setup packages installed: $miss"
+  else
+    log "WARNING: could not install $miss -- later: sudo wifilt-pi-setup"
+  fi
   return 0
 }
 

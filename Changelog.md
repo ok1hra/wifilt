@@ -11,6 +11,21 @@ published.
 
 ## Working tree — not committed
 
+**Raspberry Pi: the web update installs missing system packages (voacapl); DXC VOACAP icon fixed; fslock login names the unlock command.**
+
+* After the new version answers, the web updater (`wifilt-update.sh`) on a Pi set up by
+  `pi-setup` installs whatever the archive's `pi/lib/packages.sh` lists and is missing — a Pi
+  installed before VOACAP said "voacapl is not installed" until `wifilt-pi-setup` was run by
+  hand. Best effort: `apt-get update` + `install` with timeouts and the dpkg lock waited for,
+  a failure is a line in the update log, never a rollback.
+* `voacap.cpp` looks for `voacapl` again until it finds it, so a package installed while
+  WIFILT runs works without a restart; on a pi-setup Pi the hint names the update /
+  `sudo wifilt-pi-setup` instead of a bare `apt install` that a locked root would lose.
+* DXC: the VOACAP icon's style was injected only when the palette was first opened, so until
+  then each row showed a plain dxc button wrapped under the call as a little square.
+* fslock's login message on a locked Pi now says `sudo fslock unlock (reboots)` next to
+  `sudo wifilt-pi-setup`. Reaches an installed Pi with its next web update.
+
 **DXC: VOACAP palette after each spot (Linux PC and Raspberry Pi).**
 
 * A wheel icon after the spotted call opens a floating, draggable palette with the VOACAP

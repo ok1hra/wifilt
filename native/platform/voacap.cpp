@@ -50,7 +50,11 @@ const double NEAR_KM = 100.0;      // a DXCC point nearer than this: no path
 
 const char *const ITSHFBC = "/usr/share/voacapl/itshfbc";
 const char *const NOAA_URL = "https://services.swpc.noaa.gov/json/solar-cycle/predicted-solar-cycle.json";
-const char *const INSTALL_HINT = "voacapl is not installed -- sudo apt install voacapl";
+const char *const INSTALL_HINT = "voacapl is not installed -- sudo apt install voacapl voacapl-data";
+// A Pi from pi-setup: apt on a locked root would be gone at the next reboot,
+// and both of these install it for good (the web update since REV 20261208).
+const char *const INSTALL_HINT_PI = "voacapl is not installed -- the next web update of WIFILT installs it, or now: sudo wifilt-pi-setup";
+const char *const PI_SETUP_MARK = "/usr/local/sbin/wifilt-pi-setup";
 
 // NOAA SWPC's predicted smoothed sunspot number (public domain) as the release
 // had it, a month a value from BUILTIN_Y-BUILTIN_M: what a machine that never
@@ -375,7 +379,10 @@ void startOnce() {
 // "" when VOACAP can run for this locator, else why not (mu held)
 std::string why(const std::string &locator, double ssn) {
   double la, lo;
-  if (exe.empty()) return INSTALL_HINT;
+  // looked for again until found: installed while WIFILT runs (the web update
+  // installs it after starting the new version), it works without a restart
+  if (exe.empty()) exe = findInPath("voacapl");
+  if (exe.empty()) return access(PI_SETUP_MARK, X_OK) == 0 ? INSTALL_HINT_PI : INSTALL_HINT;
   if (!isDir(itshfbc + "/coeffs")) return "no VOACAP data in " + itshfbc + " -- sudo apt install voacapl-data";
   if (!locatorLatLon(locator, &la, &lo)) return "no locator -- set it in SETUP -> Identity";
   if (ssn < 0) return "no sunspot number for this month (NOAA SWPC out of reach)";
