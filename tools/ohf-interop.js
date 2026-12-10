@@ -76,7 +76,7 @@ function finish(result) {
 daemon = spawn("python3", ["-I", path.join(__dirname, "ohf-interop-daemon.py"), upstream,
   "--backend", "udp", "--callsign", "NT7S", "--grid", "DN31", "--freq-hz", "14105000",
   "--udp-bind", `127.0.0.1:${D_UDP}`, "--udp-peer", `127.0.0.1:${F_UDP}`,
-  "--api-port", String(API_PORT), "--telemetry-port", "-1", "--tnc-ctrl-port", "0",
+  "--api-port", String(API_PORT), "--telemetry-port", "-1", "--tnc-ctrl-port", "0", "--narrow-slots", "default",
   "--rx-dir", path.join(work, "rx"), "--log-dir", path.join(work, "log")],
 {cwd: work, stdio: ["ignore", "pipe", "pipe"], env: Object.assign({}, process.env, {OMP_NUM_THREADS: "1"})});
 daemon.stdout.on("data", c => daemonOut.push(String(c)));
@@ -139,10 +139,17 @@ let udpTxId = 0;
 function sendToDaemon(pcm16) {
   const bytes = Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength), CH = 32768;
   const total = Math.ceil(bytes.length / CH), id = udpTxId = (udpTxId + 1) & 0xffff;
-  for (let i = 0; i < total; i++) {
+  // Paced: the loopback socket buffer (rmem_max, 208 KiB) holds less than one
+  // long burst, and a datagram that finds it full is silently dropped.
+  let i = 0;
+  const next = () => {
+    if (i >= total) return;
     const h = Buffer.alloc(6); h.writeUInt16BE(id, 0); h.writeUInt16BE(i, 2); h.writeUInt16BE(total, 4);
     udp.send(Buffer.concat([h, bytes.subarray(i * CH, (i + 1) * CH)]), D_UDP, "127.0.0.1");
-  }
+    i++;
+    setTimeout(next, 5);
+  };
+  next();
   air.toDaemon++;
 }
 
@@ -366,6 +373,29 @@ const PAGE_SCRIPT = `
     await daemon({cmd: "DISCONNECT"});
     await waitFor(async () => state() === "IDLE" && (await dState()) === "IDLE", 60000);
     check("daemon DISCONNECT: both IDLE", state() === "IDLE" && (await dState()) === "IDLE", state() + " / " + (await dState()));
+
+    // ---- Rapid QSO: structured datagrams on a narrow slot, both ways ----
+    const u8b64 = u8 => btoa(String.fromCharCode(...u8));
+    const qsoCall = OhfQso.pack({stage: "CALL", exchange: "599 DN31", ref: "US-1234"});
+    await daemon({cmd: "DGRAM_TX", dst: "OK1HRA", data_b64: u8b64(qsoCall), gear: "N2", stream_id: 10, carrier_hz: 1150});
+    await waitFor(() => /NT7S/.test($("ohfQsoQueue").textContent), 30000);
+    check("daemon QSO CALL (N2 @1150) -> page RAPID QSO queue", /NT7S.*1150.*DE US-1234 599 DN31/.test($("ohfQsoQueue").textContent), $("ohfQsoQueue").textContent);
+    $("ohfQsoQueue").querySelector('[data-qso-call="NT7S"]').click();
+    $("ohfQsoAnswer").click();
+    const isQso = (e, stage) => { if (e.event !== "DGRAM_RX" || e.stream_id !== 10) return false; try { return OhfQso.unpack(Uint8Array.from(atob(e.data_b64), c => c.charCodeAt(0))).stage === stage; } catch (_e) { return false; } };
+    await waitFor(() => hasEvent(e => isQso(e, "EXCH")), 30000);
+    const exch = (await ev()).events.find(e => isQso(e, "EXCH"));
+    check("page ANSWER -> daemon decodes a QSO EXCH on slot 1150", exch && exch.gear === "N2" && Math.round(exch.carrier_hz) === 1150,
+      JSON.stringify(exch || null).slice(0, 300));
+    $("ohfQsoTu").click();
+    await waitFor(() => hasEvent(e => isQso(e, "TU")), 30000);
+    check("page TU + LOG -> daemon decodes QSO TU", await hasEvent(e => isQso(e, "TU")));
+    await waitFor(() => OhfPage.qsoAdif.length > 0, 3000);
+    check("logged with upstream's ADIF record", /<CALL:4>NT7S .*<SUBMODE:6>OHF500 .*<SIG_INFO:7>US-1234 /.test(OhfPage.qsoAdif[0] || ""), OhfPage.qsoAdif[0]);
+    await daemon({cmd: "DGRAM_TX", dst: "CQ", data_b64: b64("!4500.00N/12200.00W-from the daemon"), gear: "G1", stream_id: 11});
+    const tnc2 = "NT7S>APOHF1,TCPIP*:!4500.00N/12200.00W-from the daemon";
+    await waitFor(() => chatText().includes(tnc2), 30000);
+    check("daemon APRS datagram -> page TNC2 line", chatText().includes(tnc2), chatText().slice(-200));
 
     check("nothing on the page threw", errors.length === 0, errors.join(" | "));
   } catch (error) {

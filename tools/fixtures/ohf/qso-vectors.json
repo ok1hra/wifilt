@@ -1,0 +1,297 @@
+{
+ "qso": [
+  {
+   "in": {
+    "stage": "CQ"
+   },
+   "hex": "a1616d00",
+   "human_cq": "CQ",
+   "human_dst": "CQ",
+   "back": {
+    "stage": "CQ",
+    "exchange": "",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "CQ",
+    "ref": "US-1234",
+    "note": "POTA"
+   },
+   "hex": "a3616d0061726755532d31323334616e64504f5441",
+   "human_cq": "CQ US-1234 POTA",
+   "human_dst": "CQ US-1234 POTA",
+   "back": {
+    "stage": "CQ",
+    "exchange": "",
+    "tu_call": "",
+    "ref": "US-1234",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": "POTA"
+   }
+  },
+  {
+   "in": {
+    "stage": "CQ",
+    "exchange": "JO70"
+   },
+   "hex": "a2616d006178644a4f3730",
+   "human_cq": "CQ JO70",
+   "human_dst": "CQ JO70",
+   "back": {
+    "stage": "CQ",
+    "exchange": "JO70",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "EXCH",
+    "exchange": "599 OR",
+    "ref": "K-0001",
+    "snr_db": -7
+   },
+   "hex": "a4616d02617866353939204f526172664b2d30303031617326",
+   "human_cq": "EXCH K-0001 599 OR -7dB",
+   "human_dst": "EXCH K-0001 599 OR -7dB",
+   "back": {
+    "stage": "EXCH",
+    "exchange": "599 OR",
+    "tu_call": "",
+    "ref": "K-0001",
+    "snr_db": -7,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "EXCH",
+    "exchange": "599 042",
+    "snr_db": 12
+   },
+   "hex": "a3616d026178673539392030343261730c",
+   "human_cq": "EXCH 599 042 +12dB",
+   "human_dst": "EXCH 599 042 +12dB",
+   "back": {
+    "stage": "EXCH",
+    "exchange": "599 042",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": 12,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "REXCH",
+    "exchange": "599 CN85",
+    "snr_db": 0,
+    "rec_gear": "n2"
+   },
+   "hex": "a4616d0361786835393920434e38356173006167624e32",
+   "human_cq": "REXCH 599 CN85 +0dB [n2]",
+   "human_dst": "REXCH 599 CN85 +0dB [n2]",
+   "back": {
+    "stage": "REXCH",
+    "exchange": "599 CN85",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": 0,
+    "rec_gear": "N2",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "TU",
+    "note": "73 🌲"
+   },
+   "hex": "a2616d04616e67373320f09f8cb2",
+   "human_cq": "TU 73 🌲",
+   "human_dst": "TU 73 🌲",
+   "back": {
+    "stage": "TU",
+    "exchange": "",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": "73 🌲"
+   }
+  },
+  {
+   "in": {
+    "stage": "TUNEXT",
+    "tu_call": "w7abc",
+    "exchange": "599",
+    "ref": "US-1234",
+    "snr_db": 3
+   },
+   "hex": "a5616d05617863353939617565573741424361726755532d31323334617303",
+   "human_cq": "TU w7abc | NOW CQ US-1234 599 +3dB",
+   "human_dst": "TU w7abc | NOW OK1HRA US-1234 599 +3dB",
+   "back": {
+    "stage": "TUNEXT",
+    "exchange": "599",
+    "tu_call": "W7ABC",
+    "ref": "US-1234",
+    "snr_db": 3,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "AGN"
+   },
+   "hex": "a1616d06",
+   "human_cq": "AGN",
+   "human_dst": "AGN",
+   "back": {
+    "stage": "AGN",
+    "exchange": "",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "QRL"
+   },
+   "hex": "a1616d07",
+   "human_cq": "QRL",
+   "human_dst": "QRL",
+   "back": {
+    "stage": "QRL",
+    "exchange": "",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": ""
+   }
+  },
+  {
+   "in": {
+    "stage": "CALL",
+    "exchange": "CN85"
+   },
+   "hex": "a2616d01617864434e3835",
+   "human_cq": "DE CN85",
+   "human_dst": "DE CN85",
+   "back": {
+    "stage": "CALL",
+    "exchange": "CN85",
+    "tu_call": "",
+    "ref": "",
+    "snr_db": null,
+    "rec_gear": "",
+    "note": ""
+   }
+  }
+ ],
+ "adif": [
+  "<CALL:4>NT7S <QSO_DATE:8>20261210 <TIME_ON:6>180509 <MODE:4>DATA <SUBMODE:7>OHF2800 <RST_SENT:3>599 <RST_RCVD:3>599 <FREQ:9>14.106500 <BAND:3>20m <STATION_CALLSIGN:6>OK1HRA <OPERATOR:6>OK1HRA <MY_GRIDSQUARE:6>JO70FD <EOR>\n",
+  "<CALL:5>W7ABC <QSO_DATE:8>20261210 <TIME_ON:6>180509 <MODE:4>DATA <SUBMODE:6>OHF500 <RST_SENT:3>599 <RST_RCVD:3>579 <FREQ:8>7.105000 <BAND:3>40m <STATION_CALLSIGN:6>OK1HRA <OPERATOR:6>OK1HRA <MY_GRIDSQUARE:4>JO70 <GRIDSQUARE:4>CN85 <MY_SIG:4>POTA <MY_SIG_INFO:7>CZ-0001 <SIG:4>POTA <SIG_INFO:7>US-1234 <COMMENT:19>SNR +3.0dB | 599 OR <EOR>\n",
+  "<CALL:3>X1Y <QSO_DATE:8>20261210 <TIME_ON:6>180509 <MODE:4>DATA <SUBMODE:6>OHF500 <RST_SENT:3>599 <RST_RCVD:3>599 <EOR>\n"
+ ],
+ "tnc2": [
+  "NT7S>APOHF1,TCPIP*:!4500.00N/12200.00W-test",
+  "NT7S-9>APOHF1,qAR,OK1HRA-10:>hello"
+ ],
+ "band": [
+  [
+   0,
+   ""
+  ],
+  [
+   1850000,
+   "160m"
+  ],
+  [
+   3573000,
+   "80m"
+  ],
+  [
+   5357000,
+   "60m"
+  ],
+  [
+   7074000,
+   "40m"
+  ],
+  [
+   10136000,
+   "30m"
+  ],
+  [
+   14074000,
+   "20m"
+  ],
+  [
+   18100000,
+   "17m"
+  ],
+  [
+   21074000,
+   "15m"
+  ],
+  [
+   24915000,
+   "12m"
+  ],
+  [
+   28074000,
+   "10m"
+  ],
+  [
+   50313000,
+   "6m"
+  ],
+  [
+   144174000,
+   ""
+  ]
+ ],
+ "cw": {
+  "G0": 0,
+  "G1": 0,
+  "N1": 10,
+  "G2": 10,
+  "N2": 22,
+  "G3": 22,
+  "N3": 28,
+  "G4": 28,
+  "G5": 28,
+  "G6": 34,
+  "G7": 34,
+  "xx": 10
+ },
+ "unknown": {
+  "hex": "a2616d0961786179",
+  "back": {
+   "stage": "ST9",
+   "exchange": "y",
+   "tu_call": "",
+   "ref": "",
+   "snr_db": null,
+   "rec_gear": "",
+   "note": ""
+  }
+ }
+}

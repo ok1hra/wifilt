@@ -9,7 +9,7 @@
      heard list, files. docs/ohf-implementace.md §2. -->
 <link rel="stylesheet" href="/data.css?v=2af27e00">
 <link rel="stylesheet" href="/rtty.css?v=78d4cf48">
-<link rel="stylesheet" href="/ohf.css?v=0d59ff26">
+<link rel="stylesheet" href="/ohf.css?v=7cb4d940">
 <script>if (/(?:^|[?&])popup=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("popup-mode");</script>
 </head>
 <!-- lan-gate.js clears the checking class once it knows whether ICOM-LAN is set
@@ -164,6 +164,55 @@
     </div>
   </details>
 
+  <details class="compact-section" data-section="qso" open>
+    <summary><span>RAPID QSO</span><span id="qsoSummary" class="summary-status"></span></summary>
+    <div class="ohf-qso">
+      <div class="ohf-qso-config">
+        <label class="rtty-tx-field">Profile
+          <select id="ohfQsoProfile" title="What CQ says and how the QSO is logged (POTA/SOTA put MY_SIG in the log)">
+            <option value="casual">Casual</option><option value="pota">POTA</option><option value="sota">SOTA</option><option value="contest">Contest</option>
+          </select>
+        </label>
+        <label class="rtty-tx-field">My ref
+          <input id="ohfQsoRef" type="text" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="CZ-0001" title="Own POTA/SOTA reference">
+        </label>
+        <label class="rtty-tx-field">Exchange
+          <input id="ohfQsoExch" type="text" maxlength="24" spellcheck="false" value="599" title="What ANSWER and TU+NEXT send; its first word is the RST sent in the log">
+        </label>
+        <label class="rtty-tx-field">Gear
+          <select id="ohfQsoGear" title="Gear for Rapid QSO datagrams. N2 carries a whole exchange in one codeword."></select>
+        </label>
+        <label class="ohf-check" title="Send compact CBOR messages (stream QSO) instead of text. Callers that use them get them back anyway."><input id="ohfQsoStructured" type="checkbox"> Structured</label>
+      </div>
+      <div class="ohf-qso-main">
+        <div class="ohf-qso-queue-wrap">
+          <table class="ohf-heard ohf-qso-queue">
+            <thead><tr><th>Calling you</th><th>SNR</th><th>Slot</th><th>Said</th><th>Age</th></tr></thead>
+            <tbody id="ohfQsoQueue"></tbody>
+          </table>
+          <p class="muted ohf-empty" id="ohfQsoQueueEmpty">Stations that call you appear here. Click one to work it.</p>
+        </div>
+        <div class="ohf-qso-side">
+          <div class="ohf-qso-working">Working <b id="ohfQsoActive">—</b> <span id="ohfQsoActiveSaid" class="muted"></span></div>
+          <div class="ohf-qso-buttons" role="group" aria-label="Rapid QSO">
+            <button id="ohfQsoCq" type="button" title="Call CQ (datagram to CQ)">CQ</button>
+            <button id="ohfQsoAnswer" type="button" class="secondary" title="Send the exchange to the station you are working">ANSWER</button>
+            <button id="ohfQsoTu" type="button" class="secondary" title="TU 73 to the station you are working, then log it">TU + LOG</button>
+            <button id="ohfQsoTuNext" type="button" class="secondary" title="Log the station you are working, TU it and send the exchange to the next caller in one burst">TU + NEXT</button>
+            <button id="ohfQsoRepeat" type="button" class="secondary" title="Send the last datagram again as redundancy version 3: the other end combines both copies (+3 dB)">RPT</button>
+            <button id="ohfQsoCancel" type="button" class="secondary" title="Drop datagrams still waiting to be sent">CANCEL</button>
+          </div>
+          <div id="ohfQsoLast" class="muted ohf-qso-last"></div>
+          <div class="ohf-qso-log">
+            <span id="ohfQsoLogged" class="muted">Nothing logged yet.</span>
+            <button id="ohfQsoViewLog" type="button" class="rtty-clear-pill" title="Open QRPlog on the OHF log">VIEW LOG</button>
+            <button id="ohfQsoAdif" type="button" class="rtty-clear-pill" title="Download this session's QSOs as ADIF (upstream's format)">ADIF</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </details>
+
   <details class="compact-section" data-section="heard" open>
     <summary><span>HEARD</span><span id="heardSummary" class="summary-status"></span></summary>
     <div class="ohf-heard-wrap">
@@ -300,12 +349,15 @@
 <script src="/ohf-zlib.js?v=c18d6027"></script>
 <script src="/ohf-l2.js?v=1e9e29cb"></script>
 <script src="/ohf-link.js?v=5a5eb8c3"></script>
+<script src="/ohf-qso.js?v=e02e1f53"></script>
+<script src="/dxcc.js?v=18f894b6"></script>
+<script src="/log-db.js?v=84a052c3"></script>
 <script src="/ohf-files.js?v=a8864f3f"></script>
-<script src="/ohf-settings.js?v=9373ba4d"></script>
+<script src="/ohf-settings.js?v=9a7452e4"></script>
 <script src="/ohf-scope.js?v=a979c5c2"></script>
 <script src="/ohf-rx.js?v=7c9bf8ec"></script>
 <script src="/ohf-tx.js?v=c0d7cd97"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/ohf.js?v=f9e20a2b"></script>
+<script src="/ohf.js?v=0493fd8e"></script>
 </body>
 </html>

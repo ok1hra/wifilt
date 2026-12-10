@@ -14,8 +14,14 @@ burst in real time:
     heard the burst.
 So the chunks go out paced, and transmit() blocks for the burst's airtime,
 like the sound-card backends do.
+
+On receive, the stock backend hands every burst to the decoder at the 1500 Hz
+centre, so a narrow burst on one of the 500 Hz slots is never heard. With
+--narrow-slots the received audio is run through upstream's own
+MultiSlotBurstDetector instead, the way its sound-card backend does it.
 """
 
+import queue
 import struct
 import sys
 import time
@@ -52,5 +58,57 @@ def paced_transmit(self, baseband_iq, usb_audio):
         time.sleep(rest)
 
 
+def slots_from_argv(argv):
+    for i, a in enumerate(argv):
+        v = a.split("=", 1)[1] if a.startswith("--narrow-slots=") else (argv[i + 1] if a == "--narrow-slots" and i + 1 < len(argv) else None)
+        if v is None:
+            continue
+        v = v.strip().lower()
+        if v in ("default", "auto", "4"):
+            return rig_io.DEFAULT_NARROW_SLOTS_HZ
+        return tuple(float(x) for x in v.split(",") if x.strip())
+    return ()
+
+
+SLOTS = slots_from_argv(sys.argv)
+
+
+def slotted_rx_loop(self):
+    detector = rig_io.MultiSlotBurstDetector(fs_audio=rig_io.AUDIO_FS_HZ, narrow_slots_hz=SLOTS)
+    rng = np.random.default_rng(2800)
+    fs = int(rig_io.AUDIO_FS_HZ)
+    assemblies, totals = {}, {}
+    while not self._closed:
+        try:
+            data, _ = self._sock.recvfrom(65535)
+        except Exception:
+            if self._closed:
+                break
+            continue
+        if len(data) < 6:
+            continue
+        msg_id, idx, total = struct.unpack_from(">HHH", data, 0)
+        assemblies.setdefault(msg_id, {})[idx] = data[6:]
+        totals[msg_id] = total
+        if len(assemblies[msg_id]) != total:
+            continue
+        pcm = b"".join(assemblies[msg_id][i] for i in range(total))
+        del assemblies[msg_id], totals[msg_id]
+        samples = np.frombuffer(pcm, dtype="<i2").astype(np.float64) / 32768.0
+        # Lead-in and tail so the detector sees the burst start and end; a
+        # whisper of noise, because digital silence is no band.
+        full = np.concatenate([np.zeros(fs // 2), samples, np.zeros(int(1.5 * fs))])
+        full = full + rng.normal(0.0, 1e-4, full.size)
+        for i in range(0, full.size, fs // 20):
+            for pkt in detector.push(full[i : i + fs // 20]):
+                try:
+                    self._rx_q.put_nowait(pkt)
+                except queue.Full:
+                    pass
+
+
 rig_io.UdpAudioBackend.transmit = paced_transmit
+if SLOTS:
+    rig_io.UdpAudioBackend._rx_loop = slotted_rx_loop
+    rig_io.UdpAudioBackend.get_narrow_slots_hz = lambda self: list(SLOTS)
 raise SystemExit(cli_daemon())

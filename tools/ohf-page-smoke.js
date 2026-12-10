@@ -12,6 +12,7 @@
 //
 //   node tools/ohf-page-smoke.js
 //   OHF_SMOKE_TRACE=1 node tools/ohf-page-smoke.js   # engine traces of NT7S
+//   OHF_SMOKE_SERVE=1 node tools/ohf-page-smoke.js   # only serve the fixture (port 8790)
 
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const {spawn} = require("child_process");
@@ -24,6 +25,7 @@ const K = require(path.join(data, "ohf-link.js"));
 const M = require(path.join(data, "ohf-modem.js"));
 const D = require(path.join(data, "ohf-demod.js"));
 const F = require(path.join(data, "ohf-files.js"));
+const Q = require(path.join(data, "ohf-qso.js"));
 
 const RX_RATE = 8000, PACKET = 160;
 let finished = false, chrome = null, timer = null;
@@ -63,7 +65,7 @@ const to8k = audio48 => {
 function play(audio8k) {
   return new Promise(resolve => station.rxQueue.push({audio: audio8k, at: 0, done: resolve}));
 }
-const stationRx = new M.Receiver({fsAudio: RX_RATE, narrowSlots: false});
+const stationRx = new M.Receiver({fsAudio: RX_RATE, narrowSlots: true});
 const engine = new K.Engine({callsign: "NT7S", backend: {
   async transmit(req, gate) {
     const enc = req.kind === "beacon" ? M.encodeBeacon(Object.assign({}, req)) : M.encodeBurst(req.wire, {gearId: req.gearId, callsign: req.callsign, seqNum: req.seqNum, rv: req.rv, carrierHz: req.carrierHz});
@@ -78,7 +80,11 @@ const engine = new K.Engine({callsign: "NT7S", backend: {
   dialHz: () => 14105000,
 }});
 engine.on.trace = m => { log.push(m); if (process.env.OHF_SMOKE_TRACE) console.log("NT7S", m); };
-engine.on.dgramRx = e => station.dgrams.push({src: e.src, dst: e.dst, text: Buffer.from(e.payload).toString("utf8"), ackReq: e.ackReq});
+engine.on.dgramRx = e => {
+  const d = {src: e.src, dst: e.dst, text: Buffer.from(e.payload).toString("utf8"), ackReq: e.ackReq, streamId: e.streamId, gear: e.gear, carrierHz: e.carrierHz};
+  if (e.streamId === Q.STREAM_QSO) try { d.qso = Q.unpack(e.payload); } catch (_e) { d.qso = null; }
+  station.dgrams.push(d);
+};
 const fileRx = new F.Receiver(ev => { if (ev.phase === "complete") station.files.push(ev); });
 engine.on.streamData = (sid, off, chunk, fin) => {
   if (sid === L.STREAM.FILE) { fileRx.feed(off, chunk, fin, {peer: "page"}); return; }
@@ -118,6 +124,14 @@ const server = http.createServer((request, response) => {
   }
   if (url.pathname === "/session-claims") return json(sessionClaims);
   if (url.pathname === "/cmd" && request.method === "POST") return readBody(() => json({ok: true}));
+  if (url.pathname === "/inject/qso") {   // NT7S calls us: structured, narrow, on slot 1150
+    engine.sendDatagram("OK1HRA", Q.pack({stage: "CALL", exchange: "599 DN31", ref: "US-1234"}), {streamId: Q.STREAM_QSO, gearId: "N2", carrierHz: 1150});
+    return json({ok: true});
+  }
+  if (url.pathname === "/inject/aprs") {
+    engine.sendDatagram("CQ", Buffer.from("!4500.00N/12200.00W-wifilt test"), {streamId: Q.STREAM_APRS, gearId: "G1"});
+    return json({ok: true});
+  }
   if (url.pathname === "/inject/cq") {
     engine.sendDatagram("CQ", Buffer.from("CQ CQ DE NT7S DN31"), {streamId: L.STREAM.RAW_CQ, gearId: "G1"});
     return json({ok: true});
@@ -315,7 +329,34 @@ const PAGE_SCRIPT = `
     await waitFor(async () => OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", 30000);
     check("DISCONNECT: both ends IDLE", OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", OhfPage.engine().state + " / " + (await station()).state);
 
-    // ---- 5. settings ----
+    // ---- 5. Rapid QSO ----
+    await fetch("/inject/qso");
+    await waitFor(() => /NT7S/.test($("ohfQsoQueue").textContent), 30000);
+    check("a structured call on slot 1150 queues NT7S under RAPID QSO", /NT7S.*1150.*DE US-1234 599 DN31/.test($("ohfQsoQueue").textContent), $("ohfQsoQueue").textContent);
+    $("ohfQsoQueue").querySelector('[data-qso-call="NT7S"]').click();
+    check("clicking the caller makes it the station worked", $("ohfQsoActive").textContent === "NT7S" && !$("ohfQsoQueue").textContent.includes("NT7S"));
+    const before = (await station()).dgrams.length;
+    $("ohfQsoAnswer").click();
+    await waitFor(async () => (await station()).dgrams.length > before, 30000);
+    const ans = (await station()).dgrams.slice(before)[0];
+    check("ANSWER goes back as a structured EXCH on the caller's slot", ans && ans.streamId === 10 && ans.qso && ans.qso.stage === "EXCH" &&
+      ans.qso.exchange === "599" && typeof ans.qso.snrDb === "number" && ans.gear === "N2" && ans.carrierHz === 1150, JSON.stringify(ans));
+    $("ohfQsoTu").click();
+    await waitFor(async () => (await station()).dgrams.some(d => d.qso && d.qso.stage === "TU"), 30000);
+    check("TU + LOG sends TU 73", (await station()).dgrams.some(d => d.qso && d.qso.stage === "TU" && d.qso.note === "73"));
+    await waitFor(async () => { const l = (await LogDB.getLogs()).find(x => x.contestName === "OHF"); return l && (await LogDB.getQsosForLog(l.id)).length > 0; }, 5000);
+    const ohfLogRec = (await LogDB.getLogs()).find(x => x.contestName === "OHF");
+    const logged = ohfLogRec ? await LogDB.getQsosForLog(ohfLogRec.id) : [];
+    check("the QSO is in QRPlog's OHF log", logged.length === 1 && logged[0].call === "NT7S" && logged[0].mode === "OHF500" && logged[0].rstReceived === "599" &&
+      logged[0].frequencyHz === 14106150, JSON.stringify(logged[0] || null));
+    check("and in the session ADIF, upstream's format", /<CALL:4>NT7S .*<MODE:4>DATA <SUBMODE:6>OHF500 .*<SIG_INFO:7>US-1234 /.test(OhfPage.qsoAdif[0] || ""), OhfPage.qsoAdif[0]);
+    check("nobody left to work", $("ohfQsoActive").textContent === "—");
+    await fetch("/inject/aprs");
+    const tnc2 = "NT7S>APOHF1,TCPIP*:!4500.00N/12200.00W-wifilt test";
+    await waitFor(() => chatText().includes(tnc2), 30000);
+    check("an APRS datagram shows as a TNC2 line", chatText().includes(tnc2), chatText().slice(-200));
+
+    // ---- 6. settings ----
     $("ohfWidthPill").click();
     check("the width pill switches to 500 Hz", $("ohfWidthPill").textContent === "500 Hz" && OhfPage.engine().narrowOnly && OhfPage.engine().narrowLocked);
     const stored = JSON.parse(localStorage.getItem("wifilt.data.ohf-settings"));
@@ -335,8 +376,14 @@ const PAGE_SCRIPT = `
 })();
 `;
 
-server.listen(0, "127.0.0.1", () => {
+const SERVE_ONLY = process.env.OHF_SMOKE_SERVE === "1";
+server.listen(SERVE_ONLY ? Number(process.env.OHF_SMOKE_PORT || 8790) : 0, "127.0.0.1", () => {
   const port = server.address().port;
+  if (SERVE_ONLY) {   // just the fixture radio + NT7S, for a look or a screenshot
+    console.log(`fixture at http://127.0.0.1:${port}/ohf.html?audioPort=${port}  (/inject/cq, /inject/qso, /inject/aprs)`);
+    clearTimeout(timer);
+    return;
+  }
   chrome = spawn("google-chrome", [
     "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
     "--no-proxy-server", "--window-size=1280,1000", "--autoplay-policy=no-user-gesture-required",
@@ -366,6 +413,7 @@ fs.readFileSync = function (file, ...rest) {
   const content = originalReadFileSync.call(fs, file, ...rest);
   if (typeof file === "string" && file.endsWith("ohf.html")) {
     const text = content.toString();
+    if (SERVE_ONLY) return content;
     return Buffer.from(`${text.replace("<head>", `<head>\n<script>${ERROR_COLLECTOR}</script>`)}\n<script>${PAGE_SCRIPT}</script>\n`);
   }
   return content;

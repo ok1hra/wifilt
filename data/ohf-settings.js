@@ -15,6 +15,9 @@
   const MAX_GEARS = ["G7", "G6", "G5", "G4", "G3", "G2"];
   const BEACON_MINUTES = [0, 5, 10, 15, 30, 60];
   const EXPIRE_CHOICES_S = [0, 30, 60, 120, 300];
+  const QSO_PROFILES = ["casual", "pota", "sota", "contest"];
+  // Upstream's Rapid QSO default is N2: one codeword carries a whole exchange.
+  const QSO_GEARS = ["N2", "N1", "N3", "G0", "G1", "G2", "G3", "G4"];
   const CAPS = [[0x01, "QRP"], [0x02, "POTA"], [0x04, "SOTA"], [0x08, "IGATE"], [0x10, "BBS"], [0x20, "WINLINK"], [0x80, "SPOTTER"]];
 
   function defaults() {
@@ -34,6 +37,11 @@
       beaconCaps: 0,
       txExpireS: 120,
       rfPercent: null,
+      qsoProfile: "casual",   // Rapid QSO: CQ text, MY_SIG in the log
+      qsoRef: "",             // own POTA/SOTA reference (e.g. CZ-0001)
+      qsoExch: "599",         // exchange sent, first word is RST_SENT
+      qsoStructured: false,   // compact CBOR messages on stream 10 instead of text
+      qsoGear: "N2",
     };
   }
 
@@ -60,6 +68,11 @@
       beaconCaps: Number.isInteger(s.beaconCaps) ? s.beaconCaps & 0xBF : d.beaconCaps,
       txExpireS: pick(Number(s.txExpireS), EXPIRE_CHOICES_S, d.txExpireS),
       rfPercent: inRange(rf, 1, 100) ? Math.round(rf) : d.rfPercent,
+      qsoProfile: pick(s.qsoProfile, QSO_PROFILES, d.qsoProfile),
+      qsoRef: typeof s.qsoRef === "string" ? s.qsoRef.trim().toUpperCase().slice(0, 16) : d.qsoRef,
+      qsoExch: typeof s.qsoExch === "string" && s.qsoExch.trim() ? s.qsoExch.trim().slice(0, 24) : d.qsoExch,
+      qsoStructured: s.qsoStructured === true,
+      qsoGear: pick(s.qsoGear, QSO_GEARS, d.qsoGear),
     };
   }
 
@@ -77,5 +90,5 @@
   }
 
   return {STORAGE_KEY, SCHEMA_VERSION, SLOTS_HZ, CONNECT_GEARS, DGRAM_GEARS, MAX_GEARS, BEACON_MINUTES,
-    EXPIRE_CHOICES_S, CAPS, defaults, normalize, load, save};
+    EXPIRE_CHOICES_S, QSO_PROFILES, QSO_GEARS, CAPS, defaults, normalize, load, save};
 });

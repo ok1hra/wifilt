@@ -161,6 +161,9 @@
     if (m === 'JS8') return 'MFSK';
     // JTTY the same way FT4 and JS8 go: MFSK with the mode as SUBMODE.
     if (m === 'JTTY') return 'MFSK';
+    // OHF (open-hf-2800) the way upstream's own ohf-qso writes it: MODE=DATA
+    // with SUBMODE OHF2800 / OHF500, so both logs of one QSO read the same.
+    if (m === 'OHF2800' || m === 'OHF500') return 'DATA';
     return mode;
   }
 
@@ -170,7 +173,7 @@
   // meaningful submode, so this returns '' and adifField() drops the tag.
   function adifSubmode(mode) {
     const m = (mode || '').toUpperCase();
-    return m === 'JS8' || m === 'JTTY' ? m : '';
+    return m === 'JS8' || m === 'JTTY' || m === 'OHF2800' || m === 'OHF500' ? m : '';
   }
 
   // A received exchange as the separate words it is made of: "599-001-1430",

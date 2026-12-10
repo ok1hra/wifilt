@@ -34,6 +34,9 @@
     "ohfBeaconNow", "ohfIdNow", "ohfQueue", "ohfTxLog", "ohfConstellation",
     "chatSummary", "ohfChatClear", "ohfChatLog", "ohfChatTo", "ohfChatText", "ohfChatAck", "ohfChatSend", "ohfMacros",
     "heardSummary", "ohfHeard", "ohfHeardEmpty",
+    "qsoSummary", "ohfQsoProfile", "ohfQsoRef", "ohfQsoExch", "ohfQsoGear", "ohfQsoStructured", "ohfQsoQueue", "ohfQsoQueueEmpty",
+    "ohfQsoActive", "ohfQsoActiveSaid", "ohfQsoCq", "ohfQsoAnswer", "ohfQsoTu", "ohfQsoTuNext", "ohfQsoRepeat", "ohfQsoCancel",
+    "ohfQsoLast", "ohfQsoLogged", "ohfQsoViewLog", "ohfQsoAdif",
     "filesSummary", "ohfFileInput", "ohfFileSend", "ohfFileTx", "ohfInbox",
     "ohfSettingsSection", "settingsSummary",
     "ohfRfPowerField", "ohfRfPercent", "ohfRfPercentWatts", "ohfRfPercentSet", "ohfRfPercentState",
@@ -536,7 +539,12 @@
   }
 
   function onDgram(e) {
-    const text = payloadText(e.payload, e.streamId);
+    let text = payloadText(e.payload, e.streamId);
+    if (e.streamId === STREAM.RAW_CQ || e.streamId === STREAM.QSO) {
+      const r = qso.ingest(e);
+      if (e.streamId === STREAM.QSO) text = r.text;
+      if (r.queued || (qso.active && qso.active.callsign === e.src)) renderQso();
+    } else if (e.streamId === STREAM.APRS) text = OhfQso.aprsTnc2(e.src, e.payload);
     const port = e.streamId === STREAM.RAW_CQ ? "" : (Object.keys(STREAM).find(k => STREAM[k] === e.streamId) || e.streamId);
     chatPush({kind: "rx", from: e.src, to: e.dst, text, toMe: e.addressedToUs,
       meta: `${e.gear}${e.narrow ? "@" + Math.round(e.carrierHz) : ""} ${Math.round(e.snrDb)} dB${port ? " " + port : ""}${e.harqCombined ? " HARQ" : ""}`});
@@ -601,13 +609,11 @@
     }
   }
 
-  // Quick datagrams, the texts upstream's Rapid QSO panel sends (stream QSO).
+  // Quick free-text datagrams. Structured exchanges are RAPID QSO's job.
   const MACROS = [
     {label: "CQ", to: () => "CQ", sid: STREAM.RAW_CQ, text: () => `CQ CQ DE ${state.myCall} ${gridShort()}`.trim()},
     {label: "QRZ?", to: () => "CQ", sid: STREAM.RAW_CQ, text: () => `QRZ? DE ${state.myCall}`},
-    {label: "REPLY", needsCall: true, sid: STREAM.QSO, text: c => `${c} DE ${state.myCall} 599 ${gridShort()}`.trim()},
-    {label: "RRR 73", needsCall: true, sid: STREAM.QSO, text: c => `${c} DE ${state.myCall} RRR 599 73`},
-    {label: "73", needsCall: true, sid: STREAM.QSO, text: c => `${c} DE ${state.myCall} 73`},
+    {label: "73", needsCall: true, sid: STREAM.RAW_CQ, text: c => `${c} DE ${state.myCall} 73`},
   ];
   const gridShort = () => (state.myGrid || "").slice(0, 4).toUpperCase();
   function renderMacros() {
@@ -619,6 +625,154 @@
     if (m.needsCall && (!call || call === "CQ")) { chatSys("Put the other station's call in To first."); return; }
     const to = m.needsCall ? call : m.to();
     sendChat(m.needsCall ? m.text(call) : m.text(), {to, streamId: m.sid, dgram: true, ackReq: false});
+  }
+
+
+  // ── Rapid QSO (upstream qso.py + qso_cli.py) ────────────────────────────
+  // Connectionless exchanges as datagrams: callers that address us queue up,
+  // ANSWER / TU + LOG / TU + NEXT work through them, RPT re-sends the last
+  // datagram as RV3 so the other end Chase-combines both copies. QSOs go to a
+  // dedicated QRPlog log "OHF" (like JS8's "JS8CALL") and to an ADIF list in
+  // upstream's own record format.
+
+  const OHF_LOG_NAME = "OHF";
+  const qso = new OhfQso.Session({});
+  const qsoAdif = [];
+  let ohfLog = null;
+  const qsoGear = () => (settings.narrowOnly && !OhfLink.isNarrowGear(settings.qsoGear) ? "N2" : settings.qsoGear);
+
+  function qsoConfigure() {
+    qso.configure({myCall: state.myCall, myGrid: state.myGrid, profile: settings.qsoProfile, myRef: settings.qsoRef,
+      myExch: settings.qsoExch, structured: settings.qsoStructured, gear: qsoGear(), pwrDbm: stationPwrDbm() || 37});
+    qso.dialHz = state.radio.frequency || null;
+  }
+
+  function qsoSend(dst, built, opts) {
+    opts = opts || {};
+    const blocked = txBlockingReason();
+    if (blocked && blocked !== "the radio is not connected") { chatSys(`Not sent: ${blocked}`); return false; }
+    if (!ensureEngine()) { chatSys("Not sent: no call in SETUP → Identity"); return false; }
+    const gear = opts.gear || qso.gear, narrow = OhfLink.isNarrowGear(gear);
+    // A narrow reply goes back on the caller's slot, as upstream's client does.
+    const carrierHz = narrow ? (opts.carrierHz || settings.slotHz) : 1500;
+    try {
+      const seq = engine.sendDatagram(dst, built.payload, {gearId: gear, streamId: built.streamId, carrierHz, rv: opts.rv || 0, seq: opts.seq});
+      qso.lastTx = {dst, built, seq, gear, carrierHz};
+      const lim = OhfQso.gear1cwBytes(gear), n = built.payload.length;
+      const m = chatPush({kind: "tx", to: dst, text: built.summary, status: "queued",
+        meta: `${gear}${narrow ? "@" + carrierHz : ""}${built.streamId === STREAM.QSO ? " QSO" : ""}${opts.rv ? " RV" + opts.rv : ""}`});
+      chatBySeq.set("d" + seq, m);
+      dom.ohfQsoLast.textContent = `→ ${dst}: ${built.summary} · ${n} B${lim ? (n <= lim ? ` (1 codeword of ${gear})` : ` (more than 1 codeword of ${gear}: ${lim} B)`) : ""}`;
+      return true;
+    } catch (error) {
+      chatSys(`Not sent: ${error.message || error}`);
+      return false;
+    }
+  }
+
+  function qsoNeedActive() {
+    if (!qso.active && qso.nextCaller()) qso.pick(qso.nextCaller().callsign);
+    if (!qso.active) { chatSys("Nobody to work: wait for a caller or click one in RAPID QSO."); return null; }
+    return qso.active;
+  }
+
+  async function findOhfLog() {
+    const logs = await window.LogDB.getLogs();
+    return (logs || []).filter(l => l && l.contestName === OHF_LOG_NAME)
+      .sort((a, b) => String(b.createdAtUtc || "").localeCompare(String(a.createdAtUtc || "")))[0] || null;
+  }
+  async function ensureOhfLog() {
+    if (ohfLog) return ohfLog;
+    ohfLog = await findOhfLog();
+    if (!ohfLog) ohfLog = await window.LogDB.createLog({contestName: OHF_LOG_NAME, stationCall: state.myCall || "",
+      myLocator: state.myGrid || "", defaultExchange: "", startQsoNumber: 1});
+    return ohfLog;
+  }
+
+  async function qsoLog(caller) {
+    qsoConfigure();
+    const e = qso.logEntry(caller);
+    qsoAdif.push(e.adif);
+    let where = "";
+    if (window.LogDB) {
+      try {
+        const log = await ensureOhfLog();
+        const heard = engine && engine.heard.get(caller.callsign);
+        const saved = await window.LogDB.commitQso({logId: log.id, call: e.call, rstSent: e.rstSent, rstReceived: e.rstRcvd,
+          exchangeReceived: caller.qso ? caller.qso.exchange : "", frequencyHz: e.freqHz || 0,
+          frequencyDisplay: e.freqHz ? formatFrequency(e.freqHz) : "", mode: e.submode, trx: LanGate.slot && LanGate.slot() ? `TRX${LanGate.slot()}` : "TRX1",
+          grid: (heard && heard.grid) || "", bandClass: e.freqHz > 49e6 ? "VHF_PLUS" : "HF", note: e.comment, source: "ohf-qso"});
+        where = ` → ${OHF_LOG_NAME} #${saved.qsoNumber}`;
+      } catch (error) { where = ` (not in QRPlog: ${error.message || error})`; }
+    }
+    chatSys(`QSO logged: ${e.call} ${OhfQso.freqToBand(e.freqHz) || ""} · rst ${e.rstSent}/${e.rstRcvd}${where}`);
+    dom.ohfQsoLogged.textContent = `${qso.logged.length} logged this session · last ${e.call}`;
+    renderQso();
+  }
+
+  const qsoActions = {
+    cq() { qsoConfigure(); qsoSend("CQ", qso.buildCq()); },
+    answer() { qsoConfigure(); const c = qsoNeedActive(); if (c) qsoSend(c.callsign, qso.buildReply(c), {carrierHz: c.carrierHz}); renderQso(); },
+    tu() {
+      qsoConfigure();
+      const c = qsoNeedActive();
+      if (!c) return;
+      if (qsoSend(c.callsign, qso.buildTu(c), {carrierHz: c.carrierHz})) { qso.active = null; qsoLog(c); }
+    },
+    tuNext() {
+      qsoConfigure();
+      const c = qso.active, next = qso.nextCaller();
+      if (!c || !next) { chatSys(c ? "Nobody else in the queue: use TU + LOG." : "Work a station first (ANSWER)."); return; }
+      if (qsoSend(next.callsign, qso.buildTuNext(c, next), {carrierHz: next.carrierHz})) {
+        qso.active = null;
+        qso.pick(next.callsign);
+        qsoLog(c);
+      }
+    },
+    repeat() {
+      const t = qso.lastTx;
+      if (!t) { chatSys("Nothing sent yet to repeat."); return; }
+      qsoSend(t.dst, t.built, {gear: t.gear, carrierHz: t.carrierHz, rv: 3, seq: t.seq});
+    },
+    cancel() { if (engine) { const n = engine.cancelPendingDgrams(); chatSys(`${n} queued datagram${n === 1 ? "" : "s"} dropped`); } },
+  };
+
+  function renderQso() {
+    const now = Date.now();
+    const age = t => { const s = Math.round((now - t) / 1000); return s < 60 ? `${s}s` : `${Math.round(s / 60)}m`; };
+    qso.callers = qso.callers.filter(c => now - c.lastSeen < 15 * 60 * 1000);
+    dom.ohfQsoQueue.innerHTML = qso.callers.map(c => `<tr data-qso-call="${escapeHtml(c.callsign)}"><td><b>${escapeHtml(c.callsign)}</b></td>` +
+      `<td>${Math.round(c.snrDb)}</td><td>${Math.round(c.carrierHz)}</td><td>${escapeHtml(c.lastText)}</td><td>${age(c.lastSeen)}</td></tr>`).join("");
+    dom.ohfQsoQueueEmpty.hidden = qso.callers.length > 0;
+    const a = qso.active;
+    dom.ohfQsoActive.textContent = a ? a.callsign : "—";
+    dom.ohfQsoActiveSaid.textContent = a ? `${Math.round(a.snrDb)} dB · ${a.lastText}` : "";
+    dom.ohfQsoTuNext.disabled = !a || !qso.callers.length;
+    dom.ohfQsoRepeat.disabled = !qso.lastTx;
+    dom.ohfQsoAdif.disabled = !qsoAdif.length;
+    dom.qsoSummary.textContent = (qso.callers.length ? `${qso.callers.length} calling` : "") + (a ? `${qso.callers.length ? " · " : ""}working ${a.callsign}` : "");
+  }
+
+  function renderQsoFields() {
+    dom.ohfQsoProfile.value = settings.qsoProfile;
+    dom.ohfQsoRef.value = settings.qsoRef;
+    dom.ohfQsoExch.value = settings.qsoExch;
+    dom.ohfQsoGear.value = settings.qsoGear;
+    dom.ohfQsoStructured.checked = settings.qsoStructured;
+  }
+
+  function downloadAdif() {
+    const blob = new Blob([OhfQso.ADIF_HEADER + qsoAdif.join("")], {type: "text/plain"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `ohf-qso-${new Date().toISOString().slice(0, 10)}.adi`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  async function openOhfLog() {
+    try { const log = ohfLog || await findOhfLog(); if (log) await window.LogDB.setSetting("activeLogId", log.id); } catch (_e) {}
+    window.open("/log", "_blank");
   }
 
   // ── files ───────────────────────────────────────────────────────────────
@@ -918,6 +1072,7 @@
     dom.ohfExpire.value = String(settings.txExpireS);
     dom.ohfConnectGear.value = settings.connectGear;
     dom.ohfCaps.querySelectorAll("input[data-cap]").forEach(i => { i.checked = Boolean(settings.beaconCaps & Number(i.dataset.cap)); });
+    renderQsoFields();
   }
 
   function changeSettings(mutator, opts) {
@@ -1004,6 +1159,27 @@
     dom.ohfMacros.addEventListener("click", event => { const b = event.target.closest("[data-macro]"); if (b) runMacro(Number(b.dataset.macro)); });
     dom.ohfHeard.addEventListener("click", event => { const r = event.target.closest("[data-call]"); if (r) pickCall(r.dataset.call); });
 
+    dom.ohfQsoProfile.addEventListener("change", () => changeSettings(s => { s.qsoProfile = dom.ohfQsoProfile.value; }));
+    dom.ohfQsoRef.addEventListener("change", () => changeSettings(s => { s.qsoRef = dom.ohfQsoRef.value; }));
+    dom.ohfQsoExch.addEventListener("change", () => changeSettings(s => { s.qsoExch = dom.ohfQsoExch.value; }));
+    dom.ohfQsoGear.addEventListener("change", () => changeSettings(s => { s.qsoGear = dom.ohfQsoGear.value; }));
+    dom.ohfQsoStructured.addEventListener("change", () => changeSettings(s => { s.qsoStructured = dom.ohfQsoStructured.checked; }));
+    dom.ohfQsoQueue.addEventListener("click", event => {
+      const r = event.target.closest("[data-qso-call]");
+      if (!r) return;
+      qso.pick(r.dataset.qsoCall);
+      pickCall(r.dataset.qsoCall);
+      renderQso();
+    });
+    dom.ohfQsoCq.addEventListener("click", qsoActions.cq);
+    dom.ohfQsoAnswer.addEventListener("click", qsoActions.answer);
+    dom.ohfQsoTu.addEventListener("click", qsoActions.tu);
+    dom.ohfQsoTuNext.addEventListener("click", qsoActions.tuNext);
+    dom.ohfQsoRepeat.addEventListener("click", qsoActions.repeat);
+    dom.ohfQsoCancel.addEventListener("click", qsoActions.cancel);
+    dom.ohfQsoViewLog.addEventListener("click", event => { event.stopPropagation(); openOhfLog(); });
+    dom.ohfQsoAdif.addEventListener("click", event => { event.stopPropagation(); downloadAdif(); });
+
     dom.ohfFileInput.addEventListener("change", renderFiles);
     dom.ohfFileSend.addEventListener("click", () => { sendFile().catch(error => chatSys(`File not sent: ${error.message || error}`)); });
 
@@ -1052,9 +1228,12 @@
   fillSelect(dom.ohfBeaconMin, OhfSettings.BEACON_MINUTES.map(m => [m, m ? `every ${m} min` : "off"]));
   fillSelect(dom.ohfMaxGear, OhfSettings.MAX_GEARS.map(g => [g, `${g} · ${OhfCore.GEARS[g].label.replace(/^Wide 2400Bd /, "")}`]));
   fillSelect(dom.ohfExpire, OhfSettings.EXPIRE_CHOICES_S.map(s => [s, s ? `${s} s` : "never"]));
+  fillSelect(dom.ohfQsoGear, OhfSettings.QSO_GEARS.map(g => [g, `${g} · ${OhfCore.GEARS[g].label.replace(/^(Wide|Narrow) /, "")}`]));
   fillSelect(dom.ohfConnectGear, OhfSettings.CONNECT_GEARS.map(g => [g, g === "auto" ? "auto" : g]));
   dom.ohfCaps.innerHTML = OhfSettings.CAPS.map(([bit, name]) => `<label><input type="checkbox" data-cap="${bit}"> ${name}</label>`).join("");
   renderMacros();
+  renderQsoFields();
+  renderQso();
   OhfScope.drawConstellation(dom.ohfConstellation, null, "constellation");
 
   Promise.all([LanGate.gate(), adoptIdentity()]).then(([ready]) => {
@@ -1064,7 +1243,7 @@
     scope.resize();
     render();
     scope.start();
-    setInterval(renderHeard, HEARD_RENDER_MS);
+    setInterval(() => { renderHeard(); renderQso(); }, HEARD_RENDER_MS);
     gainPlanStore.loadAndMigrate([{profile: TxGainPlanStore.PROFILE_TONE, store: gainStore}])
       .then(() => { if (gainPlan) gainPlan.reload(); render(); });
     pollState();
@@ -1073,5 +1252,5 @@
   });
 
   // Tests and the private host-link addon reach the page through here.
-  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat};
+  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat, qso, qsoAdif};
 })();

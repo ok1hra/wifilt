@@ -72,3 +72,25 @@
 .ohf-caps-field { grid-column: 1 / -1; }
 .ohf-caps { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
 .ohf-caps label { display: flex; gap: 4px; align-items: center; }
+
+/* RAPID QSO: config row, then the callers queue beside the working panel. */
+.ohf-qso { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; }
+.ohf-qso-config { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.ohf-qso-config input, .ohf-qso-config select {
+  font: 14px ui-monospace, Menlo, Consolas, monospace;
+  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px;
+}
+.ohf-qso-config input#ohfQsoRef { width: 12ch; text-transform: uppercase; }
+.ohf-qso-config input#ohfQsoExch { width: 12ch; }
+.ohf-qso-main { display: flex; gap: 10px; align-items: flex-start; }
+.ohf-qso-queue-wrap { flex: 1 1 55%; min-width: 0; overflow-x: auto; }
+.ohf-qso-queue tbody tr { cursor: pointer; }
+.ohf-qso-queue td:nth-child(4) { white-space: normal; }
+.ohf-qso-side { flex: 1 1 45%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ohf-qso-working { font-size: 13px; }
+.ohf-qso-working b { font: 600 15px ui-monospace, Menlo, Consolas, monospace; color: var(--amber); }
+.ohf-qso-buttons { display: flex; gap: 5px; flex-wrap: wrap; }
+.ohf-qso-buttons button { font: 600 12px system-ui, sans-serif; padding: 5px 9px; }
+.ohf-qso-last { font: 11px ui-monospace, Menlo, Consolas, monospace; min-height: 1.4em; overflow-wrap: anywhere; }
+.ohf-qso-log { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+@media (max-width: 720px) { .ohf-qso-main { flex-direction: column; } .ohf-qso-queue-wrap, .ohf-qso-side { width: 100%; } }
