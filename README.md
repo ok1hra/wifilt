@@ -1,7 +1,7 @@
 # WIFILT — Web interface for Icom LAN Transceivers
 
 Operate a transceiver from any browser on your network — logbook, DX cluster, JS8Call, RTTY,
-JTTY, a WSPR beacon and Mercury file transfer — with nothing installed on the phone, tablet or
+JTTY, a WSPR beacon, Mercury file transfer and the OHF data modem — with nothing installed on the phone, tablet or
 PC, and no internet.
 
 **Runs on any ESP32 WROOM module with 4 MB of flash — or on a ready-cased M5Stack Atom Lite
@@ -166,7 +166,9 @@ JS8 from [JS8Call](http://js8call.com/) (KN4CRD) and
 [JS8Call-improved](https://github.com/JS8Call-improved/JS8Call-improved); WSPR and JTTY from
 [WSJT-X](https://wsjt.sourceforge.io/) (K1JT, K9AN and the WSJT-X team), whose `lib/jtty` the
 JTTY tab ports; [Mercury](https://github.com/Rhizomatica/mercury) (Rafael Diniz, Rhizomatica)
-with the FreeDV modem (David Rowe). WIFILT began as
+with the FreeDV modem (David Rowe);
+[open-hf-2800](https://github.com/NT7S/open-hf-2800) (Jason Milldrum, NT7S), which the OHF tab
+ports. WIFILT began as
 [ESP32 BT CAT for IC-705](https://github.com/ok1cdj/IC705-BT-CIV) (OK1CDJ). The whole story is
 [SOFTWARE.md § 1.2](SOFTWARE.md#12-standing-on-other-peoples-work).
 

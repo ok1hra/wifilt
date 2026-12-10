@@ -146,6 +146,27 @@ const server = http.createServer((request, response) => {
     engine.sendDatagram("CQ", Buffer.from("!4500.00N/12200.00W-wifilt test"), {streamId: Q.STREAM_APRS, gearId: "G1"});
     return json({ok: true});
   }
+  // Also for the manual's pictures (tools/manual-shots/data-ohf.js, serve mode):
+  if (url.pathname === "/inject/beacon") {   // a beacon from a third station, another from NT7S
+    engine.sendBeaconNow({grid: "DN13", pwrDbm: 40, caps: 0x07, narrow: false});
+    return json({ok: true});
+  }
+  if (url.pathname === "/inject/connect") {  // NT7S calls us and says hello once the link is up
+    engine.connect("OK1HRA");
+    const hello = setInterval(() => {
+      if (engine.state !== "CONNECTED") return;
+      clearInterval(hello);
+      engine.sendStreamData(L.STREAM.CHAT, Buffer.from("Good evening from NT7S, link is up\n"), {urgent: true});
+    }, 200);
+    setTimeout(() => clearInterval(hello), 60000).unref();
+    return json({ok: true});
+  }
+  if (url.pathname === "/inject/file") {     // NT7S sends a short text file over the link
+    const text = Buffer.from("Station NT7S, DN13\nRig: open-hf-2800 daemon\nAntenna: end-fed half wave\n73\n".repeat(20));
+    engine.sendStreamData(L.STREAM.FILE, F.pack("nt7s-station.txt", new Uint8Array(text)).bytes, {fin: true});
+    return json({ok: true});
+  }
+  if (url.pathname === "/inject/disconnect") { engine.disconnect(); return json({ok: true}); }
   if (url.pathname === "/inject/cq") {
     engine.sendDatagram("CQ", Buffer.from("CQ CQ DE NT7S DN31"), {streamId: L.STREAM.RAW_CQ, gearId: "G1"});
     return json({ok: true});
@@ -462,7 +483,7 @@ const SERVE_ONLY = process.env.OHF_SMOKE_SERVE === "1";
 server.listen(SERVE_ONLY ? Number(process.env.OHF_SMOKE_PORT || 8790) : 0, "127.0.0.1", () => {
   const port = server.address().port;
   if (SERVE_ONLY) {   // just the fixture radio + NT7S, for a look or a screenshot
-    console.log(`fixture at http://127.0.0.1:${port}/ohf.html?audioPort=${port}  (/inject/cq, /inject/qso, /inject/aprs)`);
+    console.log(`fixture at http://127.0.0.1:${port}/ohf.html?audioPort=${port}  (/inject/cq, /inject/qso, /inject/aprs, /inject/beacon, /inject/connect, /inject/file, /inject/disconnect)`);
     clearTimeout(timer);
     return;
   }

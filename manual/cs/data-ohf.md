@@ -1,0 +1,177 @@
+# DATA → OHF
+
+**Adresa:** `/ohf.html` · [English](../en/data-ohf.md) · [Obsah manuálu](README.md)
+
+OHF je port [open-hf-2800](https://github.com/NT7S/open-hf-2800) (Jason Milldrum NT7S, licence MIT)
+do prohlížeče: otevřený datový modem pro KV kanál SSB šířky 2,8 kHz. Bursty jsou s jednou nosnou,
+s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se slučují (inkrementální
+redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
+nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
+hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 ve verzi
+`5ae4fb7`, takže stanice WIFILT a stanice s původním daemonem spolu navážou spojení.
+
+Co stránka umí: CQ, datagramy a chat bez spojení; **spojení** (CONNECT) se spolehlivým chatem
+a přenosem souborů; **Rapid QSO** na čtyřech 500Hz slotech se zápisem do QRPLogu; mikro-beacony
+a seznam **slyšených** stanic; rámce APRS. Potřebuje rádio na ICOM-LAN v **USB-D** a drží jedinou
+session rádia. Běží na ESP32 i na PC/RPi.
+
+| Gears | Šířka | Použití |
+|---|---|---|
+| **G1–G7** | 2,8 kHz (signál na dial +0,2…+2,8 kHz, střed 1500 Hz) | G1 odolné CQ/chat … G7 nejrychlejší spojení |
+| **G0**, **N1–N3** | 500 Hz | beacony, Rapid QSO, úseky pásem bez širokých dat |
+
+> **Kmitočtový plán:** mnoho datových úseků dovoluje nejvýš 2,7 kHz a některé ani to ne (30 m).
+> Kde široká data nejsou dovolena, zaškrtněte v SETTINGS **500 Hz only** — stránka pak nikdy
+> nepřejde na širokou.
+
+![OHF](../img/ohf-main.png)
+
+## Ovládací prvky
+
+1. **Lišta rádia** ([níže](#lišta-rádia)).
+2. **Waterfall.**
+3. **LINK** — spojení se stanicí, stav spojení, výpis vysílání, konstelace.
+4. **CHAT** — vše přijaté jako text a odesílání.
+5. **RAPID QSO** — krátká výměna pro závody, POTA a SOTA.
+6. **HEARD** — slyšené stanice.
+7. **FILES** — posílání a příjem souborů přes spojení.
+8. **SETTINGS.**
+
+## Lišta rádia
+
+![Lišta rádia](../img/ohf-radiobar.png)
+
+1. **TRX · kmitočet** — klikem se zadá kmitočet (USB-D). open-hf-2800 zatím nemá plán kanálů:
+   zvolte datový úsek podle svého kmitočtového plánu.
+2. **CAL PLAN** — sdílená kalibrace TX zisku (jako u RTTY, JTTY, JS8 a WSPR).
+3. **Druh provozu**, 4. **Výkon**, 5. **Model**, 6. **AUD1**, 7. **Spojení** — jako na stránce
+   RTTY.
+8. **2.8 kHz / 500 Hz** — použitá šířka; klik zapne nebo vypne *500 Hz only* (SETTINGS). Ne
+   během spojení.
+9. **TX HOLD** — dokud svítí, nic nevysílá; rámce ve frontě čekají (a po době fronty propadnou).
+   Klik přepíná.
+10. **CLEAR / BUSY** — poslech před vysíláním: rámce čekají, dokud je kanál obsazený. Klikem se
+    to přebije (stále se čeká na právě přijímaný burst).
+11. **RX** — zachycené bursty / hlavičky / dekódovaná data.
+
+Když je ke spojení připojen addon (například most pro poštovního klienta), ukazuje jeho stav další
+štítek.
+
+## Sekce
+
+### Vodopád
+
+![Vodopád](../img/ohf-waterfall.png)
+
+1. **Živé spektrum.**
+2. **Vodopád** s vyznačeným 2,8kHz kanálem a čtyřmi 500Hz sloty (600, 1150, 1700 a 2250 Hz).
+   Každý dekódovaný burst na něm nechá značku odesílatele a SNR. **Klik na slot** nastaví, kde
+   se vysílají úzké bursty.
+
+### LINK
+
+![LINK](../img/ohf-link.png)
+
+1. **Call** — značka stanice, se kterou se spojit (doplní ji klik v HEARD).
+2. **Start gear** — `auto` nebo pevný první stupeň; dál se spojení přizpůsobuje samo.
+3. **CONNECT** — jeden obrat (CONNECT → CONN_ACK); během spojení se změní na **DISCONNECT**.
+4. **ABORT** — okamžitě ukončí spojení na této straně, bez oznámení protistanici.
+5. **Stav** — stav, protistanice, stupeň a rychlost, kterou vysíláme, a u posledního přijatého
+   burstu SNR, EVM, odchylka kmitočtu (CFO) a rozptyl zpoždění.
+6. **TX CHECK** — váš vysílač, jak ho měří protistanice: `clean` s EVM −26 dB nebo lepším
+   potvrzuje čistý signál; horší znamená přebuzení (ALC) nebo špatnou zvukovou cestu.
+7. **BEACON** — mikro-beacon (jen hlavička) hned teď: značka, lokátor, výkon, příznaky stanice.
+8. **ID** — identifikační rámec hned teď (posílá se sám nejvýš po 9 minutách a na konci
+   vysílání, dokud běží spojení nebo provoz).
+9. **Výpis vysílání** — co se zařadilo a odeslalo, čekání na BUSY/TX HOLD, přijaté rámce se SNR
+   a EVM.
+10. **Konstelace** posledního dekódovaného burstu (stupeň, modulace, SNR).
+
+### CHAT
+
+![CHAT](../img/ohf-chat.png)
+
+1. **Chat** — CQ, datagramy, chat spojení, rámce APRS (jako řádek TNC2), příchozí soubory; pravý
+   sloupec říká, jak řádek přišel: stupeň a SNR, `link`, `APRS`, `QSO`.
+2. **To** — `CQ` nebo značka. Bez spojení jde text jako datagram (DGRAM); stanici, se kterou jste
+   spojeni, jde přes spolehlivý chat spojení.
+3. **Message** — **Enter** odešle.
+4. **ACK** — požádá adresovanou stanici o jednorázové potvrzení (jen datagram na značku).
+5. **SEND.**
+6. **Rychlé datagramy** — `CQ` (`CQ CQ DE <značka> <lokátor>`), `QRZ?`, `73` značce v *To*.
+7. **CLEAR.**
+
+**Esc** zastaví probíhající vysílání.
+
+### RAPID QSO
+
+![RAPID QSO](../img/ohf-qso.png)
+
+Krátká výměna na 500Hz slotu pro aktivace POTA/SOTA a závody: jeden burst na relaci.
+
+1. **Profile** — `POTA`, `SOTA` nebo `Contest`: co říká CQ a jak se QSO zapíše (POTA/SOTA dají
+   vaši referenci do deníku jako MY_SIG).
+2. **My ref** — vaše reference POTA/SOTA.
+3. **Exchange** — co posílá ANSWER a TU + NEXT; první slovo je odeslaný RST v deníku.
+4. **Gear** — N2 přenese celou výměnu v jednom kódovém slově.
+5. **Structured** — posílat kompaktní binární QSO zprávy místo textu (volajícím, kteří je
+   používají, se vrací tak jako tak).
+6. **Calling you** — stanice, které volaly: SNR, slot, co řekly a před jakou dobou. **Klik**
+   na stanici ji vybere k práci.
+7. **Working** — stanice, se kterou se pracuje.
+8. **CQ**, 9. **ANSWER** (vaše výměna pracované stanici), 10. **TU + LOG** (TU 73, pak zápis),
+   11. **TU + NEXT** (zápis, TU a výměna dalšímu volajícímu v jednom burstu), 12. **RPT**
+   (poslední datagram znovu; protistanice obě kopie sloučí, +3 dB), 13. **CANCEL** (zahodí, co
+   ještě čeká na odeslání).
+14. **Zapsáno** — kolik QSO tato relace zapsala.
+15. **VIEW LOG** — otevře QRPLog na deníku **OHF**.
+16. **ADIF** — QSO této relace jako ADIF (formát záznamu open-hf-2800, `MODE=DATA`).
+
+### HEARD
+
+![HEARD](../img/ohf-heard.png)
+
+1. **Slyšené stanice** — z beaconů, datagramů a rámců spojení: stáří, SNR, slyšený stupeň,
+   stupeň, který stanice doporučuje pro spojení (široký/úzký), lokátor, výkon, slot a příznaky
+   z jejího beaconu (QRP, POTA, SOTA, IGATE, BBS, WINLINK, SPOTTER). **Klik na řádek** dá značku
+   do LINK, do *To* v CHAT (a do Call v QRPLogu).
+
+### FILES
+
+![FILES](../img/ohf-files.png)
+
+1. **Choose file**, 2. **SEND FILE** — přes spolehlivý souborový proud aktuálního spojení;
+   protistanice soubor ověří SHA-256.
+3. **Přijaté soubory** — jméno, velikost, odesílatel, ✓ když kontrolní součet sedí; klikem se
+   stáhnou. Zůstávají v záložce, dokud se nezavře.
+
+### SETTINGS
+
+![SETTINGS](../img/ohf-settings.png)
+
+1. **TRX RF power** — zapíše se do rádia při otevření stránky a po obnovení spojení s rádiem.
+2. **500 Hz only** — jen G0 a N1–N3; stránka nepřejde na širokou, dokud to neodškrtnete.
+3. **Narrow slot** — nosná 500Hz burstů, které tato stanice vysílá.
+4. **Datagram gear** — pro CQ a chat bez spojení (G1 odolný široký, G0 odolný 500Hz).
+5. **Beacon** — pravidelný mikro-beacon, dokud neběží spojení (jen při volném kanálu); lokátor se
+   bere z SETUP → Identity.
+6. **Beacon width** — zapnuto: 500Hz beacon (G0) na úzkém slotu; vypnuto: 2,8 kHz (G1).
+7. **Příznaky stanice v beaconech.**
+8. **TEST BURST 10 s** — kalibrační signál: skutečný burst (G4, v režimu 500 Hz N1) ve smyčce bez
+   mezer, takže rádio vidí skutečné špičky burstů. **Sledujte ALC — musí zůstat na nule**; bursty
+   se vysílají se špičkou na kalibrované úrovni tónu z CAL PLAN, takže široké stupně potřebují
+   čistý vysílač. Esc ho zastaví.
+9. **REPORT** — diagnostický soubor: nastavení, stav spojení, poslední bursty s měřeními, výpis
+   událostí.
+10. **RX WAV 30 s** — posledních 30 s přijatého zvuku tak, jak ho slyšel dekodér.
+11. **Highest gear** — výš se spojení nikdy nepřizpůsobí. Snižte, když protistanice hlásí špatné
+    EVM od vás.
+12. **Accept links** — odpovídat na příchozí CONNECT (vypnuto: stanice jen volá ven).
+13. **Monitor datagrams** — ukazovat i datagramy mezi jinými stanicemi.
+14. **ACK anycast** — odpovídat na žádosti o ACK poslané na CQ, nejen na vaši značku.
+15. **Narrow slots RX** — poslouchat i na čtyřech 500Hz slotech (víc CPU; na telefonu může být
+    lepší vypnout).
+16. **Queue expiry** — zahodit rámec, který tak dlouho čekal na volný kanál nebo TX HOLD.
+
+Nastavení je součástí profilu stanice (`/js8-config.json`), takže jiný prohlížeč na téže stanici
+začne se stejným.

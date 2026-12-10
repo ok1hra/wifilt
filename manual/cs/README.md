@@ -4,7 +4,7 @@
 
 WIFILT je webové rozhraní pro transceivery Icom v síti (ICOM-LAN) a přes **local-trx** prakticky
 pro jakékoli rádio připojené k PC: závodní deník, DX cluster, digitální druhy provozu JS8Call,
-RTTY, JTTY, WSPR a Mercury a nastavení stanice — vše v prohlížeči. Běží na krabičce RemoteQTH s
+RTTY, JTTY, WSPR, Mercury a OHF a nastavení stanice — vše v prohlížeči. Běží na krabičce RemoteQTH s
 ESP32, na linuxovém PC, na Raspberry Pi i ve Windows.
 
 Každá stránka rozhraní má zde vlastní kapitolu. Kapitola začíná snímkem obrazovky s **očíslovanými**
@@ -29,6 +29,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 | **DATA → JTTY** | `/jtty.html` | [data-jtty.md](data-jtty.md) |
 | **DATA → WSPR** | `/wspr.html` | [data-wspr.md](data-wspr.md) |
 | **DATA → Mercury** | `/mercury.html` | [data-mercury.md](data-mercury.md) |
+| **DATA → OHF** | `/ohf.html` | [data-ohf.md](data-ohf.md) |
 | **SETUP** — nastavení | `/setup` | [setup.md](setup.md) |
 | **LOGSYNC** — záloha, import, synchronizace | `/datasync` | [logsync.md](logsync.md) |
 | **BD** — pásmový dekodér (HW rev 04) | `/bd` | [bd.md](bd.md) |
@@ -48,7 +49,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 3. **DXC** — [DX cluster](dxc.md). V QRPLogu rozdělí stránku; z ostatních stránek se otevře ve
    vlastním okně 600×750.
 4. **DATA** — digitální druhy provozu ([JS8Call](data-js8call.md), [RTTY](data-rtty.md),
-   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md)), vybírané ve vlastní
+   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md)), vybírané ve vlastní
    podnavigaci stránky. Rádio smí v jednu chvíli ovládat jen jeden z nich.
 5. **SETUP** — [nastavení](setup.md); vede i na [LOGSYNC](logsync.md). Na desce s
    [pásmovým dekodérem](bd.md) následuje záložka **BD**.
