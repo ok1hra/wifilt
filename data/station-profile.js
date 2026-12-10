@@ -39,11 +39,11 @@
   // document rather than in a second endpoint that could get out of step with it.
   // RTTY and Mercury the same.
   //
-  //   { "v": 1, "js8": <JS8>, "wspr": <WSPR>, "rtty": <RTTY>, "mercury": <Mercury>, "jtty": <JTTY> }
+  //   { "v": 1, "js8": <JS8>, "wspr": <WSPR>, "rtty": <RTTY>, "mercury": <Mercury>, "jtty": <JTTY>, "ohf": <OHF> }
   //
   // Every page rewrites the whole file, so every page has to know every half --
   // a half missing from this list is erased by the next save of any other page.
-  var HALVES = ["js8", "wspr", "rtty", "mercury", "jtty"];
+  var HALVES = ["js8", "wspr", "rtty", "mercury", "jtty", "ohf"];
   //
   // Paths that stay in THIS browser, as dotted paths into that document.
   var SCHEMA_VERSION = 1;

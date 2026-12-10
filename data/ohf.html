@@ -9,7 +9,7 @@
      heard list, files. docs/ohf-implementace.md §2. -->
 <link rel="stylesheet" href="/data.css?v=2af27e00">
 <link rel="stylesheet" href="/rtty.css?v=78d4cf48">
-<link rel="stylesheet" href="/ohf.css?v=7cb4d940">
+<link rel="stylesheet" href="/ohf.css?v=a06029ae">
 <script>if (/(?:^|[?&])popup=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("popup-mode");</script>
 </head>
 <!-- lan-gate.js clears the checking class once it knows whether ICOM-LAN is set
@@ -276,7 +276,16 @@
         <p class="settings-group-title">Station flags in beacons</p>
         <div id="ohfCaps" class="ohf-caps"></div>
       </div>
-      <small class="cal-hint">TX audio level: <b>CAL PLAN</b> in the bar at the top &mdash; shared with RTTY, JTTY, JS8 and WSPR. Keep ALC at zero: the wide gears need a clean transmitter.</small>
+      <small class="cal-hint">TX audio level: <b>CAL PLAN</b> in the bar at the top &mdash; shared with RTTY, JTTY, JS8 and WSPR. Bursts are sent with their peak at the calibrated tone level, so ALC stays at zero: the wide gears need a clean transmitter.</small>
+      <div class="ohf-test-field">
+        <p class="settings-group-title">Check the transmitter</p>
+        <div class="ohf-link-row">
+          <button id="ohfTestBurst" type="button" class="secondary" title="Transmit a looped calibration burst (G4, or N1 in 500 Hz mode) for 10 s at the calibrated level">TEST BURST 10 s</button>
+          <button id="ohfReport" type="button" class="secondary" title="Download a diagnostic report: settings, link status, the last bursts with their measurements, the event log">REPORT</button>
+          <button id="ohfRxWav" type="button" class="secondary" title="Download the last 30 s of received audio as WAV (what the decoder heard)">RX WAV 30 s</button>
+        </div>
+        <small>TEST BURST is upstream's calibration signal: a real G4 burst looped without gaps, so the radio sees the bursts' true peaks. Watch the radio: ALC must stay at zero. Esc stops it. A peer's <b>TX-CHECK</b> line confirms a clean signal on the air.</small>
+      </div>
       <details class="settings-advanced" id="ohfSettingsAdvanced">
         <summary>ADVANCED <span class="settings-advanced-what">link · receiver · queue</span></summary>
         <div class="settings settings-advanced-body">
@@ -321,7 +330,7 @@
 <script src="/watch-link.js?v=19dc6845"></script>
 <script src="/fw-version.js?v=3485b0fc"></script>
 <script src="/trxnet-peers.js?v=9a2bd921"></script>
-<script src="/station-profile.js?v=e6441027"></script>
+<script src="/station-profile.js?v=387c50c9"></script>
 <script src="/station-identity.js?v=a1a20249"></script>
 <script src="/spectrum.js?v=018a722c"></script>
 <script src="/audio-health.js?v=9efe092e"></script>
@@ -338,7 +347,7 @@
 <script src="/tx-gain-mod-level.js?v=2113125d"></script>
 <script src="/tx-gain-plan.js?v=7846c688"></script>
 <script src="/tx-gain-plan-store.js?v=6d5a572b"></script>
-<script src="/tx-mode-powers.js?v=840b843a"></script>
+<script src="/tx-mode-powers.js?v=cee9d158"></script>
 <script src="/tx-gain-plan-ui.js?v=1200f156"></script>
 <!-- ohf-core/phy/demod/modem: loaded here for TX and as the receiver
      fallback; the receiver itself runs ohf-modem.js again as a Worker. -->
@@ -353,11 +362,11 @@
 <script src="/dxcc.js?v=18f894b6"></script>
 <script src="/log-db.js?v=84a052c3"></script>
 <script src="/ohf-files.js?v=a8864f3f"></script>
-<script src="/ohf-settings.js?v=9a7452e4"></script>
+<script src="/ohf-settings.js?v=4812ed3e"></script>
 <script src="/ohf-scope.js?v=a979c5c2"></script>
 <script src="/ohf-rx.js?v=7c9bf8ec"></script>
 <script src="/ohf-tx.js?v=c0d7cd97"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/ohf.js?v=0493fd8e"></script>
+<script src="/ohf.js?v=f694990b"></script>
 </body>
 </html>

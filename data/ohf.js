@@ -42,6 +42,7 @@
     "ohfRfPowerField", "ohfRfPercent", "ohfRfPercentWatts", "ohfRfPercentSet", "ohfRfPercentState",
     "ohfNarrowOnly", "ohfSlot", "ohfDgramGear", "ohfBeaconMin", "ohfBeaconNarrow", "ohfCaps",
     "ohfMaxGear", "ohfAccept", "ohfMonitor", "ohfAutoAck", "ohfNarrowSlots", "ohfExpire",
+    "ohfTestBurst", "ohfReport", "ohfRxWav",
   ]) dom[id] = $(id);
 
   const state = {
@@ -300,6 +301,7 @@
       rxNextSample = first + samples.length;
     }
     if ((session && session.ptt) || ohfTx.busy()) { receiver.gap(samples.length); return; }
+    rxRing.push(samples, state.rxRate);
     receiver.push(samples);
     scope.ingest(samples);
   }
@@ -342,6 +344,8 @@
   function onBurst(e) {
     if (!e.detected) return;
     state.lastRx = e;
+    burstRing.push(burstSummary(e));
+    if (burstRing.length > 300) burstRing.splice(0, burstRing.length - 300);
     const h = e.header;
     if (e.constellation && e.constellation.length)
       OhfScope.drawConstellation(dom.ohfConstellation, e.constellation,
@@ -628,6 +632,103 @@
   }
 
 
+  // ── diagnostics: REPORT, RX WAV, TEST BURST ─────────────────────────────
+  // REPORT is the page's counterpart of upstream's session log (telemetry.py,
+  // --log-dir): what each detected burst measured, the link status and the
+  // event log, as one JSON file to attach to a bug report. RX WAV is what the
+  // decoder actually heard in the last 30 s (TX time is a gap, as there).
+
+  const burstRing = [];
+  const rxRing = {
+    buf: null, rate: 0, pos: 0, filled: 0,
+    push(samples, rate) {
+      if (rate !== this.rate || !this.buf) { this.rate = rate; this.buf = new Float32Array(30 * rate); this.pos = 0; this.filled = 0; }
+      for (let i = 0; i < samples.length; i++) { this.buf[this.pos] = samples[i]; this.pos = (this.pos + 1) % this.buf.length; }
+      this.filled = Math.min(this.buf.length, this.filled + samples.length);
+    },
+    take() {
+      if (!this.buf || !this.filled) return null;
+      const out = new Float32Array(this.filled), start = (this.pos - this.filled + this.buf.length) % this.buf.length;
+      for (let i = 0; i < this.filled; i++) out[i] = this.buf[(start + i) % this.buf.length];
+      return out;
+    },
+  };
+  const r2 = v => (Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+  function burstSummary(e) {
+    const h = e.header;
+    return {t: new Date().toISOString(), carrierHz: r2(e.carrierHz), mode: e.mode, headerOk: !!e.headerOk, payloadOk: !!e.payloadOk,
+      gear: h ? h.gearId : null, call: h ? h.callsign : null, seq: h ? h.seqNum : null, rv: h ? h.rv : null, beacon: h ? !!h.isBeacon : false,
+      payloadLen: h ? h.payloadLen : null, harqCombined: !!e.harqCombined, snrDb: r2(e.snrDb), evmDb: r2(e.evmDb), cfoHz: r2(e.cfoHz),
+      sroPpm: r2(e.sroPpm), humHz: r2(e.humHz), delaySpreadMs: r2(e.delaySpreadMs), dopplerCoherence: r2(e.dopplerCoherence),
+      modulation: e.modulation || null, decodeMs: r2(e.decodeMs)};
+  }
+
+  function download(name, blob) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  const stamp = () => new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+
+  function buildReport() {
+    let status = null, heard = [];
+    try { if (engine) { status = engine.getStatus(); heard = engine.getHeard(3600); } } catch (_e) { /* report what there is */ }
+    return {
+      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "5ae4fb74898c8bf1ef182fb4c71feef60c900533",
+      page: location.pathname, userAgent: navigator.userAgent,
+      station: {call: state.myCall, grid: state.myGrid},
+      radio: {model: liveRadioModel() || null, frequencyHz: state.radio.frequency || null, mode: state.radio.mode || null,
+        connected: !!state.radio.connected, rfPercent: radioPercent()},
+      audio: {rxRate: state.rxRate, aud1: !!(session && session.hello), txGain: resolvedGain()},
+      settings, rxStats: state.rxStats, status, heard,
+      bursts: burstRing.slice(-200), events: txLines.slice(-200),
+      chat: chat.slice(-100).map(m => ({t: m.t, kind: m.kind, from: m.from, to: m.to, text: m.text, meta: m.meta, status: m.status})),
+    };
+  }
+
+  function wavFile(samples, rate) {
+    const n = samples.length, buf = new ArrayBuffer(44 + 2 * n), v = new DataView(buf);
+    const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    str(0, "RIFF"); v.setUint32(4, 36 + 2 * n, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, 2 * rate, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, 2 * n, true);
+    for (let i = 0; i < n; i++) v.setInt16(44 + 2 * i, Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32767))), true);
+    return new Blob([buf], {type: "audio/wav"});
+  }
+
+  // Upstream build_calibration_waveform("burst_g4"): a real G4 (N1 when 500 Hz
+  // only) burst carrying "DE <call> OPEN-HF-2800 CALIBRATION 73!", outer
+  // silence trimmed, a 5 ms raised-cosine seam, looped without gaps.
+  const TEST_BURST_S = 10;
+  async function testBurst() {
+    const blocked = txBlockingReason();
+    if (blocked) { chatSys(`TEST BURST not sent: ${blocked}`); return; }
+    if (ohfTx.busyOrStarting() || (engine && engine.state !== "IDLE")) { chatSys("TEST BURST: wait until the transmitter and the link are idle."); return; }
+    const narrow = settings.narrowOnly, gear = narrow ? "N1" : "G4", call = state.myCall.toUpperCase();
+    const msg = te.encode(`DE ${call} OPEN-HF-2800 CALIBRATION 73! `.repeat(10)).slice(0, narrow ? 64 : 320);
+    const enc = await receiver.encode(msg, {gearId: gear, callsign: call, seqNum: 1, rv: 0, carrierHz: 1500});
+    let wav = enc.audio, a = 0, b = wav.length - 1;
+    while (a < wav.length && Math.abs(wav[a]) <= 1e-4) a++;
+    while (b > a && Math.abs(wav[b]) <= 1e-4) b--;
+    wav = wav.slice(a, b + 1);
+    const xf = Math.min(Math.round(0.005 * 48000), wav.length >> 2);
+    if (xf >= 8) {
+      const loop = new Float32Array(wav.length - xf);
+      for (let i = 0; i < xf; i++) { const w = 0.5 * (1 - Math.cos(Math.PI * i / (xf - 1))); loop[i] = wav[i] * w + wav[wav.length - xf + i] * (1 - w); }
+      loop.set(wav.subarray(xf, wav.length - xf), xf);
+      wav = loop;
+    }
+    const out = new Float32Array(TEST_BURST_S * 48000);
+    for (let i = 0; i < out.length; i++) out[i] = wav[i % wav.length];
+    if (engine) engine.setTxHold(true);
+    chatSys(`TEST BURST: ${gear} looped for ${TEST_BURST_S} s — watch ALC on the radio.`);
+    try { await ohfTx.send(out, {label: "TEST BURST"}); chatSys("TEST BURST done."); }
+    catch (error) { chatSys(`TEST BURST stopped: ${error.message || error}`); }
+    finally { if (engine) engine.setTxHold(holdByOperator); render(); }
+  }
+
   // ── Rapid QSO (upstream qso.py + qso_cli.py) ────────────────────────────
   // Connectionless exchanges as datagrams: callers that address us queue up,
   // ANSWER / TU + LOG / TU + NEXT work through them, RPT re-sends the last
@@ -762,12 +863,7 @@
   }
 
   function downloadAdif() {
-    const blob = new Blob([OhfQso.ADIF_HEADER + qsoAdif.join("")], {type: "text/plain"});
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `ohf-qso-${new Date().toISOString().slice(0, 10)}.adi`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    download(`ohf-qso-${new Date().toISOString().slice(0, 10)}.adi`, new Blob([OhfQso.ADIF_HEADER + qsoAdif.join("")], {type: "text/plain"}));
   }
 
   async function openOhfLog() {
@@ -1202,6 +1298,13 @@
       if (!i) return;
       changeSettings(s => { s.beaconCaps = i.checked ? s.beaconCaps | Number(i.dataset.cap) : s.beaconCaps & ~Number(i.dataset.cap); });
     });
+    dom.ohfTestBurst.addEventListener("click", () => { testBurst().catch(error => chatSys(`TEST BURST failed: ${error.message || error}`)); });
+    dom.ohfReport.addEventListener("click", () => download(`ohf-report-${stamp()}.json`, new Blob([JSON.stringify(buildReport(), null, 1)], {type: "application/json"})));
+    dom.ohfRxWav.addEventListener("click", () => {
+      const s = rxRing.take();
+      if (!s) { chatSys("Nothing received yet."); return; }
+      download(`ohf-rx-${stamp()}.wav`, wavFile(s, rxRing.rate));
+    });
     dom.ohfRfPercent.addEventListener("input", () => rfPowerAuto.noteDraft());
     dom.ohfRfPercentSet.addEventListener("click", () => rfPowerAuto.setFromField());
 
@@ -1236,8 +1339,23 @@
   renderQso();
   OhfScope.drawConstellation(dom.ohfConstellation, null, "constellation");
 
-  Promise.all([LanGate.gate(), adoptIdentity()]).then(([ready]) => {
+  // The station's copy of the settings overrules this browser's (StationProfile
+  // half "ohf"); with none on the station yet, a copy saved here becomes it.
+  function adoptStationSettings() {
+    if (!window.StationProfile) return Promise.resolve();
+    return StationProfile.adoptHalf("ohf", settings, OhfSettings.isSaved(window.localStorage))
+      .then(station => {
+        if (!station) return;
+        settings = OhfSettings.save(window.localStorage, station, {localOnly: true});
+        applyEngineSettings();
+        applyBeacon();
+      })
+      .catch(() => {});
+  }
+
+  Promise.all([LanGate.gate(), adoptIdentity(), adoptStationSettings()]).then(([ready]) => {
     if (!ready) return;
+    if (receiver) receiver.configure(receiverConfig());
     renderSettingsFields();
     wire();
     scope.resize();
@@ -1252,5 +1370,5 @@
   });
 
   // Tests and the private host-link addon reach the page through here.
-  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat, qso, qsoAdif};
+  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat, qso, qsoAdif, buildReport, rxRing, testBurst};
 })();

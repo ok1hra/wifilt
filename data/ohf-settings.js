@@ -1,6 +1,6 @@
 // Versioned, validated settings for the OHF page (/ohf.html), the same shape
-// as jtty-settings.js. Browser-local for now (localStorage); the station
-// profile half follows once the page settles (docs/ohf-implementace.md §F8).
+// as jtty-settings.js. Kept in localStorage and, as the half "ohf", on the
+// station (station-profile.js), which overrules this browser on load.
 (function (root, factory) {
   const value = factory();
   if (typeof module === "object" && module.exports) module.exports = value;
@@ -83,12 +83,27 @@
       try { return normalize(JSON.parse(raw)); } catch (_error) { return defaults(); }
     } catch (_error) { return defaults(); }
   }
-  function save(storage, input) {
+  // The station keeps a copy in /js8-config.json (StationProfile half "ohf"),
+  // so a second browser or a reinstalled tablet starts from the same settings.
+  let stationWriter = null;
+  function pushToStation(settings) {
+    const profile = typeof globalThis !== "undefined" ? globalThis.StationProfile : null;
+    if (!profile || !profile.writer) return;
+    if (!stationWriter) stationWriter = profile.writer("ohf", 1500);
+    stationWriter(settings);
+  }
+
+  function save(storage, input, options) {
     const settings = normalize(input);
     try { storage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch (_error) { /* private mode */ }
+    if (!(options && options.localOnly)) pushToStation(settings);
     return settings;
   }
 
+  function isSaved(storage) {
+    try { return !!(storage && storage.getItem(STORAGE_KEY)); } catch (_error) { return false; }
+  }
+
   return {STORAGE_KEY, SCHEMA_VERSION, SLOTS_HZ, CONNECT_GEARS, DGRAM_GEARS, MAX_GEARS, BEACON_MINUTES,
-    EXPIRE_CHOICES_S, QSO_PROFILES, QSO_GEARS, CAPS, defaults, normalize, load, save};
+    EXPIRE_CHOICES_S, QSO_PROFILES, QSO_GEARS, CAPS, defaults, normalize, load, save, isSaved};
 });

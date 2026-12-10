@@ -40,6 +40,14 @@ function storage(values) {
 }
 
 {
+  // OHF: its own percentage, from this browser or from the station's half.
+  const local = Powers.read({storage: storage({"wifilt.data.ohf-settings": {rfPercent: 40}}), station: null});
+  check("OHF reads its own percentage", local.some(m => m.mode === "OHF" && m.percent === 40), JSON.stringify(local));
+  const fromStation = Powers.read({storage: storage({"wifilt.data.ohf-settings": {rfPercent: 40}}), station: {ohf: {rfPercent: 25}}});
+  check("the station's OHF half wins over this browser", fromStation.some(m => m.mode === "OHF" && m.percent === 25), JSON.stringify(fromStation));
+}
+
+{
   // WSPR never chose: the page transmits at the lowest level it offers.
   const modes = Powers.read({model: "IC-7610", wsprCore: WsprCore,
     storage: storage({"wifilt.wspr.v1": {powerDbm: null}})});

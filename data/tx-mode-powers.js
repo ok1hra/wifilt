@@ -14,6 +14,8 @@
 // page has seen one, and this browser's stored copy for any mode it has not;
 // nothing here writes.
 //
+// OHF is in, although its bursts have 6-8 dB of crest: ohf-tx.js puts the burst
+// PEAK at the calibrated tone level, so the ALC never sees more than the tone.
 // Mercury is deliberately absent: its bursts have ~7.5 dB more peak than a steady
 // tone, so it keeps its own table and its own carrier. RTTY on real FSK keys the
 // radio's shift modulator and needs no audio calibration at all.
@@ -22,7 +24,8 @@
   "use strict";
 
   var KEYS = {js8: "wifilt.data.js8-settings", wspr: "wifilt.wspr.v1",
-              rtty: "wifilt.data.rtty-settings", jtty: "wifilt.data.jtty-settings"};
+              rtty: "wifilt.data.rtty-settings", jtty: "wifilt.data.jtty-settings",
+              ohf: "wifilt.data.ohf-settings"};
   // The WSPR page's own cap (wspr.js POWER_CEILING_W): the levels it offers.
   var WSPR_CEILING_W = 10;
 
@@ -83,6 +86,12 @@
     var jtty = half("jtty");
     var jttyPercent = wholePercent(jtty && jtty.rfPercent);
     if (jttyPercent) out.push({mode: "JTTY", percent: jttyPercent, detail: jttyPercent + " %"});
+
+    // OHF bursts are scaled so their PEAK sits where the calibrated tone's
+    // does (ohf-tx.js), so the tone table holds for them too -- unlike Mercury.
+    var ohf = half("ohf");
+    var ohfPercent = wholePercent(ohf && ohf.rfPercent);
+    if (ohfPercent) out.push({mode: "OHF", percent: ohfPercent, detail: ohfPercent + " %"});
     return out;
   }
 

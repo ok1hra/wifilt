@@ -94,3 +94,4 @@
 .ohf-qso-last { font: 11px ui-monospace, Menlo, Consolas, monospace; min-height: 1.4em; overflow-wrap: anywhere; }
 .ohf-qso-log { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 @media (max-width: 720px) { .ohf-qso-main { flex-direction: column; } .ohf-qso-queue-wrap, .ohf-qso-side { width: 100%; } }
+.ohf-test-field { margin-top: 10px; }

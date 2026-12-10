@@ -251,7 +251,15 @@ check("nothing comes back for a half that is not there",
     (rttyJs.match(/\{localOnly: true\}/g) || []).length === 1
     && (panelJs.match(/\{localOnly: true\}/g) || []).length === 1
     && (mercuryJs.match(/\{localOnly: true\}/g) || []).length === 1);
-  for (const page of ["rtty.html", "jtty.html", "log.html", "mercury.html", "setup.html", "data.html", "wspr.html"]) {
+  const ohfJs = fs.readFileSync(path.join(ROOT, "data", "ohf.js"), "utf8");
+  const ohfStore = fs.readFileSync(path.join(ROOT, "data", "ohf-settings.js"), "utf8");
+  check("OHF is a half of the station profile", Profile.HALVES.indexOf("ohf") >= 0);
+  check("OHF adopts the station's settings before it starts",
+    /Promise\.all\(\[LanGate\.gate\(\), adoptIdentity\(\), adoptStationSettings\(\)\]\)/.test(ohfJs)
+    && /StationProfile\.adoptHalf\("ohf"/.test(ohfJs) && (ohfJs.match(/\{localOnly: true\}/g) || []).length === 1);
+  check("every OHF save goes to the station unless it is the adoption itself",
+    /if \(!\(options && options\.localOnly\)\) pushToStation\(settings\)/.test(ohfStore) && /profile\.writer\("ohf", 1500\)/.test(ohfStore));
+  for (const page of ["rtty.html", "jtty.html", "ohf.html", "log.html", "mercury.html", "setup.html", "data.html", "wspr.html"]) {
     const html = fs.readFileSync(path.join(ROOT, "data", page), "utf8");
     check(page + " loads station-profile.js", /<script src="\/station-profile\.js\?v=/.test(html));
   }

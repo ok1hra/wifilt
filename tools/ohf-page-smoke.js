@@ -29,7 +29,7 @@ const Q = require(path.join(data, "ohf-qso.js"));
 
 const RX_RATE = 8000, PACKET = 160;
 let finished = false, chrome = null, timer = null;
-const sessionClaims = [];
+const sessionClaims = [], profilePosts = [];
 const log = [];
 
 function finish(result) {
@@ -123,6 +123,7 @@ const server = http.createServer((request, response) => {
     return json({held: true, role: "ohf"});
   }
   if (url.pathname === "/session-claims") return json(sessionClaims);
+  if (url.pathname === "/fixture/prepares") return json(prepares.map(p => ({txId: p.txId, samples: p.samples, mode: p.mode, peak: p.peak})));
   if (url.pathname === "/cmd" && request.method === "POST") return readBody(() => json({ok: true}));
   if (url.pathname === "/inject/qso") {   // NT7S calls us: structured, narrow, on slot 1150
     engine.sendDatagram("OK1HRA", Q.pack({stage: "CALL", exchange: "599 DN31", ref: "US-1234"}), {streamId: Q.STREAM_QSO, gearId: "N2", carrierHz: 1150});
@@ -143,7 +144,12 @@ const server = http.createServer((request, response) => {
   if (url.pathname === "/txgain-plan.json") return json({});
   if (url.pathname === "/trxnet-peers.json") return json([]);
   if (url.pathname === "/identity") return json({call: "OK1HRA", grid: "JO70FD"});
-  if (url.pathname === "/js8-config.json") return json({});
+  if (url.pathname === "/js8-config.json") {
+    // The station already holds an OHF half: the page must adopt it at boot.
+    if (request.method === "POST") return readBody(body => { profilePosts.push(JSON.parse(body)); json({ok: true}); });
+    return json(profilePosts.length ? profilePosts[profilePosts.length - 1] : {v: 1, ohf: {v: 1, qsoExch: "5NN TEST", qsoProfile: "contest"}});
+  }
+  if (url.pathname === "/fixture/profile-posts") return json(profilePosts);
 
   const file = url.pathname === "/" ? path.join(data, "ohf.html") : path.join(data, path.basename(url.pathname));
   if (fs.existsSync(file) && fs.statSync(file).isFile()) {
@@ -205,7 +211,7 @@ server.on("upgrade", (req, socket) => {
       if (m.type === "ping") socket.write(wsFrame(1, JSON.stringify({type: "pong", t: m.t})));
       else if (m.type === "tx.prepare") {
         prepares.push(m);
-        txs.set(m.txId, {pcm: [], samples: m.samples});
+        txs.set(m.txId, {pcm: [], samples: m.samples, prep: m});
         station.pageTx = true;
         socket.write(wsFrame(1, JSON.stringify({type: "tx-ready", txId: m.txId})));
       } else if (m.type === "tx.abort") { station.pageTx = false; station.pageTxEndedAt = Date.now(); }
@@ -224,6 +230,8 @@ server.on("upgrade", (req, socket) => {
     if (flags & 2) {
       const total = tx.pcm.reduce((a, c) => a + c.length, 0), pcm = new Int16Array(total);
       let o = 0; for (const c of tx.pcm) { pcm.set(c, o); o += c.length; }
+      let peak = 0; for (const v of pcm) peak = Math.max(peak, Math.abs(v));
+      tx.prep.peak = peak;
       txs.delete(txId);
       setTimeout(() => {
         socket.write(wsFrame(1, JSON.stringify({type: "tx-drained", txId})));
@@ -283,6 +291,8 @@ const PAGE_SCRIPT = `
     check("the OHF sub-tab is the active one", document.querySelector(".subtab-active").getAttribute("href") === "/ohf.html");
     check("my call came from SETUP identity", $("ohfMyCall").textContent === "OK1HRA", $("ohfMyCall").textContent);
     check("the receiver runs in a Worker", OhfPage.receiver.inWorker());
+    check("the station's OHF half was adopted at boot", OhfPage.settings().qsoExch === "5NN TEST" && $("ohfQsoProfile").value === "contest" &&
+      $("ohfQsoExch").value === "5NN TEST", JSON.stringify(OhfPage.settings()));
     await waitFor(() => /ready 8k/.test($("aud1State").textContent), 5000);
     check("AUD1 is ready at the hello's 8 kHz", /ready 8k/.test($("aud1State").textContent), $("aud1State").textContent);
     const ov = $("ohfScopeOverlay");
@@ -339,8 +349,8 @@ const PAGE_SCRIPT = `
     $("ohfQsoAnswer").click();
     await waitFor(async () => (await station()).dgrams.length > before, 30000);
     const ans = (await station()).dgrams.slice(before)[0];
-    check("ANSWER goes back as a structured EXCH on the caller's slot", ans && ans.streamId === 10 && ans.qso && ans.qso.stage === "EXCH" &&
-      ans.qso.exchange === "599" && typeof ans.qso.snrDb === "number" && ans.gear === "N2" && ans.carrierHz === 1150, JSON.stringify(ans));
+    check("ANSWER goes back as a structured EXCH on the caller's slot, with the exchange adopted from the station", ans && ans.streamId === 10 && ans.qso && ans.qso.stage === "EXCH" &&
+      ans.qso.exchange === "5NN TEST" && typeof ans.qso.snrDb === "number" && ans.gear === "N2" && ans.carrierHz === 1150, JSON.stringify(ans));
     $("ohfQsoTu").click();
     await waitFor(async () => (await station()).dgrams.some(d => d.qso && d.qso.stage === "TU"), 30000);
     check("TU + LOG sends TU 73", (await station()).dgrams.some(d => d.qso && d.qso.stage === "TU" && d.qso.note === "73"));
@@ -356,11 +366,36 @@ const PAGE_SCRIPT = `
     await waitFor(() => chatText().includes(tnc2), 30000);
     check("an APRS datagram shows as a TNC2 line", chatText().includes(tnc2), chatText().slice(-200));
 
-    // ---- 6. settings ----
+    // ---- 6. diagnostics: TEST BURST, REPORT, RX WAV ----
+    const prepBefore = (await (await fetch("/fixture/prepares")).json()).length;
+    const decodedBefore = (await station()).decoded;
+    await OhfPage.testBurst();
+    const preps = await (await fetch("/fixture/prepares")).json();
+    const tb = preps.slice(prepBefore)[0];
+    check("TEST BURST is one 10 s transmission", tb && Math.abs(tb.samples - 480000) < 48000 * 1.2, JSON.stringify(tb || null));
+    check("its peak sits at the calibrated level, not above", tb && tb.peak > 0 && tb.peak <= 32767 * 0.5 + 2, tb && String(tb.peak));
+    await waitFor(async () => (await station()).decoded > decodedBefore, 15000);
+    check("the looped calibration bursts decode at the other end (real G4 bursts)", (await station()).decoded > decodedBefore + 2,
+      String((await station()).decoded - decodedBefore));
+    const rep = OhfPage.buildReport();
+    check("REPORT carries settings, status, bursts and the event log",
+      rep.settings && rep.settings.v === 1 && rep.status && rep.status.state === "IDLE" && rep.bursts.length > 3 &&
+      rep.bursts.some(b => b.payloadOk && b.call === "NT7S" && Number.isFinite(b.snrDb)) && rep.events.length > 3 && rep.station.call === "OK1HRA",
+      JSON.stringify({b: rep.bursts.length, e: rep.events.length, s: rep.status && rep.status.state}));
+    const ring = OhfPage.rxRing.take();
+    // TX time is a gap there (as in upstream's capture), so less than 30 s may be in it.
+    check("RX WAV keeps up to the last 30 s at the stream's rate", ring && ring.length > 5 * 8000 && OhfPage.rxRing.buf.length === 30 * 8000 &&
+      OhfPage.rxRing.rate === 8000 && ring.some(v => Math.abs(v) > 0.05), ring && String(ring.length));
+
+    // ---- 7. settings ----
     $("ohfWidthPill").click();
     check("the width pill switches to 500 Hz", $("ohfWidthPill").textContent === "500 Hz" && OhfPage.engine().narrowOnly && OhfPage.engine().narrowLocked);
     const stored = JSON.parse(localStorage.getItem("wifilt.data.ohf-settings"));
     check("settings persisted under their key", stored && stored.v === 1 && stored.narrowOnly === true, JSON.stringify(stored));
+    await waitFor(async () => (await (await fetch("/fixture/profile-posts")).json()).some(d => d.ohf && d.ohf.narrowOnly === true), 6000);
+    const posts = await (await fetch("/fixture/profile-posts")).json();
+    check("and went to the station as the half 'ohf'", posts.some(d => d.ohf && d.ohf.narrowOnly === true && d.ohf.qsoExch === "5NN TEST"),
+      JSON.stringify(posts.slice(-1)));
     const rect = $("ohfScope").getBoundingClientRect();
     const xOf = hz => rect.left + rect.width * (hz - 200) / 2800;
     $("ohfScope").dispatchEvent(new MouseEvent("click", {clientX: xOf(2250), clientY: rect.top + 10, bubbles: true}));
