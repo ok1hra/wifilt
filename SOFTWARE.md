@@ -252,6 +252,12 @@ built around — real HF, real noise, no assumption of a clean link — and the 
 DATA page ([section 8](#8-data--mercury-file-transfer)) runs its actual ARQ engine, compiled
 to WebAssembly, over the FreeDV data modem (David Rowe and the Codec 2 project) it carries.
 
+**[open-hf-2800](https://github.com/NT7S/open-hf-2800)** — Jason Milldrum, NT7S. An open
+HF data modem for a 2.8 kHz SSB channel: single-carrier FDE, LDPC with incremental-redundancy
+HARQ and adaptive gears, from 80 b/s up to 10.5 kb/s. The OHF tab on the DATA page is a
+JavaScript port, checked bit for bit against upstream's own test vectors, so that it can
+interoperate with the upstream daemon (that on-air interop is still to be tested).
+
 RTTY-ICOM's own FSK demodulator (`data/rtty-codec.js`) is original code, but credits
 **[horusdemodlib](https://github.com/projecthorus/horus-gui)** (Project Horus) for the
 Goertzel/bit-sync/continuous-phase technique it follows — no code or protocol is shared;
@@ -292,7 +298,7 @@ Every page carries the same bar:
 | *(logo)* | — | opens a small About panel with links to the project and to RemoteQTH |
 | **QRPLog** | `/log` | the logbook |
 | **DXC** | `/dxc.html` | the DX cluster client — splits the QRPLog page in two; its own 600×750 window from anywhere else |
-| **DATA** | `/data` | the modes over the radio's LAN audio, chosen in the page's own sub-navigation: **JS8Call-ICOM**, **RTTY-ICOM**, **JTTY**, **WSPR** and **Mercury**. Only one of them can run at a time — see [section 12](#12-transmit-safety). |
+| **DATA** | `/data` | the modes over the radio's LAN audio, chosen in the page's own sub-navigation: **JS8Call-ICOM**, **RTTY-ICOM**, **JTTY**, **WSPR**, **Mercury** and **OHF**. Only one of them can run at a time — see [section 12](#12-transmit-safety). |
 | **SETUP** | `/setup` | configuration; also the way to **LOGSYNC** (`/datasync`: log backup file, import, device-to-device sync) |
 | **BD** | `/bd` | band decoder — hidden unless the hardware has it |
 
@@ -5176,6 +5182,7 @@ serves from its own web UI, linked in the footer of the SETUP, JS8, RTTY, JTTY, 
 | JTTY modem (`data/jtty-codec.js`, `data/jtty-modem.js`) — port of WSJT-X `lib/jtty` | WSJT-X — K1JT, K9AN and the WSJT-X team | GPL-3.0 |
 | Mercury ARQ engine, linked into `data/mercury-host.wasm`/`data/mercury-worker.js` | [Rhizomatica/mercury](https://github.com/Rhizomatica/mercury) — Rafael Diniz | GPL-3.0-or-later |
 | FreeDV data modem, linked into the same Mercury WASM modules | [Codec 2 / FreeDV](https://github.com/drowe67/codec2) — David Rowe and contributors | LGPL-2.1 |
+| open-hf-2800 modem (`data/ohf-*.js`), a port bit-compatible with upstream commit `5ae4fb7` | [open-hf-2800](https://github.com/NT7S/open-hf-2800) — Jason Milldrum, NT7S | MIT |
 | FFTW 3.3.10, linked into `js8-decoder.wasm` | [fftw.org](https://fftw.org/); source vendored in `third_party/fftw/` | GPL-2.0-or-later |
 | Eigen 3.4 | [libeigen/eigen](https://gitlab.com/libeigen/eigen) | MPL-2.0, plus BSD-3 and Apache-2.0 files |
 | Boost 1.81 headers | [boost.org](https://www.boost.org/) | BSL-1.0 |

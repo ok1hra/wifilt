@@ -172,6 +172,17 @@ Copyright 2001-2026 Joe Taylor (K1JT), Steven Franke (K9AN), G4KLA, N9ADG,
 License: GNU GPL version 3.
 Upstream: https://github.com/WSJTX/wsjtx (lib/jtty)
 
+open-hf-2800 modem (NT7S)
+-------------------------
+data/ohf-core.js, ohf-phy.js, ohf-demod.js, ohf-modem.js, ohf-l2.js, ohf-link.js and
+ohf-files.js are a JavaScript port of open-hf-2800 (physical layer, LDPC/HARQ,
+burst framing, receiver, L2 wire format, link engine, file transfer), made by
+RemoteQTH.com (2026) to be bit-compatible with upstream commit
+5ae4fb74898c8bf1ef182fb4c71feef60c900533 (pin: third_party/open-hf-2800/).
+Copyright (c) 2026 Jason Milldrum (NT7S).
+License: MIT.
+Upstream: https://github.com/NT7S/open-hf-2800
+
 horusdemodlib (technique credit, no code)
 ------------------------------------------
 The RTTY-ICOM page's Baudot/ITA2 demodulator (data/rtty-codec.js) is an original,

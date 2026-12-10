@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// data/ohf-l2.js against upstream's golden L2 Wire v2 vectors (native/test_vectors/
+// golden_l1_l2_v2.json at the pinned commit): addresses, every frame type, round trips.
+"use strict";
+const path = require("path");
+const C = require("../data/ohf-core.js");
+const L = require("../data/ohf-l2.js");
+const G = require(path.join(__dirname, "fixtures", "ohf", "golden_l1_l2_v2.json"));
+let pass = 0, fail = 0;
+const check = (name, ok, detail) => { if (ok) pass++; else { fail++; console.log("FAIL " + name + (detail ? ": " + detail : "")); } };
+const hex = b => C.toHex(b);
+
+for (const c of G.callsigns) {
+  const a = L.parseAddress(c.text);
+  check("addr pack " + c.text, hex(L.packAddress(a)) === c.hex, hex(L.packAddress(a)));
+  const u = L.unpackAddress(C.fromHex(c.hex));
+  check("addr unpack " + c.text, L.formatAddress(u) === c.normalized && u.broadcast === c.broadcast, JSON.stringify(u));
+}
+
+const src = L.parseAddress("NT7S-1"), dst = L.parseAddress("KH6/W1ABC-2");
+const te = new TextEncoder();
+const rep = (s, n) => te.encode(s.repeat(n));
+const cases = {
+  connect: {ftype: L.FT.CONNECT, src, dst, seq: 1, sessionId: 0x1234, flags: L.makeFlags({narrow: false}),
+    meta: {caps: ["chat", "file", "winlink"], comp: ["zstd", "zlib"], max_gear: "G7"}},
+  conn_ack: {ftype: L.FT.CONN_ACK, src: dst, dst: src, seq: 1, sessionId: 0x1234, flags: L.makeFlags({narrow: false}),
+    meta: {caps: ["chat", "file"], comp: "zlib", rec_gear: "G4"}},
+  conn_busy: {ftype: L.FT.CONN_BUSY, src: dst, dst: L.parseAddress("W7AW"), seq: 9, sessionId: 0x1234, meta: {reason: "busy", peer: "NT7S-1"}},
+  data_urgent_chat: {ftype: L.FT.DATA, src, dst, seq: 2, sessionId: 0x1234, streamId: L.STREAM.CHAT,
+    flags: L.makeFlags({urgent: true, txEpoch: 1}), streamOffset: 0, payload: te.encode("73 de NT7S 📻")},
+  data_burst_2sub: {ftype: L.FT.DATA_BURST, src, dst, seq: 3, sessionId: 0x1234, streamId: L.STREAM.FILE, flags: L.makeFlags(),
+    subframes: [{streamId: L.STREAM.FILE, flags: L.makeFlags(), streamOffset: 0, payload: rep("HEAD", 16)},
+      {streamId: L.STREAM.FILE, flags: L.makeFlags({fin: true, txEpoch: 1}), streamOffset: 64, payload: rep("TAIL", 8)}]},
+  sack_wide_partial: {ftype: L.FT.SACK, src: dst, dst: src, seq: 300, sessionId: 0xBEEF,
+    meta: {ackSeq: 1234, ackBitmap: 0b1011, subCount: 4, ok: false, nextRv: 1, snr: 14.5, evm: -26.5, recGear: "G4"}},
+  sack_narrow_ok: {ftype: L.FT.SACK, src: dst, dst: src, seq: 301, sessionId: 0xBEEF,
+    meta: {ackSeq: 1235, ackBitmap: 1, subCount: 1, ok: true, nextRv: 0, snr: 9.0, evm: -22.0, recGear: "N3"}},
+  dgram_cq_ackreq: {ftype: L.FT.DGRAM, src, dst: L.parseAddress("IGATE"), seq: 55, streamId: L.STREAM.APRS,
+    flags: L.makeFlags({ackReq: true, rv: 3}), payload: te.encode(":SOTA     :K7POTA 14.115 USB-D{01")},
+  id_frame: {ftype: L.FT.ID_FRAME, src, dst: L.parseAddress("ALL"), seq: 99, sessionId: 0x1234, flags: L.makeFlags({eotId: true}),
+    meta: {callsign: "NT7S-1", text: "DE NT7S-1 OPEN-HF-2800"}},
+};
+for (const [name, fr] of Object.entries(cases)) {
+  const want = G.l2_frames[name];
+  const wire = L.packFrame(fr);
+  check("pack " + name, hex(wire) === want.wire_hex && wire.length === want.wire_len, hex(wire));
+  const back = L.unpackFrame(C.fromHex(want.wire_hex));
+  check("unpack " + name, back.ftype === want.ftype && hex(L.packFrame(back)) === want.wire_hex, JSON.stringify(back));
+}
+// partial burst: corrupt the second subframe, keep the first
+const bw = C.fromHex(G.l2_frames.data_burst_2sub.wire_hex); bw[bw.length - 10] ^= 0xFF;
+const pb = L.unpackPartialBurst(bw);
+check("partial burst keeps good subframe", pb && pb.ackBitmap === 1 && pb.subCount === 2 && pb.subs.length === 1);
+let threw = false; try { L.unpackFrame(bw); } catch (_e) { threw = true; }
+check("full unpack refuses corrupt burst", threw);
+// CBOR odds and ends
+const cb = L.cborEncode({a: -5, b: 1.5, c: L.cborFloat(2), d: new Uint8Array([1, 2]), e: [true, false, null], f: 70000, g: 2 ** 40});
+check("cbor round trip", JSON.stringify(Object.assign({}, L.cborDecode(cb), {d: null})) === JSON.stringify({a: -5, b: 1.5, c: 2, d: null, e: [true, false, null], f: 70000, g: 2 ** 40}));
+check("cbor float64 for cborFloat(2)", hex(L.cborEncode(L.cborFloat(2))) === "fb4000000000000000");
+// compression round trip
+const text = te.encode("CQ CQ CQ de OK1HRA OK1HRA OK1HRA pse K ".repeat(4));
+const c = L.compressPayload(text);
+check("zlib compresses", c.comp === L.COMP.ZLIB && c.bytes.length < text.length);
+check("zlib round trip", hex(L.decompressPayload(c.bytes, c.comp)) === hex(text));
+check("short payload stays raw", L.compressPayload(te.encode("73")).comp === L.COMP.NONE);
+// Python zlib.compress(b"hello hello hello hello hello", 6)
+const py = C.fromHex("789ccb48cdc9c957c8c04e0200a3100ae5");
+check("inflates Python zlib", new TextDecoder().decode(L.decompressPayload(py, L.COMP.ZLIB)) === "hello hello hello hello hello");
+console.log(pass + "/" + (pass + fail) + " checks passed");
+process.exit(fail ? 1 : 0);

@@ -1,0 +1,1077 @@
+// OHF page (/ohf.html): open-hf-2800 (NT7S, MIT) over ICOM-LAN. The modem
+// (ohf-modem.js in a Worker) listens to the 2.8 kHz channel and the four
+// 500 Hz slots; the link engine (ohf-link.js) runs here and drives it --
+// datagrams, beacons, links with IR-HARQ and ACM, chat and files. Session
+// lease, /state polling, RF power, CAL PLAN and QRPlog hand-off are the same
+// as on the JTTY page, so the pages behave alike (docs/ohf-implementace.md §2).
+(function () {
+  "use strict";
+
+  const AUDIO_WS_PORT =
+    Number(new URLSearchParams(location.search).get("audioPort")) ||
+    Number((window.WIFILT_PORTS || {}).audio) || 83;
+  const STATE_POLL_MS = 1000, TICK_MS = 50, MODEM_BUSY_MS = 5000, HEARD_RENDER_MS = 2000;
+  const FETCH_TIMEOUT_MS = 8000, FETCH_FLASH_TIMEOUT_MS = 12000;
+  const fetchDeadline = (ms = FETCH_TIMEOUT_MS) => AbortSignal.timeout(ms);
+  const SESSION_PING_MS = 5000, SESSION_RETRY_MS = 3000, SESSION_PROBE_MS = 250;
+  const RADIO_STATE_URL = "/state?radio=lan";
+  const RADIO_CMD_URL = "/cmd?radio=lan";
+  const DEFAULT_RX_RATE = 8000;
+  const STREAM = OhfL2.STREAM;
+  const te = new TextEncoder();
+
+  const $ = id => document.getElementById(id);
+  const dom = {};
+  for (const id of [
+    "trxFrequencyValue", "trxMode", "radioModel", "linkState", "trxFrequency",
+    "frequencyMenu", "trxSlotLabel", "trxReconnect", "trxPower", "trxPowerWatts", "trxSupply",
+    "aud1State", "ttControl", "planField", "planButton", "planButtonValue", "calField",
+    "sessionBusy", "sessionBusyWhere", "sessionTakeover",
+    "ohfWidthPill", "ohfHoldPill", "ohfBusyPill", "ohfDecodes",
+    "waterfall", "waterfallCanvas", "spectrumSummary", "ohfScope", "ohfLiveSpectrum", "ohfScopeOverlay", "liveSpectrumCanvas",
+    "linkSummary", "ohfPeer", "ohfConnectGear", "ohfConnect", "ohfDisconnect", "ohfAbort", "ohfMyCall",
+    "ohfState", "ohfPeerShown", "ohfGear", "ohfSnr", "ohfEvm", "ohfCfo", "ohfDelay", "ohfTxCheck",
+    "ohfBeaconNow", "ohfIdNow", "ohfQueue", "ohfTxLog", "ohfConstellation",
+    "chatSummary", "ohfChatClear", "ohfChatLog", "ohfChatTo", "ohfChatText", "ohfChatAck", "ohfChatSend", "ohfMacros",
+    "heardSummary", "ohfHeard", "ohfHeardEmpty",
+    "filesSummary", "ohfFileInput", "ohfFileSend", "ohfFileTx", "ohfInbox",
+    "ohfSettingsSection", "settingsSummary",
+    "ohfRfPowerField", "ohfRfPercent", "ohfRfPercentWatts", "ohfRfPercentSet", "ohfRfPercentState",
+    "ohfNarrowOnly", "ohfSlot", "ohfDgramGear", "ohfBeaconMin", "ohfBeaconNarrow", "ohfCaps",
+    "ohfMaxGear", "ohfAccept", "ohfMonitor", "ohfAutoAck", "ohfNarrowSlots", "ohfExpire",
+  ]) dom[id] = $(id);
+
+  const state = {
+    radio: {connected: false, transceiverType: "", radioName: "", radioNameSeen: false,
+      mode: "", frequency: 0, tx: false, rfPower: 0, rfPowerSeen: false},
+    myCall: "", myGrid: "", rxRate: DEFAULT_RX_RATE,
+    rxStats: {busy: false, active: false, channelBusy: false, bursts: 0, headers: 0, payloads: 0},
+    lastRx: null, modemBusyOn: false,
+  };
+
+  let settings = OhfSettings.load(window.localStorage);
+  function saveSettings() { settings = OhfSettings.save(window.localStorage, settings); }
+
+  const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"}[c]));
+  const utcHm = (d = new Date()) => d.toISOString().slice(11, 16);
+
+  // ── session lease (jtty.js §lease, role "ohf") ──────────────────────────
+
+  const SESSION_TOKEN_KEY = "js8lan.session.token.v1";
+  let sessionTokenCache = null, sessionHeld = false, sessionRetryTimer = null,
+      sessionSince = 0, sessionLocalHolder = null;
+
+  function makeToken() {
+    const bytes = new Uint8Array(16);
+    if (globalThis.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  function sessionToken() {
+    if (sessionTokenCache) return sessionTokenCache;
+    let token = null;
+    try { token = sessionStorage.getItem(SESSION_TOKEN_KEY); } catch (_error) {}
+    if (!token) {
+      token = makeToken();
+      try { sessionStorage.setItem(SESSION_TOKEN_KEY, token); } catch (_error) {}
+    }
+    sessionTokenCache = token;
+    return token;
+  }
+
+  const pageId = makeToken();
+  const channel = (() => { try { return new BroadcastChannel("js8lan.session"); } catch (_error) { return null; } })();
+  if (channel) channel.onmessage = event => {
+    const message = event.data || {};
+    if (message.id === pageId) return;
+    if (message.type === "probe" && sessionHeld)
+      channel.postMessage({type: "held", id: pageId, since: sessionSince});
+    if (message.type === "held") sessionLocalHolder = {id: message.id, since: Number(message.since) || 0};
+    if (message.type === "released" && !sessionHeld) scheduleSessionRetry(200);
+    if (message.type === "evict" && sessionHeld) loseSession({});
+  };
+
+  function probeLocalHolder() {
+    if (!channel) return Promise.resolve(null);
+    sessionLocalHolder = null;
+    channel.postMessage({type: "probe", id: pageId});
+    return new Promise(resolve => setTimeout(() => resolve(sessionLocalHolder), SESSION_PROBE_MS));
+  }
+  function localHolderOutranks(holder) {
+    if (!holder) return false;
+    if (holder.since !== sessionSince) return holder.since < sessionSince;
+    return holder.id < pageId;
+  }
+
+  async function sessionPost(path, extra) {
+    try {
+      const response = await fetch(path, {method: "POST", cache: "no-store", signal: fetchDeadline(),
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({token: sessionToken(), ...extra})});
+      if (response.status !== 409) return {granted: true};
+      const info = await response.json().catch(() => ({}));
+      return {granted: false, owner: info.owner || "", ageMs: Number(info.ageMs) || 0};
+    } catch (_error) { return {granted: true}; }
+  }
+
+  function scheduleSessionRetry(delayMs = SESSION_RETRY_MS) {
+    if (sessionRetryTimer) clearTimeout(sessionRetryTimer);
+    sessionRetryTimer = setTimeout(claimSession, delayMs);
+  }
+
+  function markHeld() {
+    sessionHeld = true; sessionSince = Date.now();
+    if (sessionRetryTimer) { clearTimeout(sessionRetryTimer); sessionRetryTimer = null; }
+    dom.sessionBusy.hidden = true;
+    openSession();
+    render();
+  }
+
+  function loseSession(info) {
+    ohfTx.abort("session lost");
+    closeSession();
+    sessionHeld = false;
+    dom.sessionBusy.hidden = false;
+    dom.sessionBusyWhere.textContent = info.owner ? `held by ${info.owner}` : "";
+    scheduleSessionRetry();
+    render();
+  }
+
+  async function claimSession(force = false) {
+    const holder = await probeLocalHolder();
+    if (holder && localHolderOutranks(holder) && !force) {
+      loseSession({owner: "another tab in this browser"});
+      return;
+    }
+    const claim = await sessionPost("/js8/session/claim", {force, role: "ohf"});
+    if (!claim.granted) { loseSession(claim); return; }
+    markHeld();
+  }
+
+  setInterval(async () => {
+    if (!sessionHeld) return;
+    const ping = await sessionPost("/js8/session/ping", {role: "ohf"});
+    if (!ping.granted) loseSession(ping);
+  }, SESSION_PING_MS);
+
+  addEventListener("pagehide", () => {
+    if (!sessionHeld) return;
+    if (channel) channel.postMessage({type: "released", id: pageId});
+    try {
+      fetch("/js8/session/release", {method: "POST", keepalive: true,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({token: sessionToken()})});
+    } catch (_error) { /* leaving anyway */ }
+  });
+
+  // ── radio state ─────────────────────────────────────────────────────────
+
+  let statePollInFlight = false;
+  async function pollState() {
+    if (statePollInFlight) return;
+    statePollInFlight = true;
+    try {
+      const response = await fetch(RADIO_STATE_URL, {cache: "no-store", signal: fetchDeadline()});
+      if (!response.ok) throw new Error(String(response.status));
+      const json = await response.json();
+      state.radio = {
+        connected: Boolean(json.connected),
+        transceiverType: String(json.transceiverType || ""),
+        radioName: String(json.radioName || ""),
+        radioNameSeen: json.radioNameSeen === true,
+        mode: String(json.mode || ""),
+        frequency: Number(json.frequency) || 0,
+        tx: Boolean(json.tx),
+        rfPower: Number(json.rfPower) || 0,
+        rfPowerSeen: json.rfPowerSeen === true,
+        supplyVolts: Number(json.supplyVolts) || 0,
+      };
+      rfPowerAuto.onPollSuccess();
+    } catch (_error) {
+      state.radio.connected = false;
+    } finally { statePollInFlight = false; }
+    render();
+  }
+
+  const liveRadioModel = () => IcomModels.liveRadioModel(state.radio);
+
+  async function command(payload) {
+    const response = await fetch(RADIO_CMD_URL, {method: "POST", signal: fetchDeadline(),
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+    if (!response.ok) {
+      const info = await response.json().catch(() => ({}));
+      throw new Error(info.error || `${payload.type} failed (${response.status})`);
+    }
+    return true;
+  }
+  async function commandJson(payload) {
+    const response = await fetch(RADIO_CMD_URL, {method: "POST", signal: fetchDeadline(),
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(json.error || `${payload.type} failed (${response.status})`);
+    return json;
+  }
+
+  function waitForState(predicate, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      const deadline = Date.now() + timeoutMs;
+      (function check() {
+        if (predicate(state.radio)) return resolve();
+        if (Date.now() > deadline) return reject(new Error("timed out waiting for the radio"));
+        setTimeout(check, 250);
+      })();
+    });
+  }
+
+  const formatFrequency = hz => {
+    const s = String(Math.round(hz)).padStart(7, "0");
+    return `${s.slice(0, -6)}.${s.slice(-6, -3)}.${s.slice(-3)}`;
+  };
+
+  // ── dial frequency: open-hf-2800 has no channel plan yet, so a free entry ──
+
+  function renderFrequencyMenu() {
+    const mhz = state.radio.frequency ? (state.radio.frequency / 1e6).toFixed(4) : "";
+    dom.frequencyMenu.innerHTML =
+      `<header><strong>Dial frequency</strong><small>USB-D; the 2.8 kHz signal spans dial +0.2 … +2.8 kHz</small>` +
+      `<span class="tt-actions"><button class="tt-clear" type="button" data-menu-close title="Close">CLOSE</button></span></header>` +
+      `<form class="ohf-dial-form" data-dial-form><input name="mhz" type="text" inputmode="decimal" value="${mhz}" size="11" aria-label="Dial in MHz"> MHz ` +
+      `<button type="submit">SET</button></form>` +
+      `<footer>Choose a data segment of your band plan. Where 2.8 kHz data is not allowed, use 500 Hz only (SETTINGS).</footer>`;
+  }
+  function closeFrequencyMenu() {
+    dom.frequencyMenu.hidden = true;
+    dom.trxFrequency.setAttribute("aria-expanded", "false");
+  }
+  async function requestFrequency(hz) {
+    closeFrequencyMenu();
+    try { await command({type: "setFrequency", frequency: String(hz)}); }
+    catch (_error) { /* pollState shows what the radio did */ }
+  }
+
+  // ── AUD1 ────────────────────────────────────────────────────────────────
+
+  let session = null;
+  function audioUrl() {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    return `${scheme}://${location.hostname}:${AUDIO_WS_PORT}/audiows?token=${encodeURIComponent(sessionToken())}`;
+  }
+  function openSession() {
+    if (session) return session;
+    session = new Js8Aud1Transport.Aud1WebSocketSession(
+        {url: audioUrl(), WebSocketImpl: WebSocket, wallNow: () => Date.now()})
+      .onStatus(() => render())
+      .onControl(message => {
+        if (gainCal && gainCal.running) gainCal.onControl(message);
+        render();
+      });
+    session.onSamples(onSamples);
+    session.start();
+    return session;
+  }
+  function closeSession() {
+    ohfTx.reset();
+    rxNextSample = null;
+    if (session) { session.stop(); session = null; }
+    state.modemBusyOn = false;
+  }
+
+  // Own TX: the receiver gets silence of the same length (gap), so its clock
+  // keeps running and it never decodes this transmitter. A lost radio packet
+  // shows as a jump in firstSample: filled with silence, as jtty.js does.
+  let rxNextSample = null;
+  function onSamples(samples, rate, metadata) {
+    if (rate && rate !== state.rxRate) {
+      state.rxRate = rate;
+      receiver.configure(receiverConfig());
+      scope.setSampleRate(rate);
+      rxNextSample = null;
+    }
+    const first = metadata ? Number(metadata.firstSample) : NaN;
+    if (Number.isSafeInteger(first)) {
+      const hole = rxNextSample === null ? 0 : first - rxNextSample;
+      if (hole > 0 && hole <= 2 * state.rxRate) {
+        if (session && session.ptt) receiver.gap(hole);
+        else receiver.push(new Float32Array(hole));
+      }
+      rxNextSample = first + samples.length;
+    }
+    if ((session && session.ptt) || ohfTx.busy()) { receiver.gap(samples.length); return; }
+    receiver.push(samples);
+    scope.ingest(samples);
+  }
+
+  // ── scope ───────────────────────────────────────────────────────────────
+
+  const scope = OhfScope.create({
+    scopeEl: dom.ohfScope, liveCanvas: dom.liveSpectrumCanvas, liveContainer: dom.ohfLiveSpectrum,
+    waterfallCanvas: dom.waterfallCanvas, waterfallContainer: dom.waterfall,
+    overlayCanvas: dom.ohfScopeOverlay, sampleRate: DEFAULT_RX_RATE,
+    slots: () => (settings.narrowSlots ? OhfDemod.DEFAULT_NARROW_SLOTS_HZ.concat([1500]) : [1500]),
+    selected: () => settings.slotHz,
+    narrowOnly: () => settings.narrowOnly,
+    transmitting: () => (txShown ? txShown : null),
+    onSlot: hz => { settings.slotHz = hz; saveSettings(); renderSettingsFields(); applyBeacon(); },
+  });
+  let txShown = null;
+
+  // ── receiver ────────────────────────────────────────────────────────────
+
+  const scriptUrl = path => {
+    const node = [...document.querySelectorAll("script[src]")]
+      .find(element => element.getAttribute("src").split("?")[0] === path);
+    return node ? node.getAttribute("src") : path;
+  };
+  const receiverConfig = () => ({fsAudio: state.rxRate, narrowSlots: settings.narrowSlots, wide: !settings.narrowOnly});
+
+  const receiver = OhfRx.create({
+    modemUrl: scriptUrl("/ohf-modem.js"),
+    scripts: ["/ohf-core.js", "/ohf-phy.js", "/ohf-demod.js"].map(p => new URL(scriptUrl(p), location.href).href),
+    config: receiverConfig(),
+    onEvents: (events, stats) => {
+      if (stats) state.rxStats = stats;
+      for (const e of events) onBurst(e);
+      renderPills();
+    },
+    onError: message => { dom.ohfDecodes.textContent = "RX error"; dom.ohfDecodes.title = message; },
+  });
+
+  function onBurst(e) {
+    if (!e.detected) return;
+    state.lastRx = e;
+    const h = e.header;
+    if (e.constellation && e.constellation.length)
+      OhfScope.drawConstellation(dom.ohfConstellation, e.constellation,
+        `${h ? h.gearId : "?"} ${e.modulation || ""} ${Number.isFinite(e.snrDb) ? e.snrDb.toFixed(1) + " dB" : ""}`);
+    const hz = e.carrierHz + (e.cfoHz || 0);
+    if (h) scope.markDecode(hz, `${h.callsign} ${Math.round(e.snrDb)}`, e.payloadOk || h.isBeacon);
+    if (engine) engine.handleRx(e);
+    else if (h) txLog(`RX ${h.callsign} ${h.gearId} ${e.payloadOk ? "OK" : "payload CRC"} SNR ${e.snrDb.toFixed(1)} dB`, "rx");
+    scheduleRender();
+  }
+
+  // ── TX ──────────────────────────────────────────────────────────────────
+
+  const ohfTx = OhfTx.create({session: () => session, gain: () => resolvedGain(), onTick: () => renderPills()});
+
+  function txBlockingReason() {
+    if (!state.myCall) return "no call in SETUP → Identity";
+    if (!sessionHeld || !session || !session.hello) return "the AUD1 session is not ready";
+    if (!state.radio.connected) return "the radio is not connected";
+    if (gainCal.running || (gainPlan && gainPlan.running)) return "a TX calibration is running";
+    return "";
+  }
+
+  const backend = {
+    async transmit(req, gate) {
+      const blocked = txBlockingReason();
+      if (blocked) { txLog(`TX refused: ${blocked}`, "warn"); return {sent: false}; }
+      if (ohfTx.busyOrStarting()) return {sent: false};
+      let enc;
+      try {
+        enc = req.kind === "beacon"
+          ? await receiver.encode(null, {narrow: req.narrow, callsign: req.callsign, grid: req.grid, pwrDbm: req.pwrDbm, caps: req.caps, seqNum: req.seqNum, carrierHz: req.carrierHz}, true)
+          : await receiver.encode(req.wire, {gearId: req.gearId, callsign: req.callsign, seqNum: req.seqNum, rv: req.rv, carrierHz: req.carrierHz}, false);
+      } catch (error) {
+        txLog(`TX encode failed: ${error.message || error}`, "warn");
+        return {sent: false};
+      }
+      if (!gate()) return {sent: false};
+      const narrow = req.kind === "beacon" ? req.narrow : OhfLink.isNarrowGear(req.gearId);
+      const half = narrow ? OhfScope.NARROW_HALF_HZ : OhfScope.WIDE_HALF_HZ;
+      txShown = {lowHz: req.carrierHz - half, highHz: req.carrierHz + half};
+      let keyed = false;
+      try {
+        const p = ohfTx.send(enc.audio, {toneHz: req.carrierHz, label: req.label || "BEACON"});
+        keyed = true;
+        await p;
+        return {sent: true, aborted: false, keyed: true};
+      } catch (error) {
+        txLog(`TX ${req.label || "BEACON"}: ${error.message || error}`, "warn");
+        return keyed ? {sent: true, aborted: true, keyed: true} : {sent: false};
+      } finally {
+        txShown = null;
+        scheduleRender();
+      }
+    },
+    isRxActive: () => Boolean(state.rxStats.busy),
+    isBurstActive: () => Boolean(state.rxStats.active),
+    isChannelBusy: () => Boolean(state.rxStats.channelBusy),
+    dialHz: () => (state.radio.connected && state.radio.frequency ? state.radio.frequency : null),
+    notifyPeerFrameDecoded: () => receiver.busyControl("clearHang"),
+    resetBusyBaseline: () => receiver.busyControl("relearn"),
+    clearHarqEntry: (call, seq) => receiver.clearHarq(call, seq),
+    clearPeerEntries: call => receiver.clearHarq(call),
+    abortTx: () => ohfTx.abort("TX hold"),
+    isTxActive: () => ohfTx.busy(),
+  };
+
+  // ── link engine ─────────────────────────────────────────────────────────
+
+  let engine = null;
+  function ensureEngine() {
+    if (!state.myCall) return null;
+    if (engine) {
+      if (OhfL2.formatAddress(engine.localAddr) !== state.myCall) engine.setRegisteredCallsigns([state.myCall]);
+      return engine;
+    }
+    let addr;
+    try { addr = OhfL2.parseAddress(state.myCall); } catch (_e) { return null; }
+    engine = new OhfLink.Engine({callsign: OhfL2.formatAddress(addr), backend, narrowOnly: settings.narrowOnly,
+      maxGear: settings.maxGear, txExpireSec: settings.txExpireS, monitorDgrams: settings.monitorDgrams,
+      autoAckAnycastDgrams: settings.autoAckDgrams, acceptInboundConnects: settings.acceptConnects});
+    const on = engine.on;
+    on.trace = msg => txLog(msg.replace(/^\[(\w[\w-]*)\]\s*/, "$1 "), /^\[TX\]/.test(msg) ? "tx" : /^\[RX\]/.test(msg) ? "rx" : /^\[(BUSY|WATCHDOG|REGULATORY|ERR|TX-HOLD|TX QUEUE)\]/.test(msg) ? "warn" : "");
+    on.status = () => scheduleRender();
+    on.stateChange = (st, peer) => {
+      chatSys(st === "CONNECTED" ? `Link up with ${peer}` : st === "CONNECTING" ? `Calling ${peer}…` : st === "IDLE" ? `Link closed${engine.lastDisconnectReason ? " (" + engine.lastDisconnectReason.replace(/_/g, " ") + ")" : ""}` : st);
+      if (st === "CONNECTED" && peer) dom.ohfChatTo.value = peer;
+      if (st === "IDLE" && /^[A-Z0-9]/.test(dom.ohfChatTo.value) && dom.ohfChatTo.value !== "CQ") dom.ohfChatTo.value = "CQ";
+      sendModemBusy();
+      render();
+    };
+    on.dgramRx = e => onDgram(e);
+    on.dgramAck = e => { const m = chatBySeq.get("d" + e.ackSeq); if (m) { m.status = e.ok ? `ACK ${e.snrDb != null ? e.snrDb + " dB" : ""}` : "NAK"; renderChat(); } };
+    on.txItem = rec => {
+      if (!/^DGRAM/.test(rec.itemKind)) return;
+      const m = chatBySeq.get("d" + rec.seq);
+      if (!m) return;
+      m.status = rec.state === "sent" ? (m.ackReq ? "sent, waiting ACK" : "sent") : rec.state + (rec.reason ? `: ${rec.reason}` : "");
+      m.failed = /failed|expired|canceled/.test(rec.state);
+      renderChat();
+    };
+    on.streamData = (sid, off, chunk, fin) => onStreamData(sid, off, chunk, fin);
+    on.beaconRx = e => txLog(`BEACON ${e.src} ${e.txGrid || ""} ${e.txPwrDbm != null ? e.txPwrDbm + " dBm" : ""} ${e.capsNames.join(" ")} SNR ${e.snrDb} dB`, "rx");
+    on.rxFrame = (frame, _rx, _toUs) => {
+      if (frame.ftype === OhfL2.FT.ID_FRAME && frame.meta && frame.meta.id) chatSys(`${OhfL2.formatAddress(frame.src)}: ${frame.meta.id}`);
+    };
+    applyEngineSettings();
+    applyBeacon();
+    return engine;
+  }
+
+  function applyEngineSettings() {
+    if (!engine) return;
+    if (settings.narrowOnly !== engine.baseNarrowOnly || settings.narrowOnly !== engine.narrowLocked) {
+      engine.narrowLocked = false;
+      engine.setNarrowOnly(settings.narrowOnly);
+      engine.setNarrowLocked(settings.narrowOnly);
+    }
+    if (!settings.narrowOnly) {
+      engine.init.maxGear = settings.maxGear;
+      const acm = engine.acm;
+      if (!acm.narrowOnly) acm.maxIdx = Math.min(acm.ladder.length - 1, acm.indexMap[settings.maxGear]);
+      if (acm.currentIdx > acm.maxIdx) acm.currentIdx = acm.maxIdx;
+    }
+    engine.txExpireSec = OhfLink.Engine.normalizeTxExpire(settings.txExpireS);
+    engine.setMonitorDgrams(settings.monitorDgrams);
+    engine.autoAckAnycastDgrams = settings.autoAckDgrams;
+    engine.acceptInboundConnects = settings.acceptConnects;
+  }
+
+  function stationPwrDbm() {
+    const percent = radioPercent(), full = WsprCore.fullPowerWatts(liveRadioModel());
+    if (percent == null || !full) return 37;
+    const w = Math.max(0.001, full * percent / 100);
+    return Math.max(0, Math.min(63, Math.round(10 * Math.log10(w * 1000))));
+  }
+  function beaconCaps() { return (settings.beaconCaps & 0xBF) | (settings.narrowOnly ? 0 : 0x40); }
+  function applyBeacon() {
+    if (!engine) return;
+    engine.configureBeacon({intervalSec: settings.beaconMin * 60, grid: state.myGrid, pwrDbm: stationPwrDbm(), caps: beaconCaps(),
+      narrow: settings.beaconNarrow || settings.narrowOnly, carrierHz: settings.slotHz});
+  }
+
+  let tickBusy = false;
+  setInterval(async () => {
+    if (!engine || tickBusy || txBlockingReason()) return;
+    tickBusy = true;
+    try { await engine.tick(); } finally { tickBusy = false; }
+  }, TICK_MS);
+
+  // While a link is up the firmware keeps CI-V polls and other traffic quiet.
+  function sendModemBusy() {
+    const want = Boolean(engine && (engine.state === "CONNECTED" || engine.state === "CONNECTING"));
+    if (!session || !session.hello) return;
+    if (!want && !state.modemBusyOn) return;
+    try { session.sendControl({type: "modem.busy", on: want, mode: "OHF"}); state.modemBusyOn = want; } catch (_e) {}
+  }
+  setInterval(sendModemBusy, MODEM_BUSY_MS);
+
+  // ── TX log (engine trace) ───────────────────────────────────────────────
+
+  const txLines = [];
+  function txLog(text, kind) {
+    txLines.push({t: utcHm(), text, kind: kind || ""});
+    if (txLines.length > 200) txLines.splice(0, txLines.length - 200);
+    const atBottom = dom.ohfTxLog.scrollTop + dom.ohfTxLog.clientHeight >= dom.ohfTxLog.scrollHeight - 4;
+    const div = document.createElement("div");
+    div.className = kind || "";
+    div.textContent = `${utcHm()} ${text}`;
+    dom.ohfTxLog.appendChild(div);
+    while (dom.ohfTxLog.childNodes.length > 200) dom.ohfTxLog.removeChild(dom.ohfTxLog.firstChild);
+    if (atBottom) dom.ohfTxLog.scrollTop = dom.ohfTxLog.scrollHeight;
+  }
+
+  // ── chat ────────────────────────────────────────────────────────────────
+
+  const chat = [];
+  const chatBySeq = new Map();
+  const chatRx = new Map();   // stream text not yet ended by "\n", per peer
+  function chatPush(m) {
+    m.t = m.t || utcHm();
+    chat.push(m);
+    if (chat.length > 500) chat.splice(0, chat.length - 500);
+    renderChat();
+    return m;
+  }
+  function chatSys(text) { return chatPush({kind: "sys", text}); }
+
+  function payloadText(payload, streamId) {
+    try { return new TextDecoder("utf-8", {fatal: true}).decode(payload).replace(/\n+$/, ""); } catch (_e) {}
+    if (streamId === STREAM.QSO || streamId === STREAM.TELEMETRY || streamId === STREAM.APRS) {
+      try { return JSON.stringify(OhfL2.cborDecode(payload)); } catch (_e) {}
+    }
+    return `[${payload.length} B] ` + Array.from(payload.subarray(0, 24), b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  function onDgram(e) {
+    const text = payloadText(e.payload, e.streamId);
+    const port = e.streamId === STREAM.RAW_CQ ? "" : (Object.keys(STREAM).find(k => STREAM[k] === e.streamId) || e.streamId);
+    chatPush({kind: "rx", from: e.src, to: e.dst, text, toMe: e.addressedToUs,
+      meta: `${e.gear}${e.narrow ? "@" + Math.round(e.carrierHz) : ""} ${Math.round(e.snrDb)} dB${port ? " " + port : ""}${e.harqCombined ? " HARQ" : ""}`});
+  }
+
+  function onStreamData(sid, off, chunk, fin) {
+    const peer = engine && engine.peerAddr ? OhfL2.formatAddress(engine.peerAddr) : "peer";
+    if (sid === STREAM.FILE) { fileRx.feed(off, chunk, fin, {peer, snrDb: engine.lastRxSnrDb}); return; }
+    const key = peer + ":" + sid;
+    let buf = (chatRx.get(key) || "") + new TextDecoder().decode(chunk, {stream: !fin});
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (const line of lines) if (line.trim()) chatPush({kind: "rx", from: peer, to: state.myCall, text: line, toMe: true, meta: sid === STREAM.CHAT ? "link" : `link #${sid}`});
+    if (fin && buf.trim()) { chatPush({kind: "rx", from: peer, to: state.myCall, text: buf, toMe: true, meta: "link"}); buf = ""; }
+    chatRx.set(key, buf);
+  }
+
+  function renderChat() {
+    const el = dom.ohfChatLog;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    el.innerHTML = chat.slice(-300).map(m => {
+      if (m.kind === "sys") return `<div class="ohf-msg sys"><span class="t">${m.t}</span><span class="text">${escapeHtml(m.text)}</span></div>`;
+      const cls = ["ohf-msg", m.kind, m.toMe && m.kind === "rx" && m.to !== "CQ" ? "to-me" : "", m.failed ? "failed" : ""].join(" ");
+      const who = m.kind === "tx" ? `→ ${m.to}` : m.from + (m.to && m.to !== state.myCall && m.to !== "CQ" ? ` → ${m.to}` : "");
+      return `<div class="${cls}"><span class="t">${m.t}</span><span class="who" data-call="${escapeHtml(m.kind === "tx" ? m.to : m.from)}">${escapeHtml(who)}</span>` +
+        `<span class="text">${escapeHtml(m.text)}</span>${m.meta ? `<span class="meta">${escapeHtml(m.meta)}</span>` : ""}${m.status ? `<span class="st">${escapeHtml(m.status)}</span>` : ""}</div>`;
+    }).join("");
+    if (atBottom) el.scrollTop = el.scrollHeight;
+    dom.chatSummary.textContent = chat.length ? `${chat.filter(m => m.kind === "rx").length} received` : "";
+  }
+
+  function chatTarget() {
+    const to = dom.ohfChatTo.value.trim().toUpperCase() || "CQ";
+    const linked = engine && engine.state === "CONNECTED" && engine.peerAddr && OhfL2.formatAddress(engine.peerAddr) === to;
+    return {to, linked};
+  }
+
+  function sendChat(text, opts) {
+    opts = opts || {};
+    text = String(text).trim();
+    if (!text) return false;
+    const blocked = txBlockingReason();
+    if (blocked && blocked !== "the radio is not connected") { chatSys(`Not sent: ${blocked}`); return false; }
+    if (!ensureEngine()) { chatSys("Not sent: no call in SETUP → Identity"); return false; }
+    const {to, linked} = opts.to ? {to: opts.to, linked: false} : chatTarget();
+    try {
+      if (linked && !opts.dgram) {
+        engine.sendStreamData(STREAM.CHAT, te.encode(text + "\n"), {urgent: true, compressible: true});
+        chatPush({kind: "tx", to, text, meta: "link"});
+      } else {
+        const gear = settings.narrowOnly && !OhfLink.isNarrowGear(settings.dgramGear) ? "G0" : settings.dgramGear;
+        const ackReq = Boolean(opts.ackReq != null ? opts.ackReq : (dom.ohfChatAck.checked && to !== "CQ"));
+        const sid = opts.streamId != null ? opts.streamId : STREAM.RAW_CQ;
+        const seq = engine.sendDatagram(to, te.encode(text), {gearId: gear, streamId: sid, ackReq, carrierHz: settings.slotHz});
+        const m = chatPush({kind: "tx", to, text, meta: `${gear}${OhfLink.isNarrowGear(gear) ? "@" + settings.slotHz : ""}${sid !== STREAM.RAW_CQ ? " QSO" : ""}`, status: "queued", ackReq});
+        chatBySeq.set("d" + seq, m);
+      }
+      return true;
+    } catch (error) {
+      chatSys(`Not sent: ${error.message || error}`);
+      return false;
+    }
+  }
+
+  // Quick datagrams, the texts upstream's Rapid QSO panel sends (stream QSO).
+  const MACROS = [
+    {label: "CQ", to: () => "CQ", sid: STREAM.RAW_CQ, text: () => `CQ CQ DE ${state.myCall} ${gridShort()}`.trim()},
+    {label: "QRZ?", to: () => "CQ", sid: STREAM.RAW_CQ, text: () => `QRZ? DE ${state.myCall}`},
+    {label: "REPLY", needsCall: true, sid: STREAM.QSO, text: c => `${c} DE ${state.myCall} 599 ${gridShort()}`.trim()},
+    {label: "RRR 73", needsCall: true, sid: STREAM.QSO, text: c => `${c} DE ${state.myCall} RRR 599 73`},
+    {label: "73", needsCall: true, sid: STREAM.QSO, text: c => `${c} DE ${state.myCall} 73`},
+  ];
+  const gridShort = () => (state.myGrid || "").slice(0, 4).toUpperCase();
+  function renderMacros() {
+    dom.ohfMacros.innerHTML = MACROS.map((m, i) => `<button class="secondary" type="button" data-macro="${i}">${m.label}</button>`).join("");
+  }
+  function runMacro(i) {
+    const m = MACROS[i];
+    const call = dom.ohfChatTo.value.trim().toUpperCase();
+    if (m.needsCall && (!call || call === "CQ")) { chatSys("Put the other station's call in To first."); return; }
+    const to = m.needsCall ? call : m.to();
+    sendChat(m.needsCall ? m.text(call) : m.text(), {to, streamId: m.sid, dgram: true, ackReq: false});
+  }
+
+  // ── files ───────────────────────────────────────────────────────────────
+
+  const inbox = [];
+  let fileRxCurrent = null;
+  const fileRx = new OhfFiles.Receiver(ev => {
+    if (ev.phase === "start") { fileRxCurrent = {name: ev.name, size: ev.size, received: 0, from: ev.peer}; chatSys(`Receiving ${ev.name} (${ev.size} B) from ${ev.peer}`); }
+    else if (ev.phase === "progress" && fileRxCurrent) fileRxCurrent.received = ev.received;
+    else if (ev.phase === "complete") {
+      fileRxCurrent = null;
+      const url = URL.createObjectURL(new Blob([ev.data]));
+      inbox.unshift({name: ev.name, size: ev.size, ok: ev.shaOk && ev.complete, from: ev.peer, url, t: utcHm()});
+      chatSys(`File ${ev.name} (${ev.size} B) from ${ev.peer}: ${ev.shaOk ? "SHA-256 OK" : "SHA-256 MISMATCH"}`);
+    } else if (ev.phase === "error") { fileRxCurrent = null; chatSys(`File from ${ev.peer} failed: ${ev.reason}`); }
+    renderFiles();
+  });
+  let fileTx = null;   // {name, total, startAcked}
+
+  async function sendFile() {
+    const f = dom.ohfFileInput.files && dom.ohfFileInput.files[0];
+    if (!f || !engine || engine.state !== "CONNECTED") return;
+    const data = new Uint8Array(await f.arrayBuffer());
+    const packed = OhfFiles.pack(f.name, data);
+    const st = engine.streams.get(STREAM.FILE);
+    const base = st ? st.txOffset + st.txBuf.length : 0;
+    engine.sendStreamData(STREAM.FILE, packed.bytes, {fin: true, urgent: false, compressible: true});
+    const st2 = engine.streams.get(STREAM.FILE);
+    fileTx = {name: f.name, total: packed.bytes.length, end: st2.txOffset + st2.txBuf.length, start: st2.txOffset + st2.txBuf.length - packed.bytes.length};
+    if (base > fileTx.start) fileTx.start = 0;
+    chatPush({kind: "tx", to: OhfL2.formatAddress(engine.peerAddr), text: `file ${f.name} (${data.length} B)`, meta: "link"});
+    renderFiles();
+  }
+
+  function renderFiles() {
+    const linked = engine && engine.state === "CONNECTED";
+    dom.ohfFileSend.disabled = !linked || !(dom.ohfFileInput.files && dom.ohfFileInput.files.length);
+    if (fileTx && engine) {
+      const st = engine.streams.get(STREAM.FILE);
+      const acked = st ? Math.max(0, st.txAckedOffset - fileTx.start) : 0;
+      const pct = Math.min(100, Math.round(100 * acked / fileTx.total));
+      dom.ohfFileTx.textContent = `${fileTx.name}: ${pct} % acknowledged`;
+      if (pct >= 100) fileTx = null;
+    } else dom.ohfFileTx.textContent = "";
+    const rows = [];
+    if (fileRxCurrent) rows.push(`<div class="item">⇣ ${escapeHtml(fileRxCurrent.name)} <progress max="${fileRxCurrent.size || 1}" value="${fileRxCurrent.received}"></progress> ${fileRxCurrent.received}/${fileRxCurrent.size} B from ${escapeHtml(fileRxCurrent.from || "")}</div>`);
+    for (const it of inbox) rows.push(`<div class="item${it.ok ? "" : " bad"}">${it.t} <a href="${it.url}" download="${escapeHtml(it.name)}">${escapeHtml(it.name)}</a> ${it.size} B from ${escapeHtml(it.from || "")} ${it.ok ? "✓" : "SHA-256 mismatch"}</div>`);
+    dom.ohfInbox.innerHTML = rows.join("");
+    dom.filesSummary.textContent = inbox.length ? `${inbox.length} received` : "";
+  }
+
+  // ── heard list ──────────────────────────────────────────────────────────
+
+  const capsShort = caps => OhfLink.capsNames(caps).join(" ");
+  function renderHeard() {
+    if (!engine) { dom.ohfHeard.innerHTML = ""; dom.ohfHeardEmpty.hidden = false; return; }
+    const list = engine.getHeard(3600);
+    dom.ohfHeardEmpty.hidden = list.length > 0;
+    const age = s => (s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`);
+    dom.ohfHeard.innerHTML = list.map(h => `<tr data-call="${escapeHtml(h.callsign)}">` +
+      `<td class="call">${escapeHtml(h.callsign)}</td><td>${age(h.ageSec)}</td><td>${h.snrDb.toFixed(1)}</td><td>${h.gear}</td>` +
+      `<td>${h.recWideGear}/${h.recNarrowGear}</td><td>${escapeHtml(h.grid || "")}</td><td>${h.pwrDbm != null ? h.pwrDbm + " dBm" : ""}</td>` +
+      `<td>${h.narrow ? Math.round(h.carrierHz) : "wide"}</td><td>${escapeHtml(capsShort(h.caps || 0))}</td></tr>`).join("");
+    dom.heardSummary.textContent = list.length ? `${list.length} station${list.length === 1 ? "" : "s"}` : "";
+  }
+
+  // ── QRPlog hand-off ─────────────────────────────────────────────────────
+
+  const dxcChannel = (() => { try { return new BroadcastChannel("wifilt-dxc-action"); } catch (_error) { return null; } })();
+  const handToQrplog = call => {
+    if (!dxcChannel || !call || call === "CQ") return;
+    dxcChannel.postMessage({type: "dxc-tune", callsign: call, trx: LanGate.slot ? LanGate.slot() : 0, source: "ohf"});
+  };
+  function pickCall(call) {
+    if (!call || call === "CQ") return;
+    dom.ohfPeer.value = call;
+    if (!(engine && engine.state === "CONNECTED")) dom.ohfChatTo.value = call;
+    handToQrplog(call);
+  }
+
+  // ── CAL PLAN / RF power (jtty.js, unchanged in substance) ───────────────
+
+  const gainStore = new TxGainCal.TxGainStore();
+  // CAL PLAN works per band; OHF has no channel plan, so the JS8 dial
+  // frequencies stand in as one calibration point per band.
+  const currentBands = () => Js8TrxPresets.PRESETS.map(preset => ({band: TxGainCal.bandOf(preset.frequencyHz), hz: preset.frequencyHz}));
+  const gainPlanStore = new TxGainPlanStore.PlanStore({profile: TxGainPlanStore.PROFILE_TONE, bands: currentBands});
+  const calModel = () => liveRadioModel() || "";
+  let gainPlan = null;
+
+  const gainCal = TxGainCalUi.create({
+    mount: dom.calField,
+    store: gainStore,
+    sink: {
+      prepare: (...args) => session.prepare(...args),
+      begin: (...args) => session.begin(...args),
+      write: (...args) => session.write(...args),
+      end: (...args) => session.end(...args),
+      isDrained: (...args) => session.isDrained(...args),
+      complete: (...args) => session.complete(...args),
+      abort: (...args) => session.abort(...args),
+      sendControl: (...args) => session.sendControl(...args),
+      get bufferedAmount() { return session ? session.bufferedAmount : 0; },
+      get ptt() { return Boolean(session && session.ptt); },
+    },
+    streamId: () => (session && session.hello ? session.hello.streamId : 0),
+    wallNow: () => Date.now(),
+    radio: () => state.radio,
+    model: calModel,
+    manualGain: () => 0,
+    dbm: () => null,
+    blockingReason: () => {
+      if (!session || !session.hello) return "the AUD1 session is not ready";
+      if (ohfTx.busy()) return "an OHF transmission is in progress";
+      return "";
+    },
+    ensureDataMode: async () => {},
+    setMode: mode => command({type: "setMode", mode}),
+    onRunChange: () => { if (engine) engine.setTxHold(Boolean(gainCal.running || (gainPlan && gainPlan.running)) || holdByOperator); render(); },
+    modLevel: () => (gainPlan ? gainPlan.modLevel() : 0),
+    refreshModLevel: () => (gainPlan ? gainPlan.refreshModLevel() : null),
+  });
+  const resolvedGain = () => gainCal.resolved();
+
+  function radioPercent() { return state.radio.rfPowerSeen ? WsprCore.civPercent(state.radio.rfPower) : null; }
+  function formatWatts(watts) {
+    if (watts < 0.9995) return `${Math.round(watts * 1000)} mW`;
+    return watts < 9.95 ? `${watts.toFixed(1)} W` : `${Math.round(watts)} W`;
+  }
+
+  gainPlan = TxGainPlanUi.create({
+    mount: dom.planField,
+    button: dom.planButton,
+    resultStore: gainStore,
+    planStore: gainPlanStore,
+    cal: gainCal,
+    model: calModel,
+    modelNumber: () => IcomModels.modelNumber(calModel()),
+    radio: () => state.radio,
+    send: payload => commandJson(payload),
+    bands: currentBands,
+    wsprPresets: typeof WsprCore !== "undefined" ? WsprCore.PRESETS : [],
+    js8Presets: typeof Js8TrxPresets !== "undefined" ? Js8TrxPresets.PRESETS : [],
+    percentOf: radio => (radio.rfPowerSeen === true ? WsprCore.civPercent(radio.rfPower) : 0),
+    defaultPowers: () => {
+      const out = [];
+      const target = Number(settings.rfPercent);
+      if (Number.isFinite(target) && target >= 1) out.push(Math.round(target));
+      if (state.radio.rfPowerSeen === true) out.push(radioPercent());
+      if (typeof TxModePowers === "undefined") return out;
+      return TxModePowers.union([out, TxModePowers.read({model: liveRadioModel()}).map(entry => entry.percent)], 4);
+    },
+    setFrequency: async hz => {
+      await command({type: "setFrequency", frequency: String(hz)});
+      await waitForState(radio => radio.frequency === hz, 9000);
+    },
+    setPercent: async percent => {
+      const level = WsprCore.percentToLevel(percent);
+      await command({type: "civ.raw", data: WsprCore.civLevelCommand(level).data});
+      const started = Date.now();
+      let seen = -1, seenPercent = -1;
+      while (Date.now() - started < 9000) {
+        try { await command({type: "civ.raw", data: "140A"}); } catch (_error) {}
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await pollState();
+        if (state.radio.rfPowerSeen === true) {
+          seen = state.radio.rfPower;
+          seenPercent = WsprCore.civPercent(seen);
+          if (seenPercent === percent || seen === level) return;
+        }
+      }
+      throw new Error(`the radio did not confirm the power: asked for ${percent} % (level ${level})` +
+        (seen < 0 ? ", and it never reported a power setting" : `, it reports ${seenPercent} % (level ${seen})`));
+    },
+    onPlanChange: () => render(),
+  });
+
+  const rfPowerAuto = RfPowerAuto.create({
+    dom: {input: dom.ohfRfPercent, set: dom.ohfRfPercentSet, watts: dom.ohfRfPercentWatts,
+          state: dom.ohfRfPercentState, field: dom.ohfRfPowerField},
+    targetPercent: () => {
+      const stored = settings.rfPercent;
+      return Number.isFinite(Number(stored)) && Number(stored) >= 1 ? Number(stored) : null;
+    },
+    radio: () => state.radio,
+    fullWatts: () => WsprCore.fullPowerWatts(liveRadioModel()),
+    formatWatts,
+    blocked: () => gainCal.running || (gainPlan && gainPlan.running),
+    transmitting: () => state.radio.tx || ohfTx.busy(),
+    command,
+    waitForState,
+    onWrite: percent => { settings.rfPercent = percent; saveSettings(); applyBeacon(); },
+    render,
+  });
+
+  // ── render ──────────────────────────────────────────────────────────────
+
+  let renderQueued = false;
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; renderLink(); renderFiles(); renderPills(); });
+  }
+
+  let holdByOperator = false;
+
+  function renderPills() {
+    const s = state.rxStats;
+    dom.ohfDecodes.textContent = `RX ${s.bursts || 0}/${s.headers || 0}/${s.payloads || 0}`;
+    const busy = Boolean(s.busy), override = Boolean(engine && engine.ignoreBusy);
+    dom.ohfBusyPill.textContent = override ? "BUSY OVERRIDE" : busy ? "BUSY" : "CLEAR";
+    dom.ohfBusyPill.classList.toggle("active", busy || override);
+    dom.ohfBusyPill.classList.toggle("warn", override);
+    dom.ohfHoldPill.classList.toggle("active", holdByOperator);
+    dom.ohfWidthPill.textContent = settings.narrowOnly ? "500 Hz" : "2.8 kHz";
+    dom.ohfWidthPill.classList.toggle("active", settings.narrowOnly);
+  }
+
+  function renderLink() {
+    const st = engine ? engine.getStatus() : null;
+    const linkState = st ? st.state : "IDLE";
+    document.body.classList.toggle("ohf-state-connected", linkState === "CONNECTED");
+    document.body.classList.toggle("ohf-state-connecting", linkState === "CONNECTING");
+    document.body.classList.toggle("ohf-state-disconnecting", linkState === "DISCONNECTING");
+    dom.ohfState.textContent = linkState;
+    dom.ohfPeerShown.textContent = st && st.peer ? st.peer : "—";
+    dom.ohfGear.textContent = st ? `${st.txGear} ${st.txBps >= 1000 ? (st.txBps / 1000).toFixed(1) + "k" : st.txBps}` : "—";
+    const rx = state.lastRx;
+    dom.ohfSnr.textContent = rx && Number.isFinite(rx.snrDb) ? `${rx.snrDb.toFixed(1)} dB` : "—";
+    dom.ohfEvm.textContent = rx && Number.isFinite(rx.evmDb) ? `${rx.evmDb.toFixed(1)} dB` : "—";
+    dom.ohfCfo.textContent = rx && Number.isFinite(rx.cfoHz) ? `${rx.cfoHz >= 0 ? "+" : ""}${rx.cfoHz.toFixed(1)} Hz` : "—";
+    dom.ohfDelay.textContent = rx && Number.isFinite(rx.delaySpreadMs) ? `${rx.delaySpreadMs.toFixed(2)} ms` : "—";
+    const tc = st ? st.txCheck : null;
+    dom.ohfTxCheck.textContent = !tc || tc.state === "no_reports" ? "no reports" : tc.state === "confirmed" ? `clean ${tc.bestEvmDb} dB` : `best ${tc.bestEvmDb} dB`;
+    dom.ohfTxCheck.className = tc && tc.state === "confirmed" ? "ok" : tc && tc.hint && tc.reports >= 10 ? "warn" : "";
+    dom.ohfTxCheck.parentElement.title = tc && tc.hint ? tc.hint : "Your transmitter as peers measure it: an EVM report of -26 dB or better confirms a clean signal.";
+    const active = linkState === "CONNECTED" || linkState === "CONNECTING";
+    dom.ohfConnect.hidden = active || linkState === "DISCONNECTING";
+    dom.ohfDisconnect.hidden = !active;
+    dom.ohfAbort.hidden = !(active || linkState === "DISCONNECTING");
+    dom.ohfConnect.disabled = !engine || !dom.ohfPeer.value.trim();
+    dom.linkSummary.textContent = linkState + (st && st.peer ? ` ${st.peer}` : "") + (active ? ` · ${st.txGear}` : "");
+    if (st) {
+      const parts = [];
+      if (st.txHold) parts.push("TX HOLD");
+      if (st.txWaitingBusy) parts.push(`waiting for a clear channel ${Math.round(st.txWaitingSec || 0)} s`);
+      if (st.txPending.length) parts.push(`${st.txPending.length} queued`);
+      if (st.txQueueBytes) parts.push(`${st.txQueueBytes} B to send`);
+      if (ohfTx.busy()) parts.push(`TX ${ohfTx.label()} ${Math.round(ohfTx.progress() * 100)} %`);
+      dom.ohfQueue.textContent = parts.join(" · ");
+    } else dom.ohfQueue.textContent = state.myCall ? "" : "no call in SETUP → Identity";
+  }
+
+  function render() {
+    document.body.classList.toggle("radio-transmitting", Boolean(state.radio.tx || (session && session.ptt)));
+    const slot = LanGate.slot ? LanGate.slot() : 0;
+    dom.trxSlotLabel.textContent = slot ? `TRX${slot}` : "TRX";
+    dom.trxFrequencyValue.textContent = state.radio.frequency ? formatFrequency(state.radio.frequency) : "--.---.---";
+    dom.trxMode.textContent = state.radio.mode || "---";
+    dom.trxMode.classList.toggle("off-dial", Boolean(state.radio.mode) && !/^(USB|LSB)-D$|^USB$/.test(state.radio.mode));
+    dom.trxMode.title = /-D$/.test(state.radio.mode) ? "" : "OHF is sent as audio: use USB-D (data mode)";
+    dom.radioModel.textContent = liveRadioModel() || "--";
+    dom.aud1State.textContent = "AUD1 " + (session && session.hello ? `ready ${Math.round(state.rxRate / 1000)}k` : "—");
+    dom.linkState.textContent = state.radio.connected ? "● ONLINE" : "● OFFLINE";
+    dom.linkState.classList.toggle("error", !state.radio.connected);
+    dom.trxReconnect.hidden = state.radio.connected;
+    const percent = radioPercent();
+    dom.trxPower.hidden = percent === null;
+    TrxSupply.render(dom.trxSupply, state.radio, liveRadioModel());
+    if (percent !== null) {
+      const fullWatts = WsprCore.fullPowerWatts(liveRadioModel());
+      dom.trxPowerWatts.textContent = fullWatts ? `${formatWatts(fullWatts * percent / 100)} (${percent}%)` : `${percent}%`;
+      const lit = Math.round(percent / 10);
+      dom.trxPower.querySelectorAll(".pwr-bar i").forEach((el, i) => el.classList.toggle("on", i < lit));
+    }
+    dom.ohfMyCall.textContent = state.myCall || "no call in SETUP → Identity";
+    dom.settingsSummary.textContent = (settings.narrowOnly ? `500 Hz @ ${settings.slotHz}` : `2.8 kHz · max ${settings.maxGear}`) +
+      (settings.beaconMin ? ` · beacon ${settings.beaconMin} min` : "");
+    renderPills();
+    renderLink();
+    renderFiles();
+    rfPowerAuto.renderField();
+  }
+
+  function fillSelect(el, items) { el.innerHTML = ""; for (const [v, label] of items) el.add(new Option(label, String(v))); }
+  function renderSettingsFields() {
+    dom.ohfNarrowOnly.checked = settings.narrowOnly;
+    dom.ohfSlot.value = String(settings.slotHz);
+    dom.ohfDgramGear.value = settings.dgramGear;
+    dom.ohfBeaconMin.value = String(settings.beaconMin);
+    dom.ohfBeaconNarrow.checked = settings.beaconNarrow;
+    dom.ohfMaxGear.value = settings.maxGear;
+    dom.ohfAccept.checked = settings.acceptConnects;
+    dom.ohfMonitor.checked = settings.monitorDgrams;
+    dom.ohfAutoAck.checked = settings.autoAckDgrams;
+    dom.ohfNarrowSlots.checked = settings.narrowSlots;
+    dom.ohfExpire.value = String(settings.txExpireS);
+    dom.ohfConnectGear.value = settings.connectGear;
+    dom.ohfCaps.querySelectorAll("input[data-cap]").forEach(i => { i.checked = Boolean(settings.beaconCaps & Number(i.dataset.cap)); });
+  }
+
+  function changeSettings(mutator, opts) {
+    mutator(settings);
+    saveSettings();
+    applyEngineSettings();
+    if (opts && opts.receiver) receiver.configure(receiverConfig());
+    applyBeacon();
+    renderSettingsFields();
+    render();
+  }
+
+  // ── wiring ──────────────────────────────────────────────────────────────
+
+  function wire() {
+    dom.trxFrequency.addEventListener("click", () => {
+      const opening = dom.frequencyMenu.hidden;
+      if (opening) renderFrequencyMenu();
+      dom.frequencyMenu.hidden = !opening;
+      dom.trxFrequency.setAttribute("aria-expanded", String(opening));
+    });
+    dom.frequencyMenu.addEventListener("click", event => { if (event.target.closest("[data-menu-close]")) closeFrequencyMenu(); });
+    dom.frequencyMenu.addEventListener("submit", event => {
+      event.preventDefault();
+      const mhz = Number(String(event.target.elements.mhz.value).replace(",", "."));
+      if (Number.isFinite(mhz) && mhz > 0.1 && mhz < 500) requestFrequency(Math.round(mhz * 1e6));
+    });
+    document.addEventListener("click", event => {
+      if (dom.frequencyMenu.hidden) return;
+      if (event.target.closest("#frequencyMenu") || event.target.closest("#trxFrequency")) return;
+      closeFrequencyMenu();
+    });
+    dom.trxReconnect.addEventListener("click", async () => {
+      dom.trxReconnect.disabled = true;
+      try { await fetch("/lan/reconnect", {method: "POST", signal: fetchDeadline(FETCH_FLASH_TIMEOUT_MS)}); }
+      catch (_error) { /* pollState keeps showing the true link state */ }
+      dom.trxReconnect.disabled = false;
+    });
+    dom.sessionTakeover.addEventListener("click", () => claimSession(true));
+    window.addEventListener("resize", () => scope.resize());
+
+    dom.ohfWidthPill.addEventListener("click", () => {
+      if (engine && engine.state !== "IDLE") { chatSys("Close the link before changing the width."); return; }
+      changeSettings(s => { s.narrowOnly = !s.narrowOnly; }, {receiver: true});
+    });
+    dom.ohfHoldPill.addEventListener("click", () => {
+      holdByOperator = !holdByOperator;
+      if (engine) engine.setTxHold(holdByOperator);
+      renderPills(); renderLink();
+    });
+    dom.ohfBusyPill.addEventListener("click", () => {
+      if (!ensureEngine()) return;
+      engine.setIgnoreBusy(!engine.ignoreBusy);
+      renderPills();
+    });
+
+    dom.ohfPeer.addEventListener("input", () => { dom.ohfPeer.value = dom.ohfPeer.value.toUpperCase(); renderLink(); });
+    dom.ohfConnect.addEventListener("click", () => {
+      if (!ensureEngine()) return;
+      const peer = dom.ohfPeer.value.trim().toUpperCase();
+      try { OhfL2.parseAddress(peer); } catch (error) { chatSys(`Bad call: ${error.message || error}`); return; }
+      const gear = settings.connectGear === "auto" ? null : settings.connectGear;
+      const narrow = settings.narrowOnly || (gear && OhfLink.isNarrowGear(gear));
+      engine.connect(peer, gear && !(settings.narrowOnly && !OhfLink.isNarrowGear(gear)) ? gear : null, narrow ? settings.slotHz : 1500);
+      dom.ohfChatTo.value = peer;
+      render();
+    });
+    dom.ohfConnectGear.addEventListener("change", () => { settings.connectGear = dom.ohfConnectGear.value; saveSettings(); });
+    dom.ohfDisconnect.addEventListener("click", () => { if (engine) engine.disconnect(); render(); });
+    dom.ohfAbort.addEventListener("click", () => { if (engine) engine.abort(); render(); });
+    dom.ohfBeaconNow.addEventListener("click", () => {
+      if (!ensureEngine()) return;
+      engine.sendBeaconNow({grid: state.myGrid, pwrDbm: stationPwrDbm(), caps: beaconCaps(), narrow: settings.beaconNarrow || settings.narrowOnly, carrierHz: settings.slotHz});
+    });
+    dom.ohfIdNow.addEventListener("click", () => { if (ensureEngine()) engine.sendStationId(); });
+
+    dom.ohfChatSend.addEventListener("click", () => { if (sendChat(dom.ohfChatText.value)) dom.ohfChatText.value = ""; });
+    dom.ohfChatText.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); if (sendChat(dom.ohfChatText.value)) dom.ohfChatText.value = ""; }
+    });
+    dom.ohfChatTo.addEventListener("input", () => { dom.ohfChatTo.value = dom.ohfChatTo.value.toUpperCase(); });
+    dom.ohfChatClear.addEventListener("click", event => { event.stopPropagation(); chat.length = 0; chatBySeq.clear(); renderChat(); });
+    dom.ohfChatLog.addEventListener("click", event => { const w = event.target.closest("[data-call]"); if (w) pickCall(w.dataset.call); });
+    dom.ohfMacros.addEventListener("click", event => { const b = event.target.closest("[data-macro]"); if (b) runMacro(Number(b.dataset.macro)); });
+    dom.ohfHeard.addEventListener("click", event => { const r = event.target.closest("[data-call]"); if (r) pickCall(r.dataset.call); });
+
+    dom.ohfFileInput.addEventListener("change", renderFiles);
+    dom.ohfFileSend.addEventListener("click", () => { sendFile().catch(error => chatSys(`File not sent: ${error.message || error}`)); });
+
+    dom.ohfNarrowOnly.addEventListener("change", () => {
+      if (engine && engine.state !== "IDLE") { dom.ohfNarrowOnly.checked = settings.narrowOnly; chatSys("Close the link before changing the width."); return; }
+      changeSettings(s => { s.narrowOnly = dom.ohfNarrowOnly.checked; }, {receiver: true});
+    });
+    dom.ohfSlot.addEventListener("change", () => changeSettings(s => { s.slotHz = Number(dom.ohfSlot.value); }));
+    dom.ohfDgramGear.addEventListener("change", () => changeSettings(s => { s.dgramGear = dom.ohfDgramGear.value; }));
+    dom.ohfBeaconMin.addEventListener("change", () => changeSettings(s => { s.beaconMin = Number(dom.ohfBeaconMin.value); }));
+    dom.ohfBeaconNarrow.addEventListener("change", () => changeSettings(s => { s.beaconNarrow = dom.ohfBeaconNarrow.checked; }));
+    dom.ohfMaxGear.addEventListener("change", () => changeSettings(s => { s.maxGear = dom.ohfMaxGear.value; }));
+    dom.ohfAccept.addEventListener("change", () => changeSettings(s => { s.acceptConnects = dom.ohfAccept.checked; }));
+    dom.ohfMonitor.addEventListener("change", () => changeSettings(s => { s.monitorDgrams = dom.ohfMonitor.checked; }));
+    dom.ohfAutoAck.addEventListener("change", () => changeSettings(s => { s.autoAckDgrams = dom.ohfAutoAck.checked; }));
+    dom.ohfNarrowSlots.addEventListener("change", () => changeSettings(s => { s.narrowSlots = dom.ohfNarrowSlots.checked; }, {receiver: true}));
+    dom.ohfExpire.addEventListener("change", () => changeSettings(s => { s.txExpireS = Number(dom.ohfExpire.value); }));
+    dom.ohfCaps.addEventListener("change", event => {
+      const i = event.target.closest("input[data-cap]");
+      if (!i) return;
+      changeSettings(s => { s.beaconCaps = i.checked ? s.beaconCaps | Number(i.dataset.cap) : s.beaconCaps & ~Number(i.dataset.cap); });
+    });
+    dom.ohfRfPercent.addEventListener("input", () => rfPowerAuto.noteDraft());
+    dom.ohfRfPercentSet.addEventListener("click", () => rfPowerAuto.setFromField());
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && ohfTx.busy()) { event.preventDefault(); ohfTx.abort("operator"); }
+    });
+  }
+
+  function adoptIdentity() {
+    if (!window.StationIdentity) return Promise.resolve();
+    const apply = changes => {
+      if (changes.call) state.myCall = String(changes.call).toUpperCase();
+      if (changes.grid) state.myGrid = String(changes.grid);
+      ensureEngine();
+      applyBeacon();
+      render();
+    };
+    StationIdentity.watch(() => ({call: state.myCall, grid: state.myGrid}), apply);
+    return StationIdentity.read().then(station => { if (station) apply(station); }).catch(() => {});
+  }
+
+  fillSelect(dom.ohfSlot, OhfSettings.SLOTS_HZ.map(hz => [hz, `${hz} Hz`]));
+  fillSelect(dom.ohfDgramGear, OhfSettings.DGRAM_GEARS.map(g => [g, `${g} · ${OhfCore.GEARS[g].label.replace(/^(Wide|Narrow) /, "")}`]));
+  fillSelect(dom.ohfBeaconMin, OhfSettings.BEACON_MINUTES.map(m => [m, m ? `every ${m} min` : "off"]));
+  fillSelect(dom.ohfMaxGear, OhfSettings.MAX_GEARS.map(g => [g, `${g} · ${OhfCore.GEARS[g].label.replace(/^Wide 2400Bd /, "")}`]));
+  fillSelect(dom.ohfExpire, OhfSettings.EXPIRE_CHOICES_S.map(s => [s, s ? `${s} s` : "never"]));
+  fillSelect(dom.ohfConnectGear, OhfSettings.CONNECT_GEARS.map(g => [g, g === "auto" ? "auto" : g]));
+  dom.ohfCaps.innerHTML = OhfSettings.CAPS.map(([bit, name]) => `<label><input type="checkbox" data-cap="${bit}"> ${name}</label>`).join("");
+  renderMacros();
+  OhfScope.drawConstellation(dom.ohfConstellation, null, "constellation");
+
+  Promise.all([LanGate.gate(), adoptIdentity()]).then(([ready]) => {
+    if (!ready) return;
+    renderSettingsFields();
+    wire();
+    scope.resize();
+    render();
+    scope.start();
+    setInterval(renderHeard, HEARD_RENDER_MS);
+    gainPlanStore.loadAndMigrate([{profile: TxGainPlanStore.PROFILE_TONE, store: gainStore}])
+      .then(() => { if (gainPlan) gainPlan.reload(); render(); });
+    pollState();
+    setInterval(pollState, STATE_POLL_MS);
+    claimSession();
+  });
+
+  // Tests and the private host-link addon reach the page through here.
+  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat};
+})();

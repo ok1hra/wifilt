@@ -6440,6 +6440,7 @@ void setupWebServer(void){
   webServer.on("/data",     HTTP_GET,  [](){ handleFileFromSPIFFS("/data.html"); });
   webServer.on("/rtty",     HTTP_GET,  [](){ handleFileFromSPIFFS("/rtty.html"); });
   webServer.on("/jtty",     HTTP_GET,  [](){ handleFileFromSPIFFS("/jtty.html"); });
+  webServer.on("/ohf",      HTTP_GET,  [](){ handleFileFromSPIFFS("/ohf.html"); });
 
   // Band Decoder web configuration (backend runs regardless; this restores the UI).
   webServer.on("/bd", HTTP_GET, [](){

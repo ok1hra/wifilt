@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OHF — WIFILT</title>
+<!-- data.css + rtty.css: laid out like RTTY-ICOM and JTTY (scope, pills,
+     settings grid); ohf.css carries only what is OHF's -- link panel, chat,
+     heard list, files. docs/ohf-implementace.md §2. -->
+<link rel="stylesheet" href="/data.css?v=2af27e00">
+<link rel="stylesheet" href="/rtty.css?v=78d4cf48">
+<link rel="stylesheet" href="/ohf.css?v=0d59ff26">
+<script>if (/(?:^|[?&])popup=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("popup-mode");</script>
+</head>
+<!-- lan-gate.js clears the checking class once it knows whether ICOM-LAN is set
+     up, so the page never flashes an interface it is about to replace. -->
+<body class="lan-gate-checking">
+
+<header class="site-topbar">
+  <nav class="tabs" aria-label="Primary">
+    <details class="tab brand-about" style="padding:0;position:relative">
+      <summary title="WIFILT - Web interface for Icom LAN transceivers" aria-label="About WIFILT" style="display:flex;align-items:center;list-style:none;cursor:pointer"><svg viewBox="0 -.01 14.79 16.93" fill="currentColor" aria-hidden="true" style="height:26px;width:auto;display:block"><path d="m6.77 .08c-.23-.06-.44-.09-.66-.08c-.96 .04-1.84 .7-2.1 1.67l-2.14 8.03l1.03-1.19a.68 .68 0 0 1 .13-.11l1.75-6.52c.16-.59 .65-1 1.21-1.07c.19-.03 .38-.02 .57 .03l6.36 1.71c.78 .21 1.23 .99 1.02 1.78l-2.86 10.72c-.21 .79-.99 1.24-1.78 1.03l-3.63-.97a.68 .68 0 0 1-.43 .09l-.05 .13a.68 .68 0 0 1-.39 .37l4.29 1.14c1.19 .32 2.43-.39 2.75-1.58l2.87-10.72c.32-1.2-.38-2.43-1.58-2.76l-6.36-1.7zm5.41 3.74l-5.62-1.49c-.08-.02-.17-.03-.25-.02c-.24 .03-.45 .2-.51 .45l-1.55 5.79l.13 .07a.68 .68 0 0 1 .25 1.03l-.32 .44l.31 .15a.68 .68 0 0 1 .35 .49l.19 .1l.35 .17a.68 .68 0 0 1 .37 .48l.02 .02a.68 .68 0 0 1 .03 .02l.19 .09a.68 .68 0 0 1 .34 .51a.68 .68 0 0 1 .12 .11l3.12 .85c.33 .09 .68-.12 .77-.45l2.15-8.04c.09-.33-.11-.68-.44-.76zm-8.71 5.13v.01l-.04 .01l0-.01l-1.13 1.29l-1.13 1.32l-.18-.11l-.19-.1l.28-.28l.26-.3l-.2-.11l-.19-.1l.09-.1l.1-.09l-.37-.19l-.37-.21l-.2 .19l-.2 .18l.19 .1l.19 .11l-.1 .09l-.09 .09l.19 .1l.19 .11l-.18 .19l-.19 .21l.2 .1l.19 .12l-.17 .19l-.18 .19l.2 .12l.21 .11l-.18 .22l-.17 .2l.21 .12l.2 .12l-.16 .22l-.16 .21l1.76 1.03l1.78 1.03l.11-.25l.13-.25l.2 .11l.2 .11l.17-.38l.17-.37l.21 .11l.22 .11l.36-.92l.36-.94l-.19-.09l-.18-.1l.06-.13l.05-.12l-.18-.1l-.18-.09l-.17 .39l-.17 .38l-.19-.11l-.2-.09l.25-.51l.25-.48l-.35-.18l-.36-.18l-.2 .35l-.19 .35l-.18-.1l-.19-.09l.28-.46l.28-.46l-.33-.18l-.35-.17l-.32 .43l-.3 .45l-.18-.1l-.2-.1l.74-.97l.73-.97l-.3-.14l-.32-.14zm3.08 4.28l-.23 .6l-.15 .42l.46 .12c.18 .04 .37-.06 .42-.24l.1-.37c.04-.19-.07-.38-.25-.43l-.35-.1zm2.43 .65c-.05-.01-.1-.01-.14 0c-.14 .02-.25 .1-.29 .24l-.09 .38c-.05 .19 .06 .37 .24 .42l.52 .15c.18 .05 .37-.07 .42-.25l.1-.38c.05-.18-.05-.37-.24-.42l-.52-.14z"/></svg></summary>
+      <div style="position:absolute;z-index:80;top:calc(100% + 5px);left:0;width:min(300px,calc(100vw - 16px));padding:12px 14px;border:1px solid #4b756c;border-radius:7px;background:#0c1a18;box-shadow:0 16px 44px #000c;text-align:center">
+        <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener" style="display:block;color:#e8f3ee;text-decoration:none"><b style="display:block;font-size:19px;font-weight:800;letter-spacing:.14em">WIFILT</b><span style="display:block;margin-top:5px;font-size:11px;color:#8ba59d">Web interface for Icom LAN transceivers</span></a>
+        <a href="https://remoteqth.com" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;font-size:11px;color:#8ba59d;text-decoration:none">by RemoteQTH.com</a>
+      </div>
+    </details>
+    <script>document.addEventListener("click",function(e){var b=document.querySelector(".brand-about");if(b.open&&!b.contains(e.target))b.open=false;});</script>
+    <a class="tab" href="/log" target="_blank" rel="noopener">QRPLog</a><a class="tab" href="/dxc.html" onclick="window.open(this.href,'DXC','width=600,height=750,left=0,top=0,menubar=no,location=no,status=no'); return false;">DXC</a>
+    <a class="tab tab-active" href="/data" title="JS8Call-ICOM, WSPR, Mercury, RTTY-ICOM, JTTY and OHF over ICOM-LAN">DATA</a><a class="tab" href="/setup" target="_blank" rel="noopener">SETUP</a>
+    <a class="tab bd-nav" href="/bd" target="_blank" rel="noopener" hidden>BD</a>
+    <span id="topbarFw" class="topbar-fw"></span>
+  </nav>
+  <!-- Plain links, no target: shares the js8lan.session token with
+       JS8Call-ICOM/WSPR (docs/rtty-implementace.md §1 decision 9) -- navigating
+       between the three in this tab keeps the lease, exactly as JS8/WSPR
+       already do between themselves. Mercury alone has its own separate
+       lease (mercury-session.js) -- see that page's own header for why. -->
+  <nav class="subtabs" aria-label="DATA mode">
+    <a class="subtab" href="/data">JS8Call-ICOM</a><a class="subtab" href="/rtty.html">RTTY-ICOM</a><a class="subtab" href="/jtty.html">JTTY</a><a class="subtab subtab-active" href="/ohf.html">OHF</a><a class="subtab" href="/wspr.html">WSPR</a><a class="subtab" href="/mercury.html">Mercury</a>
+  </nav>
+    <script src="/addon-tabs.js?v=148a1c17" defer></script>
+</header>
+
+<header class="radio-bar">
+  <div class="trx-control">
+    <button id="trxFrequency" class="trx-frequency" type="button" aria-expanded="false" aria-controls="frequencyMenu">
+      <span><small id="trxSlotLabel">TRX</small><b id="trxFrequencyValue">--.---.---</b></span><span class="unit">MHz</span><span class="chevron">▾</span>
+    </button>
+    <section id="frequencyMenu" class="frequency-menu" hidden aria-label="Dial frequency"></section>
+  </div>
+  <div id="ttControl" class="trx-control tt-control">
+    <button id="planButton" class="freq-timetable" type="button" aria-expanded="false"
+            aria-controls="planField" title="TX gain calibration plan">
+      <span><small>CAL PLAN</small><b id="planButtonValue">--</b></span><span class="chevron">▾</span>
+    </button>
+    <section id="planField" class="freq-timetable-panel" hidden aria-label="TX gain calibration plan"></section>
+  </div>
+  <span id="trxMode" class="trx-mode">---</span>
+  <span id="trxPower" class="trx-power" hidden>
+    <span class="pwr-bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <b id="trxPowerWatts">--</b>
+  </span>
+  <span id="trxSupply" class="trx-supply" hidden>
+    <span class="bat" aria-hidden="true"><i></i><i></i><i></i></span><small>DC</small>
+    <b>--</b>
+  </span>
+  <span id="radioModel" class="radio-model" title="Model reported by the radio itself">--</span>
+  <span id="aud1State" class="pill aud1-state" title="The audio channel to the radio.">AUD1 —</span>
+  <span id="linkState" class="live">● OFFLINE</span>
+  <button id="trxReconnect" class="trx-reconnect" type="button" hidden>Reconnect</button>
+  <span class="spacer"></span>
+  <!-- Changed during operation, so they sit here as pills (click toggles). -->
+  <button id="ohfWidthPill" class="rtty-toggle-pill" type="button"
+          title="2.8 kHz (G1-G7) or 500 Hz only (G0, N1-N3). 500 Hz is for band segments where wide data is not allowed.">2.8 kHz</button>
+  <button id="ohfHoldPill" class="rtty-toggle-pill" type="button"
+          title="TX HOLD: nothing keys; queued frames wait. Click to toggle.">TX HOLD</button>
+  <button id="ohfBusyPill" class="rtty-toggle-pill" type="button"
+          title="Listen before talk: frames wait while the channel is busy. Click to override (still waits for a burst being received).">BUSY —</button>
+  <span id="ohfDecodes" class="pill rtty-snr" title="Bursts detected / headers / payloads decoded">RX —</span>
+</header>
+
+<main class="data-page rtty-page ohf-page">
+
+  <section id="sessionBusy" class="gate-card session-busy" hidden role="alert">
+    <div class="gate-card-icon" aria-hidden="true">!</div>
+    <div>
+      <h1>The radio is driven from somewhere else</h1>
+      <p>One radio, one operator: JS8Call-ICOM, WSPR, RTTY-ICOM, JTTY and OHF all drive the transceiver
+         through a single audio link, so only one page can run at a time.</p>
+      <p id="sessionBusyWhere" class="session-busy-where"></p>
+      <button id="sessionTakeover" class="gate-card-action" type="button">TAKE THE SESSION OVER HERE</button>
+      <a class="gate-card-action watch-link" href="/watch.html" data-watch-link hidden title="Follow what the operator sees on /watch.html. Nothing is taken over and nothing is transmitted from there.">WATCH WITHOUT TAKING OVER</a>
+    </div>
+  </section>
+
+  <details class="compact-section spectrum-section" data-section="spectrum" open>
+    <summary><span>Waterfall</span><span id="spectrumSummary" class="summary-status">200–3000 Hz</span></summary>
+    <!-- Click a 500 Hz slot: send narrow bursts there. -->
+    <div id="ohfScope" class="rtty-scope" title="The 2.8 kHz channel and the four 500 Hz slots. Click a slot to send narrow bursts there.">
+      <div id="ohfLiveSpectrum" class="rtty-live-spectrum"><canvas id="liveSpectrumCanvas" width="1024" height="81"></canvas></div>
+      <div id="waterfall" class="waterfall">
+        <canvas id="waterfallCanvas" width="1024" height="64"></canvas>
+      </div>
+      <canvas id="ohfScopeOverlay" class="rtty-scope-overlay"></canvas>
+    </div>
+  </details>
+
+  <details class="compact-section" data-section="link" open>
+    <summary><span>LINK</span><span id="linkSummary" class="summary-status">IDLE</span></summary>
+    <div class="ohf-link">
+      <div class="ohf-link-main">
+        <div class="ohf-link-row">
+          <label class="rtty-tx-field">Call
+            <input id="ohfPeer" type="text" maxlength="12" autocapitalize="characters" spellcheck="false" placeholder="NT7S">
+          </label>
+          <label class="rtty-tx-field">Start gear
+            <select id="ohfConnectGear"></select>
+          </label>
+          <button id="ohfConnect" type="button" title="1-RTT CONNECT; the peer answers with CONN_ACK and the link adapts its gear from there.">CONNECT</button>
+          <button id="ohfDisconnect" class="secondary" type="button" hidden>DISCONNECT</button>
+          <button id="ohfAbort" class="secondary" type="button" hidden title="Drop the link here at once, without telling the peer">ABORT</button>
+          <span id="ohfMyCall" class="muted" title="This station's call, from SETUP → Identity">--</span>
+        </div>
+        <div class="ohf-stats" id="ohfStats">
+          <span><small>STATE</small><b id="ohfState">IDLE</b></span>
+          <span><small>PEER</small><b id="ohfPeerShown">—</b></span>
+          <span><small>TX GEAR</small><b id="ohfGear">—</b></span>
+          <span><small>RX SNR</small><b id="ohfSnr">—</b></span>
+          <span><small>EVM</small><b id="ohfEvm">—</b></span>
+          <span><small>CFO</small><b id="ohfCfo">—</b></span>
+          <span><small>DELAY</small><b id="ohfDelay">—</b></span>
+          <span title="Your transmitter as peers measure it: an EVM report of -26 dB or better confirms a clean signal."><small>TX CHECK</small><b id="ohfTxCheck">—</b></span>
+        </div>
+        <div class="ohf-link-row ohf-link-actions">
+          <button id="ohfBeaconNow" class="secondary" type="button" title="A header-only micro-beacon: call, grid, power, station flags">BEACON</button>
+          <button id="ohfIdNow" class="secondary" type="button" title="Station identification frame now">ID</button>
+          <span id="ohfQueue" class="muted ohf-queue"></span>
+        </div>
+        <div id="ohfTxLog" class="ohf-txlog" aria-live="polite"></div>
+      </div>
+      <canvas id="ohfConstellation" class="ohf-constellation" width="180" height="180" title="Equalized symbols of the last decoded burst"></canvas>
+    </div>
+  </details>
+
+  <details class="compact-section" data-section="chat" open>
+    <summary><span>CHAT</span><span id="chatSummary" class="summary-status"></span>
+      <button id="ohfChatClear" class="rtty-clear-pill" type="button" title="Clear the chat">CLEAR</button>
+    </summary>
+    <div class="ohf-chat">
+      <div id="ohfChatLog" class="ohf-chat-log" aria-live="polite"></div>
+      <div class="ohf-chat-entry">
+        <label class="rtty-tx-field">To
+          <input id="ohfChatTo" type="text" maxlength="12" autocapitalize="characters" spellcheck="false" value="CQ"
+                 title="Without a link: CQ (everyone) or a call, sent as a datagram. With a link: the peer, over the reliable chat stream.">
+        </label>
+        <label class="rtty-tx-field ohf-chat-text">Message
+          <input id="ohfChatText" type="text" maxlength="600" spellcheck="false" enterkeyhint="send" placeholder="Enter sends">
+        </label>
+        <label class="ohf-check" title="Ask the addressed station for a one-shot ACK (datagrams to a call only)"><input id="ohfChatAck" type="checkbox"> ACK</label>
+        <button id="ohfChatSend" type="button">SEND</button>
+      </div>
+      <div class="ohf-macros" id="ohfMacros" role="group" aria-label="Quick datagrams"></div>
+    </div>
+  </details>
+
+  <details class="compact-section" data-section="heard" open>
+    <summary><span>HEARD</span><span id="heardSummary" class="summary-status"></span></summary>
+    <div class="ohf-heard-wrap">
+      <table class="ohf-heard">
+        <thead><tr><th>Call</th><th>Age</th><th>SNR</th><th>Gear</th><th title="The gear this station would recommend for a link: wide / narrow">Rec</th><th>Grid</th><th>Pwr</th><th>Slot</th><th>Flags</th></tr></thead>
+        <tbody id="ohfHeard"></tbody>
+      </table>
+      <p class="muted ohf-empty" id="ohfHeardEmpty">Nobody heard yet. Beacons, datagrams and link frames all land here.</p>
+    </div>
+  </details>
+
+  <details class="compact-section" data-section="files">
+    <summary><span>FILES</span><span id="filesSummary" class="summary-status"></span></summary>
+    <div class="ohf-files">
+      <div class="ohf-link-row">
+        <input id="ohfFileInput" type="file">
+        <button id="ohfFileSend" type="button" disabled title="Send over the reliable file stream of the current link (SHA-256 checked at the other end)">SEND FILE</button>
+        <span id="ohfFileTx" class="muted"></span>
+      </div>
+      <div id="ohfInbox" class="ohf-inbox"></div>
+      <small class="muted">Files arrive over a link only. Received files stay in this tab until it is closed — download them from the list.</small>
+    </div>
+  </details>
+
+  <details class="compact-section" data-section="settings" id="ohfSettingsSection">
+    <summary><span>SETTINGS</span><span id="settingsSummary" class="summary-status"></span></summary>
+    <div class="settings">
+      <p class="settings-group-title">Transmit</p>
+      <label class="power-field" id="ohfRfPowerField">TRX RF power
+        <span class="power-row">
+          <input id="ohfRfPercent" type="number" min="1" max="100" step="1" inputmode="numeric">
+          <span class="power-unit">%</span>
+          <b id="ohfRfPercentWatts">--</b>
+          <button id="ohfRfPercentSet" type="button">SET</button>
+        </span>
+        <small>Written to the radio when this page opens and after the link returns.
+               Turning the knob on the radio stops that until the next SET.</small>
+        <small id="ohfRfPercentState" class="power-mismatch" hidden></small>
+      </label>
+      <label>500 Hz only
+        <input id="ohfNarrowOnly" type="checkbox">
+        <small>G0 and N1–N3 only (≤500 Hz). Use it where the band plan does not allow 2.8 kHz data. Locked: the page will not go wide until you untick it.</small>
+      </label>
+      <label>Narrow slot
+        <select id="ohfSlot" class="rtty-settings-narrow"></select>
+        <small>Audio carrier for 500 Hz bursts this station sends. 2.8 kHz bursts always sit at 1500 Hz.</small>
+      </label>
+      <label>Datagram gear
+        <select id="ohfDgramGear" class="rtty-settings-narrow"></select>
+        <small>CQ and chat without a link. G1 is the robust wide one, G0 the robust 500 Hz one.</small>
+      </label>
+      <label>Beacon
+        <select id="ohfBeaconMin" class="rtty-settings-narrow"></select>
+        <small>Periodic micro-beacon while no link is up (only when the channel is clear). Grid from SETUP → Identity.</small>
+      </label>
+      <label>Beacon width
+        <input id="ohfBeaconNarrow" type="checkbox">
+        <small>500 Hz beacon (G0) at the narrow slot. Off: 2.8 kHz (G1).</small>
+      </label>
+      <div class="ohf-caps-field">
+        <p class="settings-group-title">Station flags in beacons</p>
+        <div id="ohfCaps" class="ohf-caps"></div>
+      </div>
+      <small class="cal-hint">TX audio level: <b>CAL PLAN</b> in the bar at the top &mdash; shared with RTTY, JTTY, JS8 and WSPR. Keep ALC at zero: the wide gears need a clean transmitter.</small>
+      <details class="settings-advanced" id="ohfSettingsAdvanced">
+        <summary>ADVANCED <span class="settings-advanced-what">link · receiver · queue</span></summary>
+        <div class="settings settings-advanced-body">
+      <label>Highest gear
+        <select id="ohfMaxGear" class="rtty-settings-narrow"></select>
+        <small>The link never adapts above this one. Lower it if peers report a poor EVM from you.</small>
+      </label>
+      <label>Accept links
+        <input id="ohfAccept" type="checkbox">
+        <small>Answer an incoming CONNECT. Off: this station only calls out.</small>
+      </label>
+      <label>Monitor datagrams
+        <input id="ohfMonitor" type="checkbox">
+        <small>Show datagrams between other stations too.</small>
+      </label>
+      <label>ACK anycast
+        <input id="ohfAutoAck" type="checkbox">
+        <small>Answer ACK requests sent to CQ / anycast addresses, not only to this call.</small>
+      </label>
+      <label>Narrow slots RX
+        <input id="ohfNarrowSlots" type="checkbox">
+        <small>Also listen for 500 Hz bursts on the four slots (more CPU; a phone may prefer off).</small>
+      </label>
+      <label>Queue expiry
+        <select id="ohfExpire" class="rtty-settings-narrow"></select>
+        <small>Drop a queued frame that waited this long for a busy channel or TX HOLD.</small>
+      </label>
+        </div>
+      </details>
+    </div>
+    <div id="calField" hidden></div>
+  </details>
+
+</main>
+
+<footer class="js8-page-footer">
+  <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">GitHub</a><span aria-hidden="true">|</span><a href="/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Licenses</a>
+</footer>
+
+<script src="/ports.js"></script>
+<script src="/lan-gate.js?v=75f2464b"></script>
+<script src="/watch-link.js?v=19dc6845"></script>
+<script src="/fw-version.js?v=3485b0fc"></script>
+<script src="/trxnet-peers.js?v=9a2bd921"></script>
+<script src="/station-profile.js?v=e6441027"></script>
+<script src="/station-identity.js?v=a1a20249"></script>
+<script src="/spectrum.js?v=018a722c"></script>
+<script src="/audio-health.js?v=9efe092e"></script>
+<script src="/js8-aud1.js?v=f1390df5"></script>
+<script src="/js8-tx.js?v=1ef8a67d"></script>
+<script src="/icom-models.js?v=175a2bc7"></script>
+<script src="/trx-supply.js?v=121671a1"></script>
+<script src="/js8-presets.js?v=7131988f"></script>
+<script src="/wspr-core.js?v=981ff9bf"></script>
+<script src="/wspr-tx.js?v=20c527f9"></script>
+<script src="/rf-power-auto.js?v=1a8b8766"></script>
+<script src="/tx-gain-cal.js?v=8664a2ed"></script>
+<script src="/tx-gain-cal-ui.js?v=cc5fb2b6"></script>
+<script src="/tx-gain-mod-level.js?v=2113125d"></script>
+<script src="/tx-gain-plan.js?v=7846c688"></script>
+<script src="/tx-gain-plan-store.js?v=6d5a572b"></script>
+<script src="/tx-mode-powers.js?v=840b843a"></script>
+<script src="/tx-gain-plan-ui.js?v=1200f156"></script>
+<!-- ohf-core/phy/demod/modem: loaded here for TX and as the receiver
+     fallback; the receiver itself runs ohf-modem.js again as a Worker. -->
+<script src="/ohf-core.js?v=9ab9c368"></script>
+<script src="/ohf-phy.js?v=d78c1001"></script>
+<script src="/ohf-demod.js?v=33ad5e7f"></script>
+<script src="/ohf-modem.js?v=d9060fc7"></script>
+<script src="/ohf-zlib.js?v=c18d6027"></script>
+<script src="/ohf-l2.js?v=1e9e29cb"></script>
+<script src="/ohf-link.js?v=5a5eb8c3"></script>
+<script src="/ohf-files.js?v=a8864f3f"></script>
+<script src="/ohf-settings.js?v=9373ba4d"></script>
+<script src="/ohf-scope.js?v=a979c5c2"></script>
+<script src="/ohf-rx.js?v=7c9bf8ec"></script>
+<script src="/ohf-tx.js?v=c0d7cd97"></script>
+<script src="/settings-fold.js?v=b75dee54"></script>
+<script src="/ohf.js?v=f9e20a2b"></script>
+</body>
+</html>

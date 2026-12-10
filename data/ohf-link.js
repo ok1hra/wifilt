@@ -1,0 +1,1432 @@
+// OHF link engine: the half-duplex layer 2 of open-hf-2800 (NT7S, MIT), ported
+// from upstream commit 5ae4fb7 modem/open_hf_l2/{link_engine,acm,tx_quality}.py
+// and callsign.StationIDTracker. 1-RTT CONNECT/CONN_ACK, CONN_BUSY, IR-HARQ
+// repair (RV0 -> RV1 -> RV2 -> RV3), ACM over the wide and narrow ladders,
+// multiplexed reliable streams (URGENT preempts bulk) with DATA_BURST
+// aggregation and selective SACK, STREAM_RESUME, connectionless DGRAMs with
+// stateless 1-shot ACK, micro-beacons, the heard list, listen-before-talk and
+// the 10-minute station ID.
+//
+// Upstream runs this in a thread around a blocking transmit; here tick() is
+// called by the page (every 50 ms) and awaits the backend's transmit Promise,
+// so one tick is in flight at a time. Received bursts arrive through
+// handleRx(event) with OhfModem's burst events.
+//
+// Backend (the page; tools/ohf-link-test.js has a simulated one):
+//   transmit(req, gate) -> Promise<{sent, aborted, keyed}>
+//       req: {kind: "burst", wire, gearId, seqNum, rv, carrierHz, label, callsign}
+//          | {kind: "beacon", callsign, narrow, grid, pwrDbm, caps, seqNum, carrierHz}
+//       gate() is called after modulation, right before keying; false = do not key.
+//   isRxActive()     a burst is being received or the channel is busy (LBT)
+//   isBurstActive()  a burst is being received (ignore-busy override still waits for it)
+//   isChannelBusy()  the energy detector alone
+//   dialHz()         VFO in Hz or null
+//   notifyPeerFrameDecoded(), clearHarqEntry(call, seq), clearPeerEntries(call),
+//   abortTx(), isTxActive(), resetBusyBaseline()  (all optional)
+//
+// Regulatory: wifilt stations are attended (an operator on the page), so of
+// upstream's Part 97 policy only what applies everywhere is kept: the narrow
+// ceiling, and no VOICE stream on HF data. Band-plan segments differ per
+// region and stay the operator's call.
+(function (root, factory) {
+  "use strict";
+  if (typeof module === "object" && module.exports) module.exports = factory(require("./ohf-l2.js"));
+  else root.OhfLink = factory(root.OhfL2);
+}(typeof globalThis === "object" ? globalThis : this, function (L) {
+  "use strict";
+
+  const FT = L.FT, STREAM = L.STREAM, CARRIER = 1500;
+
+  // ── ACM (acm.py) ──
+  const gp = (id, narrow, bps, minSnr, upSnr, chunk, subs) => ({gearId: id, narrow, netBps: bps, minSnrDb: minSnr, upshiftSnrDb: upSnr, maxChunkBytes: chunk, maxSubframes: subs});
+  const GEAR_LADDER = [
+    gp("G0", true, 80, -10.0, -99.0, 48, 1), gp("G1", false, 600, -2.0, 0.0, 128, 2), gp("G2", false, 1800, 4.5, 6.5, 256, 4),
+    gp("G3", false, 3600, 10.0, 12.0, 448, 4), gp("G4", false, 5400, 14.5, 16.5, 640, 5), gp("G5", false, 7500, 18.5, 20.5, 832, 5),
+    gp("G6", false, 9000, 21.5, 23.0, 960, 5), gp("G7", false, 10500, 24.0, 25.5, 1080, 6),
+  ];
+  const NARROW_GEAR_LADDER = [gp("G0", true, 80, 0.0, -99.0, 48, 1), gp("N1", true, 240, 5.0, 6.5, 96, 1), gp("N2", true, 480, 10.0, 11.5, 160, 2), gp("N3", true, 720, 14.0, 15.5, 224, 2)];
+  const indexOf = ladder => Object.fromEntries(ladder.map((g, i) => [g.gearId, i]));
+  const GEAR_INDEX = indexOf(GEAR_LADDER), NARROW_GEAR_INDEX = indexOf(NARROW_GEAR_LADDER);
+  const ALL_GEARS = Object.fromEntries([...GEAR_LADDER, ...NARROW_GEAR_LADDER].map(g => [g.gearId, g]));
+  const NARROW_GEARS = new Set(["G0", "N1", "N2", "N3"]);
+  const isNarrowGear = g => NARROW_GEARS.has(String(g).trim().toUpperCase());
+
+  function recommendNarrowGearForSnr(snr, evm) {
+    let eff = Number(snr);
+    if (evm != null && evm < -1.0) eff = Math.min(eff, -evm + 1.5);
+    let best = NARROW_GEAR_LADDER[0].gearId;
+    for (const g of NARROW_GEAR_LADDER) if (eff >= g.upshiftSnrDb) best = g.gearId;
+    return best;
+  }
+
+  function Acm(o) {
+    o = o || {};
+    const initial = o.initialGear || "G2", min = o.minGear || "G0", max = o.maxGear || "G7";
+    this.narrowOnly = Boolean(o.narrowOnly);
+    this.ladder = this.narrowOnly ? NARROW_GEAR_LADDER : GEAR_LADDER;
+    this.indexMap = this.narrowOnly ? NARROW_GEAR_INDEX : GEAR_INDEX;
+    if (this.narrowOnly) {
+      this.minIdx = this.indexMap[min in this.indexMap ? min : "G0"];
+      this.maxIdx = this.indexMap[max in this.indexMap ? max : "N3"];
+      this.currentIdx = Math.max(this.minIdx, Math.min(this.maxIdx, this.indexMap[initial in this.indexMap ? initial : "N1"]));
+    } else {
+      const allowNarrowFallback = o.allowNarrowFallback !== false;
+      this.minIdx = allowNarrowFallback ? this.indexMap[min] : Math.max(1, this.indexMap[min]);
+      this.maxIdx = this.indexMap[max];
+      this.currentIdx = Math.max(this.minIdx, Math.min(this.maxIdx, this.indexMap[initial]));
+    }
+    this.ewmaAlpha = o.ewmaAlpha == null ? 0.35 : o.ewmaAlpha;
+    this.snrEwma = null; this.evmEwma = null; this.consecutiveRv0Acks = 0; this.consecutiveFailures = 0;
+  }
+  Object.defineProperty(Acm.prototype, "currentGear", {get() { return this.ladder[this.currentIdx]; }});
+  Acm.prototype.recommendGearForSnr = function (snr, evm) {
+    let eff = Number(snr);
+    if (evm != null && evm < -1.0) eff = Math.min(eff, -evm + 1.5);
+    let best = this.minIdx;
+    for (let i = this.minIdx; i <= this.maxIdx; i++) if (eff >= this.ladder[i].upshiftSnrDb) best = i;
+    return this.ladder[best].gearId;
+  };
+  Acm.prototype.updateFromFeedback = function (o) {
+    o = o || {};
+    const acked = o.acked !== false, rvUsed = o.rvUsed | 0;
+    if (o.rxSnrDb != null) this.snrEwma = this.snrEwma == null ? Number(o.rxSnrDb) : (1 - this.ewmaAlpha) * this.snrEwma + this.ewmaAlpha * Number(o.rxSnrDb);
+    if (o.rxEvmDb != null && o.rxEvmDb < 0) this.evmEwma = this.evmEwma == null ? Number(o.rxEvmDb) : (1 - this.ewmaAlpha) * this.evmEwma + this.ewmaAlpha * Number(o.rxEvmDb);
+    if (!acked) {
+      this.consecutiveRv0Acks = 0; this.consecutiveFailures++;
+      if (this.consecutiveFailures === 1) { const step = (this.currentIdx - this.minIdx) >= 3 ? 2 : 1; this.currentIdx = Math.max(this.minIdx, this.currentIdx - step); }
+      else if (this.consecutiveFailures === 2 && (this.currentIdx - this.minIdx) > 1) this.currentIdx = Math.min(this.currentIdx - 1, this.minIdx + 1);
+      else this.currentIdx = this.minIdx;
+      return this.currentGear.gearId;
+    }
+    this.consecutiveFailures = 0;
+    if (rvUsed >= 2) { this.consecutiveRv0Acks = 0; this.currentIdx = Math.max(this.minIdx, this.currentIdx - 1); return this.currentGear.gearId; }
+    if (rvUsed === 1) { this.consecutiveRv0Acks = 0; return this.currentGear.gearId; }
+    this.consecutiveRv0Acks++;
+    let target = this.currentIdx;
+    const rec = o.peerRecommendedGear;
+    if (rec != null && rec in this.indexMap) target = this.indexMap[rec];
+    else if (this.snrEwma != null) target = this.indexMap[this.recommendGearForSnr(this.snrEwma, this.evmEwma)];
+    target = Math.max(this.minIdx, Math.min(this.maxIdx, target));
+    if (target < this.currentIdx) { this.currentIdx = target; this.consecutiveRv0Acks = 0; }
+    else if (target > this.currentIdx && this.consecutiveRv0Acks >= 2) {
+      const step = (target - this.currentIdx >= 3 && this.snrEwma != null && this.snrEwma >= this.ladder[this.currentIdx + 2].upshiftSnrDb + 2.0) ? 2 : 1;
+      this.currentIdx = Math.min(target, this.currentIdx + step);
+      this.consecutiveRv0Acks = 0;
+    }
+    return this.currentGear.gearId;
+  };
+
+  // ── § 97.119 ID tracker (callsign.StationIDTracker) ──
+  function IdTracker(maxIntervalSec, now) {
+    this.maxIntervalSec = maxIntervalSec; this.now = now;
+    this.lastId = null; this.lastTx = null; this.txSinceLastId = false; this.idCount = 0;
+  }
+  IdTracker.prototype.recordTx = function (explicitId) {
+    const t = this.now();
+    this.lastTx = t;
+    if (explicitId) { this.lastId = t; this.txSinceLastId = false; this.idCount++; }
+    else { if (this.lastId == null) this.lastId = t; this.txSinceLastId = true; }
+  };
+  IdTracker.prototype.idDuePeriodic = function () { return this.txSinceLastId && this.lastId != null && (this.now() - this.lastId) >= this.maxIntervalSec; };
+  IdTracker.prototype.idDueEot = function () { return this.txSinceLastId; };
+  IdTracker.prototype.secondsUntilDue = function () { return !this.txSinceLastId || this.lastId == null ? this.maxIntervalSec : Math.max(0, this.maxIntervalSec - (this.now() - this.lastId)); };
+
+  // ── transmitter check (tx_quality.py) ──
+  const CLEAN_EVM_DB = -26.0, POOR_EVM_DB = -20.0, MIN_REPORTS_FOR_HINT = 10;
+  const WIDE_GEARS = new Set(["G1", "G2", "G3", "G4", "G5", "G6", "G7"]);
+  function TxQuality() { this.best = null; this.reports = 0; }
+  TxQuality.prototype.record = function (evm, gearId, peer) {
+    if (evm == null || !WIDE_GEARS.has(gearId)) return false;
+    evm = Number(evm);
+    if (!(evm > -64 && evm < 0)) return false;
+    const was = this.best != null && this.best.evmDb <= CLEAN_EVM_DB;
+    this.reports++;
+    if (this.best == null || evm < this.best.evmDb) this.best = {evmDb: evm, peer: peer || null, gearId, utc: new Date().toISOString().slice(0, 19) + "Z"};
+    return !was && this.best.evmDb <= CLEAN_EVM_DB;
+  };
+  TxQuality.prototype.status = function () {
+    const b = this.best, n = this.reports;
+    if (!b) return {state: "no_reports", reports: 0, bestEvmDb: null, hint: null};
+    const out = {state: b.evmDb <= CLEAN_EVM_DB ? "confirmed" : "not_confirmed", reports: n, bestEvmDb: Math.round(b.evmDb * 10) / 10,
+      bestPeer: b.peer, bestGear: b.gearId, bestUtc: b.utc, hint: null};
+    if (out.state === "not_confirmed") {
+      out.hint = n >= MIN_REPORTS_FOR_HINT && b.evmDb > POOR_EVM_DB
+        ? `No peer has measured your signal better than ${POOR_EVM_DB} dB EVM. If the other stations hear you strongly, your transmitter may be distorting: lower the TX audio level (CAL PLAN) or check for RF feedback.`
+        : `Not yet confirmed (needs a peer report of ${CLEAN_EVM_DB} dB EVM or better). Work a strong station.`;
+    }
+    return out;
+  };
+
+  // ── engine constants (link_engine.py) ──
+  const NARROW_SNR_OFFSET_DB = 7.8, NARROW_EST_SNR_FOR_G1_DB = 10.0, NARROW_EST_SNR_FOR_N1_DB = 6.0;
+  const PEER_SILENT_PROBE_SEC = 30.0, PEER_PROBE_ATTEMPTS = 3, CONN_BUSY_COOLDOWN_SEC = 4.0, ID_DROP_RETRY_SEC = 15.0;
+  const DISCONNECT_MAX_HOLD_SEC = 30.0, BUSY_RELEARN_QSY_HZ = 100.0;
+  const SOLO_STREAMS = new Set([STREAM.VOICE, STREAM.IMAGE]);
+  const PROTO = "ohf2800-l2-v3.2";
+
+  const addrEq = (a, b) => Boolean(a && b && a.callsign === b.callsign && a.ssid === b.ssid && a.broadcast === b.broadcast);
+  const fmt = L.formatAddress;
+  const portName = sid => Object.keys(STREAM).find(k => STREAM[k] === sid) || ("port " + sid);
+  const randInt = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+  const concat = (a, b) => { const o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+  const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100, r3 = x => Math.round(x * 1000) / 1000;
+  // Python round() to int: banker's rounding on exact halves
+  const pyRoundInt = x => { const f = Math.floor(x), d = x - f; return d === 0.5 ? (f % 2 === 0 ? f : f + 1) : Math.round(x); };
+
+  function Engine(opts) {
+    opts = opts || {};
+    this.backend = opts.backend;
+    this.now = opts.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000);
+    this.localAddr = L.parseAddress(opts.callsign);
+    this.localAliases = [];
+    this.activeCalledAddr = null;
+    this.capabilities = opts.capabilities ? opts.capabilities.slice() : ["chat", "file", "qso"];
+    this.peerCapabilities = [];
+    this.narrowOnly = Boolean(opts.narrowOnly);
+    this.baseNarrowOnly = this.narrowOnly;
+    this.sessionForcedNarrow = false;
+    this.narrowLocked = opts.narrowLocked == null ? this.narrowOnly : Boolean(opts.narrowLocked);
+    this.ignoreBusy = Boolean(opts.ignoreBusy);
+    this.regulatoryBlocks = 0;
+    this.lastInterrogation = -1e9; this.lastPeerRx = 0; this.busyTxWaitSince = 0; this.idRetryAfter = 0; this.busyCtx = null;
+    this.init = {initialGear: opts.initialGear || "G2", minGear: opts.minGear || "G0", maxGear: opts.maxGear || "G7", controlGear: opts.controlGear || "G1"};
+    this.acm = new Acm({initialGear: this.init.initialGear, minGear: this.init.minGear, maxGear: this.init.maxGear, narrowOnly: this.narrowOnly});
+    this.controlGear = this.narrowOnly && !isNarrowGear(this.init.controlGear) ? "N1" : this.init.controlGear;
+    this.ackTimeoutSec = opts.ackTimeoutSec == null ? 4.0 : Number(opts.ackTimeoutSec);
+    this.maxHarqAttempts = opts.maxHarqAttempts == null ? 5 : opts.maxHarqAttempts | 0;
+    this.maxLinkTimeouts = Math.max(1, opts.maxLinkTimeouts == null ? 3 : opts.maxLinkTimeouts | 0);
+    this.idTracker = new IdTracker(opts.idIntervalSec == null ? 540.0 : Number(opts.idIntervalSec), this.now);
+    this.monitorDgrams = Boolean(opts.monitorDgrams);
+    this.autoAckAnycastDgrams = Boolean(opts.autoAckAnycastDgrams);
+    this.dgramDedupTtlSec = opts.dgramDedupTtlSec == null ? 120.0 : Number(opts.dgramDedupTtlSec);
+
+    this.state = "IDLE"; this.peerAddr = null; this.sessionId = 0; this.lastDisconnectReason = ""; this.connectOriginator = "";
+    this.sessionCarrierHz = CARRIER; this.lastConnectSeq = null; this.acceptInboundConnects = opts.acceptInboundConnects !== false;
+    this.nextSeq = randInt(1, 0xFFFF); this.beaconSeq = 0; this.inFlight = null; this.retrySubframes = [];
+    this.busyReplySent = new Map(); this.consecutiveLinkTimeouts = 0; this.streams = new Map(); this.rxDeliveredSeqs = new Map();
+    this.pendingControl = []; this.pendingDgrams = []; this.pendingBeacons = [];
+    this.busyHoldStarted = 0; this.busyHoldLogged = 0; this.busyHoldItems = [];
+    this.txHold = false; this.txExpireSec = Engine.normalizeTxExpire(opts.txExpireSec);
+    this.txHistory = []; this.txEventSeq = 0; this.activeTxItem = null;
+    this.recentAckReqDgrams = new Map(); this.txQuality = new TxQuality(); this.rxDgramDedup = new Map(); this.heard = new Map();
+    this.beaconCfg = {enabled: false, grid: "", pwrDbm: 37, caps: 0, intervalSec: 0, narrow: true, carrierHz: CARRIER, nextTx: 0};
+
+    this.lastRxSnrDb = null; this.lastRxEvmDb = null; this.lastRxCfoHz = 0; this.lastHumHz = 0; this.lastDelaySpreadMs = 0; this.lastCoherence = 0;
+    this.framesTx = 0; this.framesRx = 0; this.harqRepairsTx = 0; this.harqRepairsRx = 0; this.bytesTxApp = 0; this.bytesRxApp = 0; this.bytesTxWire = 0;
+
+    this.on = {};   // streamData, dgramRx, dgramAck, beaconRx, spotRx, stateChange, status, streamResumeReq, ptt, trace, txItem, rxFrame
+    this.ticking = false; this.stopping = false;
+  }
+  Engine.normalizeTxExpire = v => { const n = Number(v); return !Number.isFinite(n) || n <= 0 ? 0 : Math.max(1, n); };
+  const E = Engine.prototype;
+
+  E.emit = function (name, ...args) { const f = this.on[name]; if (f) { try { f(...args); } catch (e) { this.trace("[ERR] callback " + name + ": " + e); } } };
+  E.trace = function (msg) { const f = this.on.trace; if (f) f(msg); };
+  E.emitStatus = function () { if (this.on.status) this.emit("status", this.getStatus()); };
+  E.emitState = function () { this.emit("stateChange", this.state, this.peerAddr ? fmt(this.peerAddr) : null); this.emitStatus(); };
+  E.b = function (name, ...args) { const f = this.backend && this.backend[name]; return typeof f === "function" ? f.apply(this.backend, args) : undefined; };
+  E.dial = function () { const d = this.b("dialHz"); return d && d > 0 ? Number(d) : null; };
+
+  E.setRegisteredCallsigns = function (calls) {
+    const parsed = [], seen = new Set();
+    for (const raw of calls) {
+      const tok = String(raw).trim().toUpperCase();
+      if (!tok) continue;
+      let a; try { a = L.parseAddress(tok); } catch (_e) { continue; }
+      if (a.broadcast) continue;
+      const k = a.callsign + "-" + a.ssid;
+      if (!seen.has(k)) { seen.add(k); parsed.push(a); }
+    }
+    if (!parsed.length) return [];
+    this.localAddr = parsed[0]; this.localAliases = parsed.slice(1);
+    this.emitStatus();
+    return parsed.map(fmt);
+  };
+  E.isAddressedToUs = function (dst) {
+    if (dst.callsign === this.localAddr.callsign && dst.ssid === this.localAddr.ssid) return true;
+    return this.localAliases.some(a => dst.callsign === a.callsign && dst.ssid === a.ssid);
+  };
+  E.sessionLocalAddr = function () { return this.activeCalledAddr || this.localAddr; };
+
+  E.stop = function () {
+    this.stopping = true;
+    if (this.b("isTxActive")) this.b("abortTx");
+    this.clearTxQueue("modem stopped");
+  };
+  E.start = function () { this.stopping = false; };
+
+  // ── session primitives ──
+  E.resetSessionState = function (keepQueued) {
+    const oldPeer = this.peerAddr;
+    this.inFlight = null; this.retrySubframes = []; this.rxDeliveredSeqs.clear(); this.consecutiveLinkTimeouts = 0; this.busyTxWaitSince = 0;
+    this.sessionId = 0; this.peerCapabilities = []; this.lastConnectSeq = null;
+    if (oldPeer) this.b("clearPeerEntries", oldPeer.callsign);
+    for (const st of this.streams.values()) {
+      st.txOffset = 0; st.txAckedOffset = 0; st.rxOffset = 0; st.rxClosed = false; st.rxFinOffset = null; st.rxEpoch = 0; st.txEpoch = 0;
+      st.rxOoo.clear();
+      if (!keepQueued) st.txBuf = new Uint8Array(0);
+      if (!st.txBuf.length) st.txClosed = false;
+    }
+  };
+  E.goIdle = function (reason) {
+    this.resetSessionState();
+    if (reason != null) this.lastDisconnectReason = reason;
+    this.state = "IDLE"; this.peerAddr = null; this.connectOriginator = ""; this.sessionCarrierHz = CARRIER;
+    this.restoreBaseNarrowMode();
+    this.emitState();
+  };
+  E.forceNarrowSession = function () {
+    this.sessionForcedNarrow = true; this.narrowOnly = true;
+    this.acm = new Acm({initialGear: "N1", minGear: "G0", maxGear: "N3", narrowOnly: true});
+    this.controlGear = "N1";
+  };
+
+  E.connect = function (peer, initialGear, carrierHz) {
+    this.restoreBaseNarrowMode();
+    this.resetSessionState(this.peerAddr == null);
+    this.peerAddr = L.parseAddress(peer);
+    this.activeCalledAddr = this.localAddr;
+    this.sessionId = randInt(1, 0xFFFF);
+    this.lastDisconnectReason = ""; this.connectOriginator = "local";
+    this.sessionCarrierHz = carrierHz != null ? Number(carrierHz) : CARRIER;
+    if (Math.abs(this.sessionCarrierHz - CARRIER) > 50 && !this.narrowOnly) this.forceNarrowSession();
+    this.state = "CONNECTING"; this.lastPeerRx = this.now();
+    if (initialGear && isNarrowGear(initialGear) && initialGear !== "G0" && !this.narrowOnly) this.forceNarrowSession();
+    if (initialGear && !(initialGear in this.acm.indexMap)) initialGear = null;
+    if (initialGear) this.acm = new Acm({initialGear, minGear: this.acm.ladder[this.acm.minIdx].gearId, maxGear: this.acm.ladder[this.acm.maxIdx].gearId, narrowOnly: this.narrowOnly});
+    const frame = {ftype: FT.CONNECT, src: this.localAddr, dst: this.peerAddr, seq: this.allocSeq(), sessionId: this.sessionId,
+      flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}),
+      meta: {gear: this.acm.currentGear.gearId, proto: PROTO, comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
+    this.setInFlight(frame, this.controlGear);
+    this.emitState();
+  };
+
+  E.abort = function () {
+    if (this.b("isTxActive")) this.b("abortTx");
+    this.pendingControl = [];
+    this.resetSessionState();
+    this.state = "IDLE"; this.peerAddr = null; this.activeCalledAddr = null; this.connectOriginator = ""; this.sessionCarrierHz = CARRIER;
+    this.restoreBaseNarrowMode();
+    this.emitState();
+  };
+
+  E.setNarrowOnly = function (enabled) {
+    const want = Boolean(enabled);
+    if (!want && this.narrowLocked) { this.regulatoryBlocks++; this.trace("[REGULATORY] Wide mode refused: the narrow-only ceiling is locked (<=500 Hz)."); return false; }
+    this.narrowOnly = want; this.baseNarrowOnly = want; this.sessionForcedNarrow = false;
+    if (want) { this.acm = new Acm({initialGear: "N1", minGear: "G0", maxGear: "N3", narrowOnly: true}); this.controlGear = "N1"; }
+    else { this.acm = new Acm({initialGear: "G2", minGear: "G0", maxGear: "G7"}); this.controlGear = "G1"; }
+    return true;
+  };
+  E.setNarrowLocked = function (locked) {
+    this.narrowLocked = Boolean(locked);
+    if (this.narrowLocked && !this.narrowOnly) this.setNarrowOnly(true);
+  };
+  E.restoreBaseNarrowMode = function () {
+    if (!this.sessionForcedNarrow) return;
+    this.sessionForcedNarrow = false; this.narrowOnly = this.baseNarrowOnly;
+    this.acm = new Acm({initialGear: this.init.initialGear, minGear: this.init.minGear, maxGear: this.init.maxGear, narrowOnly: this.narrowOnly});
+    this.controlGear = this.narrowOnly && !isNarrowGear(this.init.controlGear) ? "N1" : this.init.controlGear;
+  };
+
+  E.streamTxUnackedBytes = function (sid) {
+    const st = this.streams.get(sid);
+    const queued = st ? st.txBuf.length : 0;
+    const retry = this.retrySubframes.filter(s => s.streamId === sid).reduce((n, s) => n + s.rawData.length, 0);
+    let inflight = 0;
+    if (this.inFlight) {
+      if (this.inFlight.subframes.length) inflight = this.inFlight.subframes.filter(s => s.streamId === sid).reduce((n, s) => n + s.rawData.length, 0);
+      else if (this.inFlight.frame.ftype === FT.DATA && this.inFlight.frame.streamId === sid) inflight = this.inFlight.rawPayloadLen;
+    }
+    return queued + retry + inflight;
+  };
+
+  E.disconnect = function () {
+    if (!this.peerAddr) { this.state = "IDLE"; return; }
+    this.state = "DISCONNECTING";
+    const frame = {ftype: FT.DISCONNECT, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), sessionId: this.sessionId,
+      flags: L.makeFlags({eotId: true}), meta: {id: `DE ${fmt(this.localAddr)} SK`}};
+    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, false);
+    this.inFlight = null;
+  };
+
+  function newStream(sid, o) {
+    return {streamId: sid, name: o.name || "", compressible: o.compressible !== false, urgent: Boolean(o.urgent),
+      txOffset: o.resumeOffset || 0, txAckedOffset: o.resumeOffset || 0, rxOffset: o.resumeOffset || 0,
+      rxClosed: false, rxFinOffset: null, rxEpoch: 0, txClosed: false, txEpoch: 0, txBuf: new Uint8Array(0), rxOoo: new Map()};
+  }
+  E.openStream = function (sid, o) {
+    o = o || {};
+    let st = this.streams.get(sid);
+    if (!st) { st = newStream(sid, o); this.streams.set(sid, st); return st; }
+    st.name = o.name || st.name;
+    if (o.compressible != null) st.compressible = Boolean(o.compressible);
+    if (o.urgent != null) st.urgent = Boolean(o.urgent);
+    const resume = o.resumeOffset | 0;
+    if (resume > 0) { st.txOffset = resume; st.txAckedOffset = resume; st.txClosed = false; }
+    else if (st.txClosed && !st.txBuf.length) { st.txOffset = 0; st.txAckedOffset = 0; st.txClosed = false; st.txEpoch ^= 1; }
+    return st;
+  };
+  E.sendStreamData = function (sid, data, o) {
+    o = o || {};
+    if (sid === STREAM.VOICE) { this.regulatoryBlocks++; throw new Error("the VOICE stream is a phone emission: not sent on HF data"); }
+    let st = this.streams.get(sid);
+    if (!st) st = this.openStream(sid, {compressible: o.compressible == null ? true : o.compressible, urgent: o.urgent == null ? false : o.urgent});
+    else if (st.txClosed && !st.txBuf.length && this.streamTxUnackedBytes(sid) === 0) { st.txOffset = 0; st.txAckedOffset = 0; st.txClosed = false; st.txEpoch ^= 1; }
+    if (o.urgent != null) st.urgent = Boolean(o.urgent);
+    if (o.compressible != null) st.compressible = Boolean(o.compressible);
+    st.txBuf = concat(st.txBuf, data instanceof Uint8Array ? data : Uint8Array.from(data));
+    if (o.fin) st.txClosed = true;
+    return st.txBuf.length;
+  };
+  E.requestStreamResume = function (sid, rxOffset) {
+    if (!this.peerAddr) return;
+    const st = this.openStream(sid);
+    st.rxOffset = rxOffset;
+    const frame = {ftype: FT.STREAM_RESUME, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), streamId: sid, sessionId: this.sessionId,
+      meta: {rx_offset: rxOffset | 0}};
+    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, true);
+  };
+
+  // Connectionless FEC-only datagram. opts: {gearId, streamId, seq, rv, ackReq, carrierHz, backoffMs}
+  E.sendDatagram = function (dstCall, payload, o) {
+    o = o || {};
+    const g = String(o.gearId || this.controlGear).toUpperCase();
+    const cHz = o.carrierHz != null && isNarrowGear(g) ? Number(o.carrierHz) : CARRIER;
+    const sid = o.streamId | 0;
+    if (sid === STREAM.VOICE) { this.regulatoryBlocks++; throw new Error("the VOICE stream is a phone emission: not sent on HF data"); }
+    if (this.narrowLocked && !isNarrowGear(g)) { this.regulatoryBlocks++; throw new Error(`wide gear ${g} blocked: the narrow-only ceiling is locked`); }
+    const dst = L.parseAddress(dstCall);
+    const seq = o.seq != null ? (o.seq & 0xFFFF) : this.allocSeq();
+    const rv = Math.max(0, Math.min(3, o.rv | 0));
+    const frame = {ftype: FT.DGRAM, src: this.localAddr, dst, seq, streamId: sid, flags: L.makeFlags({eotId: true, ackReq: Boolean(o.ackReq), rv}),
+      payload: payload instanceof Uint8Array ? payload : Uint8Array.from(payload)};
+    const ctx = this.txContext();
+    this.pendingDgrams.push({frame, gearId: g, rv, carrierHz: cHz, readyAt: this.now() + Math.max(0, Number(o.backoffMs) || 0) / 1000,
+      heldSince: null, ctxDialHz: ctx.dial, ctxIgnoreBusy: ctx.ignore, ctxNarrow: ctx.narrow});
+    this.recordTxItem("queued", {kind: "DGRAM/" + portName(sid), seq, gear: g, size: frame.payload.length});
+    if (o.ackReq) this.recentAckReqDgrams.set(seq, {t: this.now(), gearId: g});
+    return seq;
+  };
+  E.cancelPendingDgrams = function () {
+    const removed = this.pendingDgrams; this.pendingDgrams = [];
+    for (const d of removed) this.dropPendingItem(d, "canceled", "canceled by operator", this.now());
+    return removed.length;
+  };
+  E.setMonitorDgrams = function (on) { if (Boolean(on) !== this.monitorDgrams) { this.monitorDgrams = Boolean(on); this.emitStatus(); } };
+  E.setIgnoreBusy = function (on) {
+    const changed = Boolean(on) !== this.ignoreBusy;
+    this.ignoreBusy = Boolean(on);
+    this.trace(`[BUSY] Operator override ${on ? "ON: listen before transmitting!" : "OFF"}` + (changed ? "" : " (already set)"));
+    if (changed) this.emitStatus();
+    return true;
+  };
+
+  E.queuedTxItems = function () {
+    const items = [];
+    for (const d of this.pendingDgrams) items.push(`DGRAM/${portName(d.frame.streamId)} seq=${d.frame.seq} gear=${d.gearId}`);
+    for (let i = 0; i < this.pendingBeacons.length; i++) items.push("BEACON");
+    for (const c of this.pendingControl) items.push(`CTRL/${L.FT_NAME[c.frame.ftype]} seq=${c.frame.seq} gear=${c.gearId}`);
+    if ((this.state === "CONNECTING" || this.state === "CONNECTED") &&
+        ((this.inFlight && !this.inFlight.isProbe) || this.retrySubframes.length || [...this.streams.values()].some(s => s.txBuf.length))) {
+      const what = this.inFlight ? L.FT_NAME[this.inFlight.frame.ftype] : "DATA";
+      items.push(`${what} (link with ${this.peerAddr ? fmt(this.peerAddr) : "peer"})`);
+    }
+    return items;
+  };
+
+  E.trackBusyHold = function (now, held) {
+    const queued = held || this.busyHoldStarted > 0 ? this.queuedTxItems() : [];
+    const holding = held && queued.length > 0;
+    if (holding && this.busyHoldStarted <= 0) {
+      this.busyHoldStarted = now; this.busyHoldLogged = now; this.busyHoldItems = queued;
+      this.busyHoldLog("TX held by BUSY", 0, queued);
+    } else if (holding && now - this.busyHoldLogged >= 5.0) {
+      this.busyHoldLogged = now; this.busyHoldItems = queued;
+      this.busyHoldLog("TX still held by BUSY", now - this.busyHoldStarted, queued);
+    } else if (!holding && this.busyHoldStarted > 0) {
+      const heldSec = now - this.busyHoldStarted;
+      const reason = held ? "nothing queued any more" : (this.ignoreBusy ? "released by operator override" : "channel clear");
+      const items = this.busyHoldItems;
+      this.busyHoldStarted = 0; this.busyHoldItems = [];
+      this.busyHoldLog(`TX hold ended (${reason})`, heldSec, items);
+    }
+  };
+  E.busyHoldLog = function (what, heldSec, items) {
+    const desc = items.slice(0, 4).join("; ") + (items.length > 4 ? `; +${items.length - 4} more` : "");
+    this.trace(`[BUSY] ${what}: ${desc} — held ${heldSec.toFixed(1)}s, override ${this.ignoreBusy ? "on" : "off"}`);
+  };
+  E.busyHoldStatus = function () {
+    if (this.busyHoldStarted <= 0) return {txWaitingBusy: false, txWaitingDesc: null, txWaitingSec: null};
+    const q = this.queuedTxItems();
+    return {txWaitingBusy: true, txWaitingDesc: (q.slice(0, 3).join("; ") + (q.length > 3 ? `; +${q.length - 3} more` : "")) || null,
+      txWaitingSec: r1(Math.max(0, this.now() - this.busyHoldStarted))};
+  };
+
+  E.checkBusyContext = function () {
+    const dial = this.dial(), narrow = this.narrowOnly, prev = this.busyCtx;
+    if (!prev) { this.busyCtx = {dial, narrow}; return; }
+    let pDial = prev.dial;
+    if (pDial == null && dial != null) { pDial = dial; this.busyCtx = {dial, narrow: prev.narrow}; }
+    const moved = dial != null && pDial != null && Math.abs(dial - pDial) >= BUSY_RELEARN_QSY_HZ;
+    if (moved || narrow !== prev.narrow) {
+      this.busyCtx = {dial: dial != null ? dial : pDial, narrow};
+      this.b("resetBusyBaseline");
+      this.trace(`[BUSY] ${moved ? `QSY ${(pDial / 1e6).toFixed(4)} -> ${(dial / 1e6).toFixed(4)} MHz` : "mode changed (wide/narrow)"}: relearning the noise baseline`);
+    }
+  };
+  E.txContext = function () { return {dial: this.dial(), ignore: this.ignoreBusy, narrow: this.narrowOnly}; };
+
+  E.queueControl = function (frame, gearId, carrierHz, sessionBound) {
+    const ctx = this.txContext();
+    this.pendingControl.push({frame, gearId, carrierHz: Number(carrierHz), sessionBound: Boolean(sessionBound), heldSince: null,
+      ctxDialHz: ctx.dial, ctxIgnoreBusy: ctx.ignore, ctxNarrow: ctx.narrow, isControl: true});
+    this.txEventSeq++;
+  };
+
+  E.recordTxItem = function (state, o) {
+    const rec = {utc: new Date().toISOString().slice(11, 19) + "Z", state, itemKind: o.kind, seq: o.seq | 0, gear: o.gear, bytes: o.size | 0,
+      heldSec: r1(o.heldSec || 0), durSec: o.durSec == null ? null : r2(o.durSec), reason: o.reason || "", expireSec: this.txExpireSec > 0 ? this.txExpireSec : null};
+    this.txHistory.push(rec);
+    if (this.txHistory.length > 200) this.txHistory.splice(0, this.txHistory.length - 200);
+    this.txEventSeq++;
+    this.emit("txItem", rec);
+  };
+
+  E.itemDesc = function (item) {
+    if (item.isBeacon) return {kind: "BEACON", seq: item.seqNum, gear: item.narrow ? "G0" : "G1", size: 0};
+    if (item.isControl) return {kind: "CTRL/" + L.FT_NAME[item.frame.ftype], seq: item.frame.seq, gear: item.gearId, size: (item.frame.payload || []).length};
+    return {kind: "DGRAM/" + portName(item.frame.streamId), seq: item.frame.seq, gear: item.gearId, size: item.frame.payload.length};
+  };
+  E.dropPendingItem = function (item, state, reason, now) {
+    const held = item.heldSince != null ? now - item.heldSince : 0;
+    const d = this.itemDesc(item);
+    if (item.isControl) {
+      if (item.frame.ftype === FT.ID_FRAME) this.idRetryAfter = Math.max(this.idRetryAfter, now + ID_DROP_RETRY_SEC);
+      else if (item.frame.ftype === FT.DISCONNECT && this.state === "DISCONNECTING") this.goIdle();
+    }
+    this.trace(`[TX QUEUE] ${state.toUpperCase()}: ${d.kind} seq=${d.seq} — ${reason}`);
+    this.recordTxItem(state, Object.assign(d, {reason, heldSec: held}));
+  };
+
+  E.serviceTxQueue = function (now, busyHeld) {
+    const blocked = busyHeld || this.txHold, drops = [];
+    const ctx = this.txContext();
+    for (const name of ["pendingDgrams", "pendingBeacons", "pendingControl"]) {
+      const keep = [];
+      for (const item of this[name]) {
+        const isCtrl = Boolean(item.isControl);
+        const itemBlocked = isCtrl ? (this.txHold || (busyHeld && !item.sessionBound)) : blocked;
+        if (item.ctxDialHz == null && ctx.dial != null && item.heldSince == null) item.ctxDialHz = ctx.dial;
+        if (ctx.ignore && !item.ctxIgnoreBusy) item.ctxIgnoreBusy = true;
+        if (itemBlocked && item.heldSince == null) {
+          item.heldSince = now;
+          if (item.ctxDialHz == null) item.ctxDialHz = ctx.dial;
+          item.ctxIgnoreBusy = item.ctxIgnoreBusy || ctx.ignore;
+          item.ctxNarrow = ctx.narrow;
+          if (!isCtrl) this.recordTxItem("waiting", Object.assign(this.itemDesc(item), {reason: this.txHold ? "TX Hold" : "channel busy"}));
+          else this.txEventSeq++;
+        }
+        let state = "", reason = "";
+        if (item.heldSince != null) {
+          const held = now - item.heldSince, timeout = this.txExpireSec;
+          if (timeout > 0 && held >= timeout) { state = "expired"; reason = this.txHold ? `TX Hold / busy for ${timeout.toFixed(0)} s` : `channel stayed busy ${timeout.toFixed(0)} s`; }
+          else if (isCtrl && item.frame.ftype === FT.DISCONNECT && held >= DISCONNECT_MAX_HOLD_SEC) { state = "expired"; reason = `DISCONNECT held ${DISCONNECT_MAX_HOLD_SEC} s; session closed locally`; }
+        }
+        if (!state) {
+          if (item.ctxDialHz != null && ctx.dial != null && Math.abs(ctx.dial - item.ctxDialHz) >= 100) { state = "canceled"; reason = `frequency changed (${(item.ctxDialHz / 1e6).toFixed(4)} -> ${(ctx.dial / 1e6).toFixed(4)} MHz)`; }
+          else if (item.ctxNarrow !== ctx.narrow) { state = "canceled"; reason = "mode changed (wide/narrow)"; }
+          else if (item.ctxIgnoreBusy && !ctx.ignore) { state = "canceled"; reason = "BUSY override turned off"; }
+        }
+        if (state) drops.push([item, state, reason]); else keep.push(item);
+      }
+      this[name] = keep;
+    }
+    for (const [item, state, reason] of drops) this.dropPendingItem(item, state, reason, now);
+    if (drops.length) this.emitStatus();
+  };
+
+  E.setTxHold = function (on) {
+    on = Boolean(on);
+    const changed = on !== this.txHold;
+    this.txHold = on;
+    if (changed) {
+      this.trace(`[TX QUEUE] TX Hold ${on ? "ON: nothing will key; queued items stay pending" : "OFF"}`);
+      if (on && this.b("isTxActive")) { this.b("abortTx"); this.trace("[TX QUEUE] TX Hold aborted the burst in progress and dropped PTT"); }
+    }
+    return this.txHold;
+  };
+
+  E.cancelPendingTx = function (seq, kind) {
+    const now = this.now(), removed = [], nk = kind ? String(kind).trim().toUpperCase() : null;
+    if (seq == null) {
+      removed.push(...this.pendingDgrams, ...this.pendingBeacons, ...this.pendingControl);
+      this.pendingDgrams = []; this.pendingBeacons = []; this.pendingControl = [];
+    } else {
+      const target = seq | 0;
+      if (nk == null || nk.startsWith("DGRAM")) {
+        this.pendingDgrams = this.pendingDgrams.filter(d => {
+          const dk = ("DGRAM/" + portName(d.frame.streamId)).toUpperCase(), ok = nk == null || nk === "DGRAM" || nk === dk;
+          if (d.frame.seq === target && ok && !removed.length) { removed.push(d); return false; }
+          return true;
+        });
+      }
+      if ((nk == null && !removed.length) || nk === "BEACON") {
+        this.pendingBeacons = this.pendingBeacons.filter(b => { if (b.seqNum === target && !removed.length) { removed.push(b); return false; } return true; });
+      }
+      if ((nk == null && !removed.length) || (nk != null && nk !== "BEACON" && !nk.startsWith("DGRAM"))) {
+        this.pendingControl = this.pendingControl.filter(c => {
+          const ck = ("CTRL/" + L.FT_NAME[c.frame.ftype]).toUpperCase(), ok = nk == null || ck === nk;
+          if (c.frame.seq === target && ok && !removed.length) { removed.push(c); return false; }
+          return true;
+        });
+      }
+    }
+    for (const item of removed) this.dropPendingItem(item, "canceled", "canceled by operator", now);
+    if (removed.length) this.emitStatus();
+    return removed.length;
+  };
+  E.clearTxQueue = function (reason) {
+    const now = this.now(), removed = [...this.pendingDgrams, ...this.pendingBeacons, ...this.pendingControl];
+    this.pendingDgrams = []; this.pendingBeacons = []; this.pendingControl = []; this.activeTxItem = null;
+    for (const item of removed) this.dropPendingItem(item, "canceled", reason, now);
+    return removed.length;
+  };
+  E.txQueueStatus = function () {
+    const now = this.now(), pending = [];
+    if (this.activeTxItem) pending.push(Object.assign({}, this.activeTxItem));
+    const add = item => {
+      const d = this.itemDesc(item), held = item.heldSince != null ? now - item.heldSince : 0;
+      pending.push({kind: d.kind, seq: d.seq, gear: d.gear, bytes: d.size, state: item.heldSince != null ? "waiting" : "queued",
+        reason: item.heldSince != null ? (this.txHold ? "TX Hold" : "channel busy") : "", heldSec: r1(held),
+        expiresInSec: this.txExpireSec > 0 && item.heldSince != null ? r1(Math.max(0, this.txExpireSec - held)) : null});
+    };
+    this.pendingDgrams.forEach(add); this.pendingBeacons.forEach(add); this.pendingControl.forEach(add);
+    return {txHold: this.txHold, txExpireSec: this.txExpireSec > 0 ? this.txExpireSec : null, txPending: pending, txHistory: this.txHistory.slice(-50), txEventSeq: this.txEventSeq};
+  };
+
+  E.isTxHeld = function () { return this.ignoreBusy ? Boolean(this.b("isBurstActive")) : Boolean(this.b("isRxActive")); };
+
+  // ── beacons / heard / ID ──
+  E.configureBeacon = function (o) {
+    o = o || {};
+    const iv = Math.max(0, Number(o.intervalSec) || 0);
+    Object.assign(this.beaconCfg, {enabled: iv > 0, grid: String(o.grid || "").trim(), pwrDbm: Math.max(0, Math.min(63, o.pwrDbm == null ? 37 : o.pwrDbm | 0)),
+      caps: (o.caps | 0) & 0xFF, intervalSec: iv, narrow: o.narrow !== false, carrierHz: o.carrierHz == null ? CARRIER : Number(o.carrierHz),
+      nextTx: iv > 0 ? this.now() + iv * (0.9 + 0.2 * Math.random()) : 0});
+    return Object.assign({}, this.beaconCfg);
+  };
+  E.sendBeaconNow = function (o) {
+    o = o || {};
+    this.beaconSeq = (this.beaconSeq + 1) & 0xFF;
+    const narrow = o.narrow != null ? Boolean(o.narrow) : this.beaconCfg.narrow;
+    const ctx = this.txContext();
+    this.pendingBeacons.push({isBeacon: true, grid: String(o.grid != null ? o.grid : this.beaconCfg.grid).trim(),
+      pwrDbm: Math.max(0, Math.min(63, o.pwrDbm != null ? o.pwrDbm | 0 : this.beaconCfg.pwrDbm)), caps: (o.caps != null ? o.caps : this.beaconCfg.caps) & 0xFF,
+      seqNum: this.beaconSeq, narrow, carrierHz: Number(o.carrierHz != null ? o.carrierHz : this.beaconCfg.carrierHz),
+      heldSince: null, ctxDialHz: ctx.dial, ctxIgnoreBusy: ctx.ignore, ctxNarrow: ctx.narrow});
+    this.recordTxItem("queued", {kind: "BEACON", seq: this.beaconSeq, gear: narrow ? "G0" : "G1", size: 0});
+    return this.beaconSeq;
+  };
+  E.getHeard = function (maxAgeSec) {
+    const now = this.now();
+    let items = [...this.heard.values()];
+    if (maxAgeSec != null) items = items.filter(h => now - h.lastSeen <= maxAgeSec);
+    items.sort((a, b) => b.lastSeen - a.lastSeen);
+    return items.map(h => Object.assign({}, h, {ageSec: r1(Math.max(0, now - h.lastSeen))}));
+  };
+  E.sendStationId = function (text) {
+    const dst = this.peerAddr || L.parseAddress("CQ");
+    const frame = {ftype: FT.ID_FRAME, src: this.localAddr, dst, seq: this.allocSeq(), sessionId: this.state === "CONNECTED" ? this.sessionId : 0,
+      flags: L.makeFlags({eotId: true}), meta: {id: text || `DE ${fmt(this.localAddr)} OPEN-HF-2800`}};
+    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, false);
+  };
+  E.recordTxQuality = function (peerEvm, gearId, peer) {
+    if (this.txQuality.record(peerEvm, gearId, peer)) {
+      const st = this.txQuality.status();
+      this.trace(`[TX-CHECK] Transmitter confirmed clean: ${peer} measured ${st.bestEvmDb} dB EVM on ${gearId} (splatter about -31.5 dBc or better)`);
+    }
+  };
+
+  E.getStatus = function () {
+    const dial = this.dial(), g = this.acm.currentGear;
+    const txQ = [...this.streams.values()].reduce((n, s) => n + s.txBuf.length, 0) + this.retrySubframes.reduce((n, s) => n + s.rawData.length, 0);
+    const per = f => Object.fromEntries([...this.streams.entries()].map(([sid, s]) => [String(sid), f(sid, s)]));
+    return Object.assign({
+      callsign: fmt(this.localAddr), state: this.state, peer: this.peerAddr ? fmt(this.peerAddr) : null, sessionId: this.sessionId,
+      lastDisconnectReason: this.lastDisconnectReason, txGear: g.gearId, txBps: g.netBps, narrowOnly: this.narrowOnly, narrowLocked: this.narrowLocked,
+      regulatoryBlocks: this.regulatoryBlocks, channelBusy: Boolean(this.b("isChannelBusy")), ignoreBusy: this.ignoreBusy,
+      sessionCarrierHz: r1(this.sessionCarrierHz), monitorDgrams: this.monitorDgrams, dialFreqHz: dial != null ? r1(dial) : null,
+      rxSnrDb: this.lastRxSnrDb != null ? r2(this.lastRxSnrDb) : null, rxEvmDb: this.lastRxEvmDb != null ? r2(this.lastRxEvmDb) : null,
+      txCheck: this.txQuality.status(), rxCfoHz: r2(this.lastRxCfoHz), humFreqHz: r2(this.lastHumHz), delaySpreadMs: r3(this.lastDelaySpreadMs),
+      dopplerCoherence: r3(this.lastCoherence), txQueueBytes: txQ,
+    }, this.busyHoldStatus(), this.txQueueStatus(), {
+      pendingDgrams: this.pendingDgrams.length, pendingBeacons: this.pendingBeacons.length, heardCount: this.heard.size,
+      inFlightSeq: this.inFlight ? this.inFlight.seq : null, inFlightRv: this.inFlight ? this.inFlight.rv : null,
+      framesTx: this.framesTx, framesRx: this.framesRx, harqRepairsTx: this.harqRepairsTx, harqRepairsRx: this.harqRepairsRx,
+      bytesTxApp: this.bytesTxApp, bytesRxApp: this.bytesRxApp, bytesTxWire: this.bytesTxWire,
+      streamTxAcked: per((_sid, s) => s.txAckedOffset), streamTxQueued: per((_sid, s) => s.txBuf.length), streamTxUnacked: per(sid => this.streamTxUnackedBytes(sid)),
+      capabilities: this.capabilities.slice(), peerCapabilities: this.peerCapabilities.slice(),
+      beaconEnabled: this.beaconCfg.enabled, beaconGrid: this.beaconCfg.grid, beaconIntervalSec: this.beaconCfg.intervalSec,
+      idCount: this.idTracker.idCount, idDueInSec: r1(this.idTracker.secondsUntilDue()), transmitting: this.ticking && Boolean(this.activeTx),
+    });
+  };
+
+  E.isTxIdle = function () {
+    return !this.inFlight && !this.retrySubframes.length && !this.pendingControl.length && !this.pendingDgrams.length && !this.pendingBeacons.length &&
+      [...this.streams.values()].every(s => !s.txBuf.length);
+  };
+
+  E.allocSeq = function () {
+    const s = this.nextSeq;
+    this.nextSeq = (this.nextSeq + 1) & 0xFFFF;
+    if (this.nextSeq === 0) this.nextSeq = 1;
+    return s;
+  };
+
+  E.setInFlight = function (frame, gearId, extra) {
+    extra = extra || {};
+    const wire = L.packFrame(frame), now = this.now();
+    let subs, totalRaw, rawD, finF;
+    if (extra.subframes) {
+      subs = extra.subframes.slice();
+      totalRaw = subs.reduce((n, s) => n + s.rawData.length, 0);
+      rawD = subs.length === 1 ? subs[0].rawData : new Uint8Array(0);
+      finF = subs.length === 1 ? subs[subs.length - 1].wasFin : subs.some(s => s.wasFin);
+    } else { subs = []; totalRaw = extra.rawPayloadLen || 0; rawD = new Uint8Array(0); finF = false; }
+    this.inFlight = {seq: frame.seq, frame, wire, gearId, rv: 0, attempts: 0, lastTxTime: 0, rawPayloadLen: totalRaw, rawData: rawD, wasFin: finF,
+      subframes: subs, nackReady: false, peerHasRv0: false, hadHarqNack: false, createdTime: now, blockedUntil: 0, blockedSince: 0, isProbe: false};
+  };
+
+  // Policy: the narrow ceiling and no VOICE on HF data (see header).
+  E.checkTxAllowed = function (gearId, streamId) {
+    let reason = "";
+    if (this.narrowLocked && !isNarrowGear(gearId)) reason = `Wide gear ${gearId} blocked: the narrow-only ceiling is locked (<=500 Hz).`;
+    else if (streamId === STREAM.VOICE) reason = "The VOICE stream (a phone emission) is not sent on HF data.";
+    if (reason) { this.regulatoryBlocks++; this.trace("[REGULATORY] " + reason); return false; }
+    return true;
+  };
+
+  // -> Promise<boolean sent>
+  E.transmitWire = async function (wire, gearId, seqNum, rv, explicitId, label, carrierHz, streamId, gate) {
+    if (!isNarrowGear(gearId)) carrierHz = CARRIER;
+    let sid = streamId;
+    const lbl = String(label).toUpperCase();
+    if (sid == null && wire.length >= 4 && (lbl === "DATA" || lbl === "DATA_BURST" || lbl === "DGRAM")) sid = wire[3];
+    if (!this.checkTxAllowed(gearId, sid)) return false;
+    if (this.txHold || this.stopping) return false;
+    const slot = Math.abs(carrierHz - CARRIER) > 1 ? ` @${carrierHz.toFixed(0)}Hz` : "";
+    let res;
+    this.activeTx = {label: lbl, seq: seqNum, gearId};
+    const fullGate = () => {
+      if (this.txHold || this.stopping) return false;
+      if (gate && !gate()) return false;
+      if (this.txHold || this.stopping) return false;
+      this.trace(`[TX] ${label} seq=${seqNum} gear=${gearId} rv=${rv}${slot} (${wire.length} B)`);
+      this.emit("ptt", true);
+      return true;
+    };
+    try {
+      res = await this.backend.transmit({kind: "burst", wire, gearId, seqNum, rv, carrierHz, label: lbl, callsign: fmt(this.localAddr)}, fullGate);
+    } finally { this.activeTx = null; }
+    if (!res || !res.sent) { if (res && res.keyed) this.emit("ptt", false); return false; }
+    this.emit("ptt", false);
+    const aborted = this.accountTx(explicitId, res);
+    if (!aborted) { this.bytesTxWire += wire.length; if (rv > 0) this.harqRepairsTx++; }
+    this.emitStatus();
+    return !aborted;
+  };
+  E.accountTx = function (explicitId, res) {
+    if (!res.aborted) { this.framesTx++; this.idTracker.recordTx(explicitId); return false; }
+    if (res.keyed) this.idTracker.recordTx(false);
+    return true;
+  };
+  E.transmitBeacon = async function (bcn, gate) {
+    const gear = bcn.narrow ? "G0" : "G1", carrier = bcn.narrow ? bcn.carrierHz : CARRIER;
+    if (!this.checkTxAllowed(gear, null)) return false;
+    if (this.txHold || this.stopping) return false;
+    let res;
+    this.activeTx = {label: "BEACON", seq: bcn.seqNum, gearId: gear};
+    const fullGate = () => {
+      if (this.txHold || this.stopping) return false;
+      if (gate && !gate()) return false;
+      if (this.txHold || this.stopping) return false;
+      this.trace(`[TX] BEACON seq=${bcn.seqNum} ${bcn.narrow ? "G0/500Hz" : "G1/Wide"} @${carrier.toFixed(0)}Hz grid=${bcn.grid || "-"} pwr=${bcn.pwrDbm}dBm`);
+      this.emit("ptt", true);
+      return true;
+    };
+    try {
+      res = await this.backend.transmit({kind: "beacon", callsign: fmt(this.localAddr), narrow: bcn.narrow, grid: bcn.grid, pwrDbm: bcn.pwrDbm, caps: bcn.caps, seqNum: bcn.seqNum, carrierHz: carrier}, fullGate);
+    } finally { this.activeTx = null; }
+    if (!res || !res.sent) { if (res && res.keyed) this.emit("ptt", false); return false; }
+    this.emit("ptt", false);
+    const aborted = this.accountTx(true, res);
+    this.emitStatus();
+    return !aborted;
+  };
+
+  E.compressSubframe = function (sf) {
+    const st = this.streams.get(sf.streamId);
+    if (!st || st.compressible) return L.compressPayload(sf.rawData);
+    return {bytes: sf.rawData, comp: L.COMP.NONE};
+  };
+  function canShareBurst(chosen, sid, epoch) {
+    for (const sf of chosen) {
+      if (sf.streamId === sid) { if (sf.epoch !== epoch) return false; }
+      else if (SOLO_STREAMS.has(sf.streamId) || SOLO_STREAMS.has(sid)) return false;
+    }
+    return true;
+  }
+  const splitSf = (sf, maxRaw, urgent) => [
+    {streamId: sf.streamId, streamOffset: sf.streamOffset, rawData: sf.rawData.slice(0, maxRaw), wasFin: false, urgent, epoch: sf.epoch},
+    {streamId: sf.streamId, streamOffset: sf.streamOffset + maxRaw, rawData: sf.rawData.slice(maxRaw), wasFin: sf.wasFin, urgent, epoch: sf.epoch},
+  ];
+  E.dataFrame = function (sf, urgent) {
+    const c = this.compressSubframe(sf);
+    return {ftype: FT.DATA, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), streamId: sf.streamId, sessionId: this.sessionId,
+      flags: L.makeFlags({comp: c.comp, fin: sf.wasFin, urgent, txEpoch: sf.epoch}), streamOffset: sf.streamOffset, payload: c.bytes};
+  };
+  E.takeChunk = function (st, maxRaw, urgent) {
+    const raw = st.txBuf.slice(0, maxRaw);
+    st.txBuf = st.txBuf.slice(raw.length);
+    const fin = st.txClosed && !st.txBuf.length, off = st.txOffset;
+    st.txOffset += raw.length; this.bytesTxApp += raw.length;
+    return {streamId: st.streamId, streamOffset: off, rawData: raw, wasFin: fin, urgent, epoch: st.txEpoch};
+  };
+
+  // -> {frame, gearId, chosen} or null (_pick_next_data_frame)
+  E.pickNextDataFrame = function () {
+    if (this.state !== "CONNECTED" || !this.peerAddr) return null;
+    const gear = this.acm.currentGear, maxRaw = gear.maxChunkBytes, maxSubs = Math.max(1, Math.min(L.MAX_BURST_SUBFRAMES, gear.maxSubframes));
+    // 1. URGENT selective retry
+    for (let idx = 0; idx < this.retrySubframes.length; idx++) {
+      let sf = this.retrySubframes[idx];
+      if (!sf.urgent) continue;
+      this.retrySubframes.splice(idx, 1);
+      if (sf.rawData.length > maxRaw) { const [head, tail] = splitSf(sf, maxRaw, true); this.retrySubframes.splice(idx, 0, tail); sf = head; }
+      return {frame: this.dataFrame(sf, true), gearId: gear.gearId, chosen: [sf]};
+    }
+    // 2. URGENT live stream data
+    const urgent = [...this.streams.values()].filter(s => s.urgent && s.txBuf.length).sort((a, b) => a.streamId - b.streamId);
+    if (urgent.length) {
+      const sf = this.takeChunk(urgent[0], maxRaw, true);
+      return {frame: this.dataFrame(sf, true), gearId: gear.gearId, chosen: [sf]};
+    }
+    // 3. bulk + selective retries
+    const chosen = [];
+    while (chosen.length < maxSubs) {
+      if (this.retrySubframes.length) {
+        if (!canShareBurst(chosen, this.retrySubframes[0].streamId, this.retrySubframes[0].epoch)) break;
+        const sf = this.retrySubframes.shift();
+        if (sf.rawData.length > maxRaw) { const [head, tail] = splitSf(sf, maxRaw, sf.urgent); this.retrySubframes.unshift(tail); chosen.push(head); }
+        else chosen.push(sf);
+        continue;
+      }
+      const bulk = [...this.streams.values()].filter(s => !s.urgent && s.txBuf.length && canShareBurst(chosen, s.streamId, s.txEpoch)).sort((a, b) => a.streamId - b.streamId);
+      if (!bulk.length) break;
+      chosen.push(this.takeChunk(bulk[0], maxRaw, false));
+    }
+    if (!chosen.length) return null;
+    if (chosen.length === 1) return {frame: this.dataFrame(chosen[0], chosen[0].urgent), gearId: gear.gearId, chosen};
+    const subs = chosen.map(sf => { const c = this.compressSubframe(sf); return {streamId: sf.streamId, flags: L.makeFlags({comp: c.comp, fin: sf.wasFin, urgent: sf.urgent, txEpoch: sf.epoch}), streamOffset: sf.streamOffset, payload: c.bytes}; });
+    const frame = {ftype: FT.DATA_BURST, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), streamId: chosen[0].streamId, sessionId: this.sessionId,
+      flags: L.makeFlags(), subframes: subs};
+    return {frame, gearId: gear.gearId, chosen};
+  };
+
+  E.rechunkInFlight = function (inf) {
+    const subs = inf.subframes.slice();
+    if (!subs.length) return null;
+    this.retrySubframes = subs.concat(this.retrySubframes);
+    this.inFlight = null;
+    const nxt = this.pickNextDataFrame();
+    if (!nxt) return null;
+    this.setInFlight(nxt.frame, nxt.gearId, {subframes: nxt.chosen});
+    return this.inFlight;
+  };
+
+  E.probeSilentPeer = function () {
+    if (this.state !== "CONNECTED" || !this.peerAddr) return false;
+    if (this.inFlight) return Boolean(this.inFlight.isProbe);
+    if (this.now() - this.lastPeerRx < PEER_SILENT_PROBE_SEC) return false;
+    if (this.retrySubframes.length || [...this.streams.values()].some(s => s.txBuf.length)) return false;
+    const frame = {ftype: FT.DATA, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), streamId: STREAM.RAW_CQ, sessionId: this.sessionId,
+      flags: L.makeFlags(), streamOffset: 0, payload: new Uint8Array(0)};
+    this.setInFlight(frame, this.controlGear);
+    this.inFlight.isProbe = true;
+    this.trace(`[L2] ${fmt(this.peerAddr)} silent — probing before accepting other callers`);
+    return true;
+  };
+
+  // ── the tick (_run_tick) ──
+  E.tick = async function () {
+    if (this.ticking) return;
+    this.ticking = true;
+    try { await this.runTick(); }
+    catch (e) { this.trace("[ERR] L2 loop exception (recovered): " + (e && e.stack || e)); }
+    finally { this.ticking = false; }
+  };
+
+  E.runTick = async function () {
+    this.checkBusyContext();
+    this.trackBusyHold(this.now(), this.isTxHeld());
+    this.serviceTxQueue(this.now(), this.isTxHeld());
+    if (this.txHold || this.stopping) return;
+
+    // 2. periodic ID
+    let now = this.now();
+    if (this.idTracker.idDuePeriodic() && now >= this.idRetryAfter && !this.pendingControl.some(c => c.frame.ftype === FT.ID_FRAME)) this.sendStationId();
+
+    // 3. control frames
+    const ctrl = this.pendingControl.find(c => c.sessionBound || !this.isTxHeld());
+    if (ctrl) {
+      const frm = ctrl.frame;
+      const isId = [FT.ID_FRAME, FT.DISCONNECT, FT.CONNECT, FT.CONN_ACK, FT.CONN_BUSY].includes(frm.ftype);
+      let passed = false, gone = false;
+      const gate = () => {
+        this.serviceTxQueue(this.now(), this.isTxHeld());
+        if (!this.pendingControl.includes(ctrl)) { gone = true; return false; }
+        if (this.stopping || this.txHold || (!ctrl.sessionBound && this.isTxHeld())) { gone = true; return false; }
+        this.pendingControl.splice(this.pendingControl.indexOf(ctrl), 1);
+        this.txEventSeq++; passed = true;
+        return true;
+      };
+      const sent = await this.transmitWire(L.packFrame(frm), ctrl.gearId, frm.seq, 0, isId, L.FT_NAME[frm.ftype], ctrl.carrierHz, null, gate);
+      const heldMid = !sent && !gone && (this.txHold || this.stopping);
+      if (heldMid && passed && !this.stopping) { if (!this.pendingControl.includes(ctrl)) { this.pendingControl.unshift(ctrl); this.txEventSeq++; } }
+      else if (!passed && !gone && !heldMid) { const i = this.pendingControl.indexOf(ctrl); if (i >= 0) { this.pendingControl.splice(i, 1); this.txEventSeq++; } }
+      if (!sent && frm.ftype === FT.ID_FRAME && !this.txHold) this.idRetryAfter = this.now() + 5.0;
+      if (frm.ftype === FT.DISCONNECT && !heldMid && (passed || !gone) && this.state === "DISCONNECTING") this.goIdle();
+      return;
+    }
+
+    // 3b. dead-peer watchdog while the channel stays busy
+    now = this.now();
+    const wantsTx = (this.state === "CONNECTING" || this.state === "CONNECTED") &&
+      ((this.inFlight && !this.inFlight.isProbe) || this.retrySubframes.length > 0 || [...this.streams.values()].some(s => s.txBuf.length));
+    if (wantsTx && this.isTxHeld()) {
+      if (this.busyTxWaitSince <= 0) this.busyTxWaitSince = now;
+      const deadSec = Math.max(this.maxLinkTimeouts * this.ackTimeoutSec * 2.0, this.ackTimeoutSec * 3.0);
+      if (now - this.busyTxWaitSince >= deadSec) {
+        this.trace(`[WATCHDOG] Peer ${this.peerAddr ? fmt(this.peerAddr) : "peer"} unreachable while channel busy for ${(now - this.busyTxWaitSince).toFixed(1)}s — auto-disconnecting to IDLE`);
+        this.goIdle();
+        return;
+      }
+    } else this.busyTxWaitSince = 0;
+
+    if (this.isTxHeld()) return;
+
+    // 4. datagrams
+    const dg = !this.inFlight && this.pendingDgrams.length && now >= this.pendingDgrams[0].readyAt ? this.pendingDgrams[0] : null;
+    if (dg) {
+      const kind = "DGRAM/" + portName(dg.frame.streamId), size = dg.frame.payload.length;
+      let held = 0, started = false, deferred = false, t0 = this.now();
+      const gate = () => {
+        this.serviceTxQueue(this.now(), this.isTxHeld());
+        if (!this.pendingDgrams.includes(dg)) { deferred = true; return false; }
+        if (this.stopping || this.txHold || this.isTxHeld() || this.inFlight) { deferred = true; return false; }
+        this.pendingDgrams.splice(this.pendingDgrams.indexOf(dg), 1);
+        held = dg.heldSince != null ? this.now() - dg.heldSince : 0;
+        this.activeTxItem = {kind, seq: dg.frame.seq, gear: dg.gearId, bytes: size, state: "sending", reason: "", heldSec: r1(held), expiresInSec: null};
+        started = true; t0 = this.now();
+        this.recordTxItem("sending", {kind, seq: dg.frame.seq, gear: dg.gearId, size, heldSec: held});
+        this.emitStatus();
+        return true;
+      };
+      let err = null, sent = false;
+      try { sent = await this.transmitWire(L.packFrame(dg.frame), dg.gearId, dg.frame.seq, dg.rv, true, "DGRAM", dg.carrierHz, null, gate); }
+      catch (e) { err = e; }
+      finally { this.activeTxItem = null; }
+      if (started) {
+        const st = err ? "failed" : (sent ? "sent" : "canceled");
+        const reason = err ? "TX error: " + err : (sent ? "" : (this.txHold ? "aborted by TX Hold" : (this.stopping ? "modem stopped" : "TX aborted")));
+        this.recordTxItem(st, {kind, seq: dg.frame.seq, gear: dg.gearId, size, heldSec: held, durSec: this.now() - t0, reason});
+        this.emitStatus();
+      } else if (!deferred && !this.txHold && !this.stopping) {
+        const i = this.pendingDgrams.indexOf(dg);
+        if (i >= 0) {
+          this.pendingDgrams.splice(i, 1);
+          held = dg.heldSince != null ? this.now() - dg.heldSince : 0;
+          this.recordTxItem("failed", {kind, seq: dg.frame.seq, gear: dg.gearId, size, heldSec: held, reason: err ? "TX error: " + err : "TX not allowed (regulatory)"});
+          this.emitStatus();
+        }
+      }
+      if (err) throw err;
+      return;
+    }
+
+    // 4b. beacons
+    let bcn = null, queued = false;
+    if (!this.inFlight && this.pendingBeacons.length) { bcn = this.pendingBeacons[0]; queued = true; }
+    else if (this.state === "IDLE" && !this.inFlight && this.beaconCfg.enabled && now >= this.beaconCfg.nextTx && !this.b("isRxActive")) {
+      this.beaconCfg.nextTx = now + this.beaconCfg.intervalSec * (0.9 + 0.2 * Math.random());
+      this.beaconSeq = (this.beaconSeq + 1) & 0xFF;
+      bcn = {isBeacon: true, grid: this.beaconCfg.grid, pwrDbm: this.beaconCfg.pwrDbm, caps: this.beaconCfg.caps, seqNum: this.beaconSeq,
+        narrow: this.beaconCfg.narrow, carrierHz: this.beaconCfg.carrierHz};
+    }
+    if (bcn) {
+      const gearB = bcn.narrow ? "G0" : "G1";
+      let held = 0, started = false, deferred = false, t0 = this.now();
+      const gate = () => {
+        this.serviceTxQueue(this.now(), this.isTxHeld());
+        if (queued) {
+          if (!this.pendingBeacons.includes(bcn)) { deferred = true; return false; }
+          if (this.stopping || this.txHold || this.isTxHeld() || this.inFlight) { deferred = true; return false; }
+          this.pendingBeacons.splice(this.pendingBeacons.indexOf(bcn), 1);
+          held = bcn.heldSince != null ? this.now() - bcn.heldSince : 0;
+          this.activeTxItem = {kind: "BEACON", seq: bcn.seqNum, gear: gearB, bytes: 0, state: "sending", reason: "", heldSec: r1(held), expiresInSec: null};
+        } else if (this.stopping || this.txHold || this.b("isRxActive") || this.inFlight) { deferred = true; return false; }
+        started = true; t0 = this.now();
+        if (queued) { this.recordTxItem("sending", {kind: "BEACON", seq: bcn.seqNum, gear: gearB, size: 0, heldSec: held}); this.emitStatus(); }
+        return true;
+      };
+      let err = null, sent = false;
+      try { sent = await this.transmitBeacon(bcn, gate); } catch (e) { err = e; } finally { this.activeTxItem = null; }
+      if (queued) {
+        if (started) {
+          const st = err ? "failed" : (sent ? "sent" : "canceled");
+          const reason = err ? "TX error: " + err : (sent ? "" : (this.txHold ? "aborted by TX Hold" : (this.stopping ? "modem stopped" : "TX aborted")));
+          this.recordTxItem(st, {kind: "BEACON", seq: bcn.seqNum, gear: gearB, size: 0, heldSec: held, durSec: this.now() - t0, reason});
+          this.emitStatus();
+        } else if (!deferred && !this.txHold && !this.stopping) {
+          const i = this.pendingBeacons.indexOf(bcn);
+          if (i >= 0) {
+            this.pendingBeacons.splice(i, 1);
+            held = bcn.heldSince != null ? this.now() - bcn.heldSince : 0;
+            this.recordTxItem("failed", {kind: "BEACON", seq: bcn.seqNum, gear: gearB, size: 0, heldSec: held, reason: err ? "TX error: " + err : "TX not allowed (regulatory)"});
+            this.emitStatus();
+          }
+        }
+      }
+      if (err) throw err;
+      return;
+    }
+
+    // 5. reliable DATA / DATA_BURST, retransmit or time out the frame in flight
+    let toTx = null;
+    if (!this.inFlight) {
+      const nxt = this.pickNextDataFrame();
+      if (nxt) this.setInFlight(nxt.frame, nxt.gearId, {subframes: nxt.chosen});
+    }
+    if (this.inFlight) {
+      let inf = this.inFlight;
+      if (inf.blockedUntil > 0 && now < inf.blockedUntil) { /* back-off after a blocked TX */ }
+      else if (inf.attempts === 0 || inf.nackReady || (now - inf.lastTxTime) >= this.ackTimeoutSec) {
+        const probeLimit = Math.min(PEER_PROBE_ATTEMPTS, this.maxHarqAttempts);
+        const probeFailed = inf.isProbe && inf.attempts >= probeLimit;
+        const dataLike = inf.frame.ftype === FT.DATA || inf.frame.ftype === FT.DATA_BURST;
+        if (probeFailed || inf.attempts >= this.maxHarqAttempts) {
+          this.consecutiveLinkTimeouts++;
+          const minGear = this.acm.ladder[this.acm.minIdx].gearId;
+          const atFloor = !dataLike || inf.gearId === minGear;
+          if (probeFailed || (atFloor && this.consecutiveLinkTimeouts >= this.maxLinkTimeouts)) {
+            this.trace(`[WATCHDOG] Peer ${this.peerAddr ? fmt(this.peerAddr) : "peer"} unresponsive after ${this.consecutiveLinkTimeouts} cycles (tried ${inf.gearId}) — auto-disconnecting to IDLE`);
+            this.goIdle("timeout");
+            return;
+          }
+          const newGear = this.acm.updateFromFeedback({acked: false});
+          const freshSeq = () => { inf.rv = 0; inf.attempts = 0; inf.nackReady = false; inf.peerHasRv0 = false; inf.hadHarqNack = false;
+            inf.frame.seq = this.allocSeq(); inf.seq = inf.frame.seq; inf.wire = L.packFrame(inf.frame); };
+          if (dataLike) {
+            const re = this.rechunkInFlight(inf);
+            if (re) inf = re;
+            else { inf.gearId = newGear; freshSeq(); }
+          } else {
+            inf.gearId = this.consecutiveLinkTimeouts >= (this.maxLinkTimeouts - 1) ? minGear : this.controlGear;
+            freshSeq();
+          }
+        } else if (inf.nackReady) inf.nackReady = false;
+        else if (inf.attempts > 0 && dataLike) {
+          if (!inf.peerHasRv0) inf.rv = inf.rv === 0 ? 3 : 0;
+          else inf.rv = inf.rv >= 2 ? 3 : inf.rv + 1;
+        }
+        if (inf.isProbe && inf.attempts === probeLimit - 1) { inf.gearId = this.acm.ladder[this.acm.minIdx].gearId; inf.rv = 0; }
+        inf.attempts++;
+        inf.lastTxTime = now;
+        const isId = [FT.CONNECT, FT.DISCONNECT, FT.ID_FRAME].includes(inf.frame.ftype);
+        toTx = [inf.wire, inf.gearId, inf.seq, inf.rv, isId, L.FT_NAME[inf.frame.ftype], this.sessionCarrierHz];
+      }
+    }
+    if (toTx) {
+      const sent = await this.transmitWire(toTx[0], toTx[1], toTx[2], toTx[3], toTx[4], toTx[5], toTx[6], null, null);
+      const inf = this.inFlight;
+      if (!sent && inf && inf.seq === toTx[2]) {
+        if (this.txHold || this.stopping) inf.attempts = Math.max(0, inf.attempts - 1);
+        else if (inf.frame.ftype === FT.CONNECT) this.goIdle();
+        else {
+          const nb = this.now();
+          inf.attempts = Math.max(0, inf.attempts - 1);
+          if (inf.blockedSince <= 0) inf.blockedSince = nb;
+          inf.blockedUntil = nb + 0.5;
+          if (nb - inf.blockedSince >= Math.max(this.maxLinkTimeouts * this.ackTimeoutSec * 2.0, 15.0)) {
+            this.trace(`[REGULATORY] Session with ${this.peerAddr ? fmt(this.peerAddr) : "peer"} aborted: TX remained blocked for ${(nb - inf.blockedSince).toFixed(1)}s`);
+            this.goIdle();
+          }
+        }
+      } else if (inf && inf.seq === toTx[2]) {
+        inf.blockedUntil = 0; inf.blockedSince = 0;
+        inf.lastTxTime = this.now();   // the ACK timer runs from the end of our own burst
+      }
+    }
+  };
+
+  // ── replies ──
+  E.replyAndRecGear = function (rx, useNarrow, wideReply) {
+    let est = rx.snrDb, evm = rx.evmDb;
+    const heardNarrow = Boolean(rx.header && rx.header.narrow);
+    if (useNarrow) {
+      if (!heardNarrow) { est += NARROW_SNR_OFFSET_DB; evm -= NARROW_SNR_OFFSET_DB; }
+      if (est < NARROW_EST_SNR_FOR_N1_DB) return ["G0", "G0"];
+      return ["N1", recommendNarrowGearForSnr(est, evm)];
+    }
+    if (heardNarrow) {
+      if (est < NARROW_EST_SNR_FOR_G1_DB) return ["G0", "G0"];
+      est -= NARROW_SNR_OFFSET_DB; evm += NARROW_SNR_OFFSET_DB;
+    }
+    return [wideReply, this.acm.recommendGearForSnr(est, evm)];
+  };
+  E.sendSack = function (dst, o) {
+    const rx = o.rx, useNarrow = o.replyNarrow == null ? this.narrowOnly : Boolean(o.replyNarrow);
+    const fastOk = rx.snrDb >= 8.0 && this.acm.maxIdx >= 2 && !(rx.header && rx.header.narrow);
+    const [ackGear, recGear] = this.replyAndRecGear(rx, useNarrow, fastOk ? "G2" : this.controlGear);
+    const meta = {ackSeq: o.ackSeq | 0, ok: Boolean(o.ok), nextRv: o.nextRv | 0, subCount: o.subCount | 0, snr: r1(rx.snrDb), evm: r1(rx.evmDb), recGear};
+    if (o.ackBitmap != null) meta.ackBitmap = o.ackBitmap & 0xFFFF;
+    const sessionId = (o.sessionId | 0) & 0xFFFF;
+    const sack = {ftype: FT.SACK, src: this.sessionLocalAddr(), dst, seq: this.allocSeq(), sessionId, flags: L.makeFlags({narrow: useNarrow}), meta};
+    const bound = sessionId !== 0 || (this.state === "CONNECTED" && addrEq(this.peerAddr, dst));
+    this.queueControl(sack, ackGear, o.carrierHz == null ? CARRIER : Number(o.carrierHz), bound);
+  };
+
+  // _deliver_stream_subframe_locked -> [[sid, off, chunk, fin]]
+  E.deliverSubframe = function (o) {
+    const key = o.seq + ":" + o.subIdx;
+    if (this.rxDeliveredSeqs.has(key)) return [];
+    let raw;
+    try { raw = L.decompressPayload(o.payload, o.comp); } catch (_e) { return []; }
+    this.rxDeliveredSeqs.set(key, true);
+    if (this.rxDeliveredSeqs.size > 1024) { const keep = [...this.rxDeliveredSeqs.keys()].slice(-512); this.rxDeliveredSeqs = new Map(keep.map(k => [k, true])); }
+    const st = this.streams.get(o.streamId) || this.openStream(o.streamId, {urgent: o.urgent});
+    let off = o.streamOffset;
+    const ep = o.txEpoch & 1;
+    if (st.rxClosed) {
+      if (ep === st.rxEpoch) return [];
+      st.rxOffset = 0; st.rxClosed = false; st.rxFinOffset = null; st.rxOoo.clear(); st.rxEpoch = ep;
+    }
+    if (o.fin) { const end = off + raw.length; st.rxFinOffset = st.rxFinOffset == null ? end : Math.max(st.rxFinOffset, end); }
+    const skip = st.rxOffset - off;
+    if ((skip > 0 && skip < raw.length) || (skip === raw.length && raw.length > 0 && o.fin && !st.rxClosed)) { raw = raw.slice(skip); off = st.rxOffset; }
+    if (off >= st.rxOffset && (raw.length || o.fin)) {
+      if (!st.rxOoo.has(off) || raw.length > st.rxOoo.get(off).length) st.rxOoo.set(off, raw);
+    }
+    const delivered = [];
+    while (st.rxOoo.has(st.rxOffset)) {
+      const chunk = st.rxOoo.get(st.rxOffset); st.rxOoo.delete(st.rxOffset);
+      const cur = st.rxOffset;
+      st.rxOffset += chunk.length; this.bytesRxApp += chunk.length;
+      for (const oldOff of [...st.rxOoo.keys()].filter(k => k < st.rxOffset)) {
+        const rest = st.rxOoo.get(oldOff).slice(st.rxOffset - oldOff); st.rxOoo.delete(oldOff);
+        if (rest.length > (st.rxOoo.get(st.rxOffset) || new Uint8Array(0)).length) st.rxOoo.set(st.rxOffset, rest);
+      }
+      const fin = st.rxFinOffset != null && st.rxOffset >= st.rxFinOffset;
+      if (fin) { st.rxClosed = true; st.rxFinOffset = null; }
+      delivered.push([st.streamId, cur, chunk, fin]);
+    }
+    return delivered;
+  };
+
+  E.recordHeardAndSpot = function (srcCall, rx, ftypeName, o) {
+    o = o || {};
+    const nowUtc = new Date().toISOString().slice(0, 19) + "Z", dial = this.dial(), carrier = Number(rx.carrierHz);
+    const rf = dial != null ? dial + carrier + Number(rx.cfoHz) : null;
+    const heardNarrow = Boolean(rx.header && rx.header.narrow);
+    const wideEst = heardNarrow ? rx.snrDb - NARROW_SNR_OFFSET_DB : rx.snrDb, wideEvm = heardNarrow ? rx.evmDb + NARROW_SNR_OFFSET_DB : rx.evmDb;
+    const nEst = heardNarrow ? rx.snrDb : rx.snrDb + NARROW_SNR_OFFSET_DB, nEvm = heardNarrow ? rx.evmDb : rx.evmDb - NARROW_SNR_OFFSET_DB;
+    const recWide = this.narrowOnly ? "G2" : this.acm.recommendGearForSnr(wideEst, wideEvm), recNarrow = recommendNarrowGearForSnr(nEst, nEvm);
+    const gearId = rx.header ? rx.header.gearId : "G0", key = String(srcCall).trim().toUpperCase();
+    const prev = this.heard.get(key);
+    this.heard.set(key, {callsign: key, lastSeenUtc: nowUtc, lastSeen: this.now(), snrDb: r2(rx.snrDb), evmDb: r2(rx.evmDb), cfoHz: r2(rx.cfoHz),
+      carrierHz: r1(carrier), rfFreqHz: rf != null ? r1(rf) : null, gear: gearId, recWideGear: recWide, recNarrowGear: recNarrow,
+      delaySpreadMs: r3(rx.delaySpreadMs), coherence: r3(rx.dopplerCoherence), grid: o.grid || (prev ? prev.grid : ""),
+      pwrDbm: o.pwrDbm != null ? o.pwrDbm : (prev ? prev.pwrDbm : null), caps: o.caps || (prev ? prev.caps : 0), lastFtype: ftypeName,
+      lastDst: o.dst || "", rxCount: prev ? prev.rxCount + 1 : 1, narrow: heardNarrow});
+    const spot = {tsUtc: nowUtc, rxCall: fmt(this.localAddr), src: key, dst: o.dst || "", ftype: ftypeName, streamId: o.streamId == null ? null : o.streamId,
+      gear: gearId, mode: heardNarrow ? "OHF500" : "OHF2800", rfFreqHz: rf != null ? r1(rf) : null, dialFreqHz: dial != null ? r1(dial) : null,
+      carrierHz: r1(carrier), cfoHz: r2(rx.cfoHz), snrDb: r2(rx.snrDb), evmDb: r2(rx.evmDb), delaySpreadMs: r3(rx.delaySpreadMs),
+      coherence: r3(rx.dopplerCoherence), txGrid: o.grid || "", txPwrDbm: o.pwrDbm == null ? null : o.pwrDbm, caps: o.caps || 0};
+    if (o.emitSpot !== false) this.emit("spotRx", spot);
+    return spot;
+  };
+
+  // One decoded burst (an OhfModem "burst" event). Synchronous.
+  E.handleRx = function (rx) {
+    if (!rx.detected || !rx.headerOk || !rx.header) {
+      if (rx.detected) this.trace(`[RX] Hdr=FAIL | CFO=${rx.cfoHz >= 0 ? "+" : ""}${(rx.cfoHz || 0).toFixed(1)}Hz SNR=${(rx.snrDb || 0).toFixed(1)}dB`);
+      return;
+    }
+    const h = rx.header;
+    this.lastRxSnrDb = rx.snrDb; this.lastRxEvmDb = rx.evmDb; this.lastRxCfoHz = rx.cfoHz;
+    this.lastDelaySpreadMs = rx.delaySpreadMs; this.lastCoherence = rx.dopplerCoherence;
+    if (rx.humHz > 0) this.lastHumHz = rx.humHz;
+    if (rx.harqCombined && rx.payloadOk) this.harqRepairsRx++;
+
+    // Case 0: header-only micro-beacon
+    if (h.isBeacon && h.beacon) {
+      this.framesRx++;
+      const b = h.beacon;
+      this.trace(`[RX] BEACON ${h.callsign} (${h.gearId} @${rx.carrierHz.toFixed(0)}Hz seq=${b.beaconSeq}) | grid=${b.grid || "-"} pwr=${b.pwrDbm}dBm | SNR=${rx.snrDb.toFixed(1)}dB`);
+      const spot = this.recordHeardAndSpot(h.callsign, rx, "BEACON", {dst: "BEACON", grid: b.grid, pwrDbm: b.pwrDbm, caps: b.caps, streamId: STREAM.TELEMETRY});
+      this.emit("beaconRx", Object.assign({}, spot, {beaconSeq: b.beaconSeq, capsNames: capsNames(b.caps)}));
+      this.emitStatus();
+      return;
+    }
+
+    // Case A: header OK, payload CRC failed: salvage a partial DATA_BURST, else NACK our peer
+    if (!rx.payloadOk) {
+      if (rx.rawDecoded && rx.rawDecoded.length) {
+        const p = L.unpackPartialBurst(rx.rawDecoded);
+        if (p && p.ackBitmap && p.subCount > 0 && p.frame.seq === h.seqNum) {
+          const ph = p.frame, toUs = this.isAddressedToUs(ph.dst);
+          const sessOk = this.sessionId === 0 || ph.sessionId === this.sessionId;
+          if (toUs && this.state === "CONNECTED" && this.peerAddr && addrEq(ph.src, this.peerAddr) && sessOk) {
+            this.framesRx++; this.consecutiveLinkTimeouts = 0; this.lastPeerRx = this.now(); this.busyTxWaitSince = 0;
+            const slot = this.sessionCarrierHz, sid = this.sessionId, delivered = [];
+            for (const {index, sub} of p.subs) {
+              const f = L.flagView(sub.flags);
+              delivered.push(...this.deliverSubframe({seq: ph.seq, subIdx: index, streamId: sub.streamId, streamOffset: sub.streamOffset, payload: sub.payload,
+                comp: f.comp, fin: f.fin, urgent: f.urgent, txEpoch: f.txEpoch}));
+            }
+            this.b("notifyPeerFrameDecoded");
+            this.b("clearHarqEntry", h.callsign, h.seqNum);
+            const allOk = p.subs.length === p.subCount;
+            this.recordHeardAndSpot(fmt(ph.src), rx, "DATA_BURST", {dst: fmt(ph.dst), streamId: ph.streamId});
+            this.trace(`[RX] DATA_BURST PARTIAL ${fmt(ph.src)}->${fmt(ph.dst)} (${h.gearId} seq=${ph.seq}) salvaged ${p.subs.length}/${p.subCount} -> selective SACK`);
+            this.sendSack(ph.src, {ackSeq: ph.seq, ok: allOk, nextRv: 0, rx, carrierHz: slot, sessionId: sid, ackBitmap: p.ackBitmap, subCount: p.subCount});
+            for (const d of delivered) this.emit("streamData", ...d);
+            this.emitStatus();
+            return;
+          }
+        }
+      }
+      this.recordHeardAndSpot(h.callsign, rx, "HDR_ONLY", {emitSpot: false});
+      this.trace(`[RX] Hdr=OK (${h.callsign} ${h.gearId} seq=${h.seqNum} rv=${rx.rv}) | Pay=CRC_FAIL -> NACK next_rv=${rx.nextRvNeeded} | SNR=${rx.snrDb.toFixed(1)}dB`);
+      const peer = this.state === "CONNECTED" ? this.peerAddr : null;
+      if (peer && h.callsign === peer.callsign)
+        this.sendSack(peer, {ackSeq: h.seqNum, ok: false, nextRv: rx.nextRvNeeded, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId, ackBitmap: 0, subCount: 0});
+      return;
+    }
+
+    // Case B: payload OK -> L2 frame
+    let frame;
+    try { frame = L.unpackFrame(rx.payload); } catch (_e) { return; }
+    this.trace(`[RX] ${L.FT_NAME[frame.ftype]} ${fmt(frame.src)}->${fmt(frame.dst)} (${h.gearId} @${rx.carrierHz.toFixed(0)}Hz seq=${frame.seq} rv=${rx.rv}${rx.harqCombined ? ` HARQ(${rx.harqRvCount}RVs)` : ""}) | SNR=${rx.snrDb.toFixed(1)}dB EVM=${rx.evmDb.toFixed(1)}dB`);
+    let grid = "", pwr = null;
+    if (frame.ftype === FT.DGRAM && frame.streamId === STREAM.TELEMETRY && frame.payload.length) {
+      try { const t = L.cborDecode(frame.payload); if (t && typeof t === "object") { grid = String(t.grid || "").trim(); if ("pwr_dbm" in t) pwr = t.pwr_dbm | 0; } } catch (_e) {}
+    }
+    const spot = this.recordHeardAndSpot(fmt(frame.src), rx, L.FT_NAME[frame.ftype], {dst: fmt(frame.dst), grid, pwrDbm: pwr, streamId: frame.streamId});
+    const toUs = this.isAddressedToUs(frame.dst);
+    this.emit("rxFrame", frame, rx, toUs);
+
+    if (frame.ftype === FT.DGRAM) {
+      if (!toUs && !frame.dst.broadcast && !this.monitorDgrams) return;
+      const now = this.now(), key = fmt(frame.src) + "|" + frame.seq;
+      this.framesRx++;
+      if (this.rxDgramDedup.size > 256) { const cut = now - this.dgramDedupTtlSec; for (const [k, t] of this.rxDgramDedup) if (t < cut) this.rxDgramDedup.delete(k); }
+      const prevT = this.rxDgramDedup.get(key), dup = prevT != null && now - prevT <= this.dgramDedupTtlSec;
+      this.rxDgramDedup.set(key, now);
+      const ackReq = Boolean(frame.flags & L.FLAG.ACK_REQ);
+      if (ackReq && !this.txHold && (toUs || (frame.dst.broadcast && this.autoAckAnycastDgrams))) {
+        this.lastInterrogation = this.now();
+        const forceN = h.narrow || this.narrowOnly || this.narrowLocked;
+        this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, replyNarrow: forceN, carrierHz: rx.carrierHz});
+      }
+      if (!dup) {
+        this.emit("dgramRx", {src: fmt(frame.src), dst: fmt(frame.dst), addressedToUs: toUs, broadcast: frame.dst.broadcast, streamId: frame.streamId,
+          seq: frame.seq, gear: h.gearId, rv: rx.rv, harqCombined: rx.harqCombined, ackReq, snrDb: r2(rx.snrDb), evmDb: r2(rx.evmDb),
+          cfoHz: r2(rx.cfoHz), carrierHz: r1(rx.carrierHz), rfFreqHz: spot.rfFreqHz, delaySpreadMs: r3(rx.delaySpreadMs),
+          coherence: r3(rx.dopplerCoherence), tsUtc: spot.tsUtc, payload: frame.payload, narrow: h.narrow});
+      }
+      this.emitStatus();
+      return;
+    }
+
+    if (!toUs && !frame.dst.broadcast) return;
+    this.framesRx++;
+    const sessMatches = this.sessionId === 0 || frame.sessionId === this.sessionId;
+    const fromPeer = Boolean(this.peerAddr && addrEq(frame.src, this.peerAddr) && (frame.ftype === FT.CONNECT || sessMatches));
+    if (fromPeer) { this.consecutiveLinkTimeouts = 0; this.lastPeerRx = this.now(); this.busyTxWaitSince = 0; this.b("notifyPeerFrameDecoded"); }
+
+    if (frame.ftype === FT.ID_FRAME) { this.emitStatus(); return; }
+
+    if (frame.ftype === FT.CONNECT) {
+      if (!toUs || !this.acceptInboundConnects) return;
+      if (this.txHold) { this.trace(`[TX-HOLD] Ignored inbound CONNECT from ${fmt(frame.src)} while TX Hold is ON`); return; }
+      const rxSlot = h.narrow ? Number(rx.carrierHz) : CARRIER;
+      const meta = frame.meta || {};
+      if ((this.state === "CONNECTED" || this.state === "CONNECTING") && this.peerAddr && !addrEq(frame.src, this.peerAddr)) {
+        if (this.probeSilentPeer()) { this.trace(`[L2] Deferred CONNECT from ${fmt(frame.src)}: probing silent peer ${fmt(this.peerAddr)}`); return; }
+        this.trace(`[L2] Busy (${this.state} with ${fmt(this.peerAddr)}) — rejecting CONNECT from ${fmt(frame.src)} with CONN_BUSY`);
+        const ck = fmt(frame.src), nb = this.now();
+        if (nb - (this.busyReplySent.get(ck) == null ? -1e9 : this.busyReplySent.get(ck)) >= CONN_BUSY_COOLDOWN_SEC) {
+          this.busyReplySent.set(ck, nb);
+          if (this.busyReplySent.size > 64) for (const [k, t] of this.busyReplySent) if (t < nb - 60) this.busyReplySent.delete(k);
+          const forceN = h.narrow || this.narrowOnly || this.narrowLocked;
+          this.lastInterrogation = nb;
+          const [busyGear] = this.replyAndRecGear(rx, forceN, this.controlGear);
+          const bf = {ftype: FT.CONN_BUSY, src: frame.dst, dst: frame.src, seq: this.allocSeq(), sessionId: frame.sessionId,
+            flags: L.makeFlags({eotId: true, narrow: forceN}), meta: {ack_seq: frame.seq, reason: "busy", peer: fmt(this.peerAddr)}};
+          this.queueControl(bf, busyGear, rxSlot, false);
+        }
+        return;
+      }
+      const dupConnect = this.state === "CONNECTED" && this.peerAddr && addrEq(frame.src, this.peerAddr) &&
+        ((frame.sessionId !== 0 && frame.sessionId === this.sessionId) || (frame.sessionId === 0 && this.lastConnectSeq === frame.seq));
+      if (!dupConnect) this.restoreBaseNarrowMode();
+      if (this.narrowOnly || this.narrowLocked || (frame.flags & L.FLAG.NARROW) || (h.narrow && Math.abs(rxSlot - CARRIER) > 50)) {
+        if (!this.narrowOnly) this.forceNarrowSession();
+      }
+      if (!dupConnect) {
+        const crossed = this.state === "CONNECTING" && addrEq(frame.src, this.peerAddr) ? this.sessionId : 0;
+        this.resetSessionState();
+        this.sessionId = frame.sessionId !== 0 ? frame.sessionId : randInt(1, 0xFFFF);
+        if (crossed) this.sessionId = Math.min(this.sessionId, crossed);
+        this.lastDisconnectReason = "";
+      }
+      this.b("notifyPeerFrameDecoded");
+      this.lastInterrogation = this.now(); this.lastPeerRx = this.lastInterrogation;
+      this.peerAddr = frame.src; this.activeCalledAddr = frame.dst; this.connectOriginator = "remote";
+      this.sessionCarrierHz = rxSlot; this.lastConnectSeq = frame.seq; this.state = "CONNECTED";
+      this.peerCapabilities = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+      const [replyGear, recGear] = this.replyAndRecGear(rx, this.narrowOnly, this.controlGear);
+      this.acm.updateFromFeedback({peerRecommendedGear: recGear, acked: true, rvUsed: 0});
+      const reply = {ftype: FT.CONN_ACK, src: this.sessionLocalAddr(), dst: frame.src, seq: this.allocSeq(), sessionId: this.sessionId,
+        flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}),
+        meta: {ack_seq: frame.seq, snr: pyRoundInt(rx.snrDb), evm: pyRoundInt(rx.evmDb), rec_gear: recGear, comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
+      this.queueControl(reply, replyGear, this.sessionCarrierHz, true);
+      this.emitState();
+      return;
+    }
+
+    if (frame.ftype === FT.CONN_BUSY) {
+      if (!toUs) return;
+      const meta = frame.meta || {};
+      const sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
+      const seqOk = !this.inFlight || meta.ack_seq === this.inFlight.seq || (this.sessionId !== 0 && frame.sessionId === this.sessionId);
+      if (this.state === "CONNECTING" && this.peerAddr && addrEq(frame.src, this.peerAddr) && sessOk && seqOk) {
+        const reason = String(meta.reason || "busy"), bp = String(meta.peer || "");
+        this.trace(`[L2] ${fmt(frame.src)} rejected CONNECT (${reason}${bp ? " with " + bp : ""}) — returning to IDLE`);
+        this.goIdle(reason);
+      }
+      return;
+    }
+
+    if (frame.ftype === FT.CONN_ACK) {
+      if (!toUs) return;
+      const meta = frame.meta || {};
+      if (this.state === "CONNECTING" && this.peerAddr && addrEq(frame.src, this.peerAddr) && this.inFlight &&
+          (meta.ack_seq === this.inFlight.seq || (this.sessionId !== 0 && frame.sessionId === this.sessionId))) {
+        if (frame.sessionId !== 0) this.sessionId = frame.sessionId;
+        this.inFlight = null; this.state = "CONNECTED";
+        if ((frame.flags & L.FLAG.NARROW) && !this.narrowOnly) this.forceNarrowSession();
+        this.peerCapabilities = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+        this.acm.updateFromFeedback({rxSnrDb: meta.snr, rxEvmDb: meta.evm, peerRecommendedGear: meta.rec_gear, acked: true, rvUsed: 0});
+        if (meta.rec_gear) this.acm.updateFromFeedback({peerRecommendedGear: meta.rec_gear, acked: true, rvUsed: 0});
+        this.emitState();
+      }
+      return;
+    }
+
+    if (frame.ftype === FT.DISCONNECT) {
+      if (!toUs) return;
+      const sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
+      if (this.state === "IDLE" || !this.peerAddr || !addrEq(frame.src, this.peerAddr) || !sessOk) {
+        this.trace(`[L2] Ignored DISCONNECT from ${fmt(frame.src)} (sid=0x${frame.sessionId.toString(16)}, active=0x${this.sessionId.toString(16)})`);
+        return;
+      }
+      if (this.idTracker.idDueEot()) this.sendStationId(`DE ${fmt(this.localAddr)} 73`);
+      this.goIdle("peer_disconnect");
+      return;
+    }
+
+    if (frame.ftype === FT.STREAM_RESUME) {
+      if (!toUs) return;
+      const rxOff = (frame.meta && frame.meta.rx_offset) | 0;
+      const sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
+      if (this.state !== "CONNECTED" || !this.peerAddr || !addrEq(frame.src, this.peerAddr) || !sessOk) return;
+      const st = this.openStream(frame.streamId);
+      st.txOffset = rxOff; st.txAckedOffset = rxOff; st.txBuf = new Uint8Array(0);
+      this.retrySubframes = this.retrySubframes.filter(s => s.streamId !== frame.streamId);
+      this.emit("streamResumeReq", frame.streamId, rxOff);
+      this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId});
+      return;
+    }
+
+    if (frame.ftype === FT.SACK) {
+      if (!toUs) return;
+      const m = frame.meta || {};
+      const ackSeq = m.ackSeq == null ? -1 : m.ackSeq | 0, ok = Boolean(m.ok), nextRv = m.nextRv | 0, bm = m.ackBitmap | 0, subCount = m.subCount | 0;
+      let dgramAck = null, checkGear = null;
+      const inf = this.inFlight, sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
+      if (inf && inf.seq === ackSeq && this.peerAddr && addrEq(frame.src, this.peerAddr) && sessOk) {
+        const ackOffsets = list => { for (const sf of list) { const st = this.streams.get(sf.streamId); if (st) st.txAckedOffset = Math.max(st.txAckedOffset, sf.streamOffset + sf.rawData.length); } };
+        if (ok) {
+          const rvUsed = inf.attempts > 1 && !inf.hadHarqNack && inf.rv === 3 ? 1 : inf.rv;
+          if (inf.subframes.length) ackOffsets(inf.subframes);
+          else if (inf.frame.ftype === FT.DATA) { const st = this.streams.get(inf.frame.streamId); if (st) st.txAckedOffset = Math.max(st.txAckedOffset, inf.frame.streamOffset + inf.rawPayloadLen); }
+          this.inFlight = null; checkGear = inf.gearId;
+          this.acm.updateFromFeedback({rxSnrDb: m.snr, rxEvmDb: m.evm, peerRecommendedGear: m.recGear, acked: true, rvUsed});
+        } else if (inf.frame.ftype === FT.DATA_BURST && subCount === inf.subframes.length && bm !== 0) {
+          const missing = [];
+          let n = 0;
+          inf.subframes.forEach((sf, i) => { if (bm & (1 << i)) { n++; ackOffsets([sf]); } else missing.push(sf); });
+          if (missing.length) this.retrySubframes = missing.concat(this.retrySubframes);
+          this.inFlight = null; checkGear = inf.gearId;
+          this.trace(`[L2] Partial SACK seq=${ackSeq}: ${n}/${subCount} subframes ACKed, retrying ${missing.length} selectively`);
+          this.acm.updateFromFeedback({rxSnrDb: m.snr, rxEvmDb: m.evm, peerRecommendedGear: m.recGear, acked: true, rvUsed: 1});
+        } else {
+          inf.rv = Math.max(0, Math.min(3, nextRv));
+          inf.peerHasRv0 = inf.rv >= 1; inf.hadHarqNack = true; inf.nackReady = true;
+          if (m.snr != null) this.acm.updateFromFeedback({rxSnrDb: m.snr, rxEvmDb: m.evm, acked: true, rvUsed: inf.rv});
+        }
+      } else if (this.recentAckReqDgrams.has(ackSeq)) {
+        const d = this.recentAckReqDgrams.get(ackSeq); this.recentAckReqDgrams.delete(ackSeq);
+        if (ok) checkGear = d.gearId;
+        dgramAck = {src: fmt(frame.src), ackSeq, ok, snrDb: m.snr, evmDb: m.evm, recGear: m.recGear};
+      }
+      if (checkGear) this.recordTxQuality(m.evm, checkGear, fmt(frame.src));
+      if (dgramAck) this.emit("dgramAck", dgramAck);
+      this.emitStatus();
+      return;
+    }
+
+    if (frame.ftype === FT.DATA || frame.ftype === FT.DATA_BURST) {
+      if (!toUs) return;
+      const sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
+      if (this.state !== "CONNECTED" || !this.peerAddr || !addrEq(frame.src, this.peerAddr) || !sessOk) return;
+      const delivered = [];
+      if (frame.ftype === FT.DATA) {
+        this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId});
+        const f = L.flagView(frame.flags);
+        delivered.push(...this.deliverSubframe({seq: frame.seq, subIdx: -1, streamId: frame.streamId, streamOffset: frame.streamOffset, payload: frame.payload,
+          comp: f.comp, fin: f.fin, urgent: f.urgent, txEpoch: f.txEpoch}));
+      } else {
+        const n = frame.subframes.length;
+        this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId,
+          ackBitmap: n > 0 ? (1 << n) - 1 : 0, subCount: n});
+        frame.subframes.forEach((sf, i) => {
+          const f = L.flagView(sf.flags);
+          delivered.push(...this.deliverSubframe({seq: frame.seq, subIdx: i, streamId: sf.streamId, streamOffset: sf.streamOffset, payload: sf.payload,
+            comp: f.comp, fin: f.fin, urgent: f.urgent, txEpoch: f.txEpoch}));
+        });
+      }
+      for (const d of delivered) this.emit("streamData", ...d);
+      this.emitStatus();
+    }
+  };
+
+  const CAPS = [[0x01, "QRP"], [0x02, "POTA"], [0x04, "SOTA"], [0x08, "IGATE"], [0x10, "BBS"], [0x20, "WINLINK"], [0x40, "WIDE"], [0x80, "SPOTTER"]];
+  function capsNames(caps) { return CAPS.filter(([b]) => caps & b).map(([, n]) => n); }
+
+  return {Engine, Acm, IdTracker, TxQuality, GEAR_LADDER, NARROW_GEAR_LADDER, ALL_GEARS, isNarrowGear, recommendNarrowGearForSnr,
+    capsNames, CAPS, NARROW_SNR_OFFSET_DB, CLEAN_EVM_DB, addrEq};
+}));
