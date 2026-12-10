@@ -286,6 +286,10 @@ function fixtureChecks() {
   return [
     ["the page announced the link with modem.busy", busyMsgs.some(m => m.on === true && m.mode === "OHF"), JSON.stringify(busyMsgs.slice(0, 2))],
     ["tx.prepare is 20 ms paced with a prebuffer", prepares.length > 0 && prepares.every(p => p.packetMs === 20 && p.prebufferSamples > 0), String(prepares.length)],
+    // TX_ULAW at 8/16 kHz takes only whole samples of its rate: every burst is
+    // padded to full 20 ms packets (a bare G4 burst, 36320 at 48 kHz, is not).
+    ["every transmission is a whole number of 20 ms packets", prepares.length > 0 && prepares.every(p => p.samples % 960 === 0),
+      JSON.stringify(prepares.filter(p => p.samples % 960).map(p => p.samples).slice(0, 5))],
   ];
 }
 

@@ -486,6 +486,14 @@ POWER_OFF_MENU = {0xA4: bytes([0x00, 0x73]), 0x98: bytes([0x01, 0x35])}
 BOOT_SECONDS = 3.0
 
 
+def ulaw_decode(byte):
+    """8-bit mu-law (G.711) -> 16-bit signed PCM."""
+    byte = ~byte & 0xFF
+    sign, exponent, mantissa = byte & 0x80, (byte >> 4) & 0x07, byte & 0x0F
+    sample = (((mantissa << 3) + 0x84) << exponent) - 0x84
+    return -sample if sign else sample
+
+
 def ulaw_encode(sample):
     """16-bit signed PCM -> 8-bit mu-law (G.711), as the IC-705 streams."""
     BIAS, CLIP = 0x84, 32635
@@ -515,9 +523,22 @@ class AudioChannel(Channel):
 
     TONE_HZ = 1000
 
-    def __init__(self, ip, verbose, tone=True, rx_stall_ms=0, tx_dump=None):
+    def __init__(self, ip, verbose, tone=True, rx_stall_ms=0, tx_dump=None, rx_udp=0, tx_udp=0):
         super().__init__(ip, AUDIO_PORT, "aud", verbose)
         self.tone = tone
+        # --rx-udp PORT: the RX stream carries what arrives on 127.0.0.1:PORT
+        # (s16le mono PCM at the stream's rate) over a faint noise floor instead
+        # of the tone -- a second station "on the air" for a modem test.
+        # --tx-udp PORT: TX audio from the client, decoded to s16le, goes to
+        # 127.0.0.1:PORT, so that station hears this one.
+        self.rx_sock = None
+        self.rx_queue = bytearray()
+        if rx_udp:
+            self.rx_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.rx_sock.bind(("127.0.0.1", rx_udp))
+            self.rx_sock.setblocking(False)
+        self.tx_udp = tx_udp
+        self.tx_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if tx_udp else None
         # --tx-dump: every TX audio payload byte, appended in arrival order, so
         # a check can compare what reached the radio byte for byte.
         self.tx_dump = open(tx_dump, "ab", buffering=0) if tx_dump else None
@@ -556,6 +577,12 @@ class AudioChannel(Channel):
             self.tx_sizes[size] = self.tx_sizes.get(size, 0) + 1
             if self.tx_dump:
                 self.tx_dump.write(data[0x18:])
+            if self.tx_sock:
+                pcm = struct.pack(f"<{size}h", *(ulaw_decode(b) for b in data[0x18:]))
+                try:
+                    self.tx_sock.sendto(pcm, ("127.0.0.1", self.tx_udp))
+                except OSError:
+                    pass
             return
         self.vlog(f"<- audio len={len(data)}: {hexdump(data)}")
 
@@ -570,12 +597,27 @@ class AudioChannel(Channel):
             self.SAMPLES_PER_PACKET / self.SAMPLE_RATE
 
         payload = bytearray()
-        for _ in range(self.SAMPLES_PER_PACKET):
-            import math
-            value = int(12000 * math.sin(2 * math.pi * self.TONE_HZ *
-                                         self.phase / self.SAMPLE_RATE))
-            payload.append(ulaw_encode(value))
-            self.phase += 1
+        if self.rx_sock:
+            while True:
+                try:
+                    self.rx_queue += self.rx_sock.recv(65536)
+                except (BlockingIOError, OSError):
+                    break
+            n = self.SAMPLES_PER_PACKET
+            have = min(n, len(self.rx_queue) // 2)
+            chunk = struct.unpack(f"<{have}h", bytes(self.rx_queue[:2 * have])) if have else ()
+            del self.rx_queue[:2 * have]
+            for i in range(n):
+                value = (chunk[i] if i < have else 0) + self.rng.randint(-90, 90)
+                payload.append(ulaw_encode(max(-32768, min(32767, value))))
+                self.phase += 1
+        else:
+            for _ in range(self.SAMPLES_PER_PACKET):
+                import math
+                value = int(12000 * math.sin(2 * math.pi * self.TONE_HZ *
+                                             self.phase / self.SAMPLE_RATE))
+                payload.append(ulaw_encode(value))
+                self.phase += 1
 
         # 0x18-byte header. The client checks three things and ignores the rest:
         # the declared length must equal the datagram exactly, the type must not
@@ -608,7 +650,8 @@ class AudioChannel(Channel):
         self.send(bytes(p), "audio")
         self.packets_sent += 1
         if self.packets_sent == 1:
-            self.log(f"-> streaming {self.TONE_HZ} Hz tone, "
+            what = "UDP audio" if self.rx_sock else f"{self.TONE_HZ} Hz tone"
+            self.log(f"-> streaming {what}, "
                      f"{self.SAMPLES_PER_PACKET} samples/packet mu-law")
 
 
@@ -640,6 +683,10 @@ def main():
                         help="print the count of answered CI-V requests every second")
     parser.add_argument("--tx-dump", default=None,
                         help="append every TX audio payload (uLaw) to this file")
+    parser.add_argument("--rx-udp", type=int, default=0,
+                        help="port: RX audio is s16le PCM received on 127.0.0.1:PORT instead of the tone")
+    parser.add_argument("--tx-udp", type=int, default=0,
+                        help="port: TX audio, decoded to s16le PCM, is sent to 127.0.0.1:PORT")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -648,7 +695,8 @@ def main():
                                  args.user, args.password)
         civ = CivChannel(args.ip, args.verbose, args.civ, args.freq, args.mode,
                          args.data, args.mode_file)
-        audio = AudioChannel(args.ip, args.verbose, rx_stall_ms=args.rx_stall, tx_dump=args.tx_dump)
+        audio = AudioChannel(args.ip, args.verbose, rx_stall_ms=args.rx_stall, tx_dump=args.tx_dump,
+                             rx_udp=args.rx_udp, tx_udp=args.tx_udp)
     except OSError as error:
         print(f"cannot bind on {args.ip}: {error}", file=sys.stderr)
         print("hint: ports 50001-50003 may already be taken by a real client",

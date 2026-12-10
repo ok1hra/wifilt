@@ -34,11 +34,15 @@
     return wire;
   }
 
-  // float audio (any peak) -> Int16 with the peak at `peak` (0..1), short silent tail
+  // float audio (any peak) -> Int16 with the peak at `peak` (0..1), short silent
+  // tail, the whole padded to full 20 ms packets: TX_ULAW at the link's rate
+  // (8 or 16 kHz, js8-aud1.js transcodeTxWire) takes only a length that is a
+  // whole number of its samples, and a G4 burst alone (36320 at 48 kHz) is not.
   function toPcm16(audio, peak, tailSamples) {
     let m = 0;
     for (let i = 0; i < audio.length; i++) { const a = Math.abs(audio[i]); if (a > m) m = a; }
-    const g = m > 0 ? (peak * 32767) / m : 0, out = new Int16Array(audio.length + (tailSamples || 0));
+    const length = Math.ceil((audio.length + (tailSamples || 0)) / PACKET) * PACKET;
+    const g = m > 0 ? (peak * 32767) / m : 0, out = new Int16Array(length);
     for (let i = 0; i < audio.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(audio[i] * g)));
     return out;
   }
