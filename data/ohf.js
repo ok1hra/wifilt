@@ -42,7 +42,7 @@
     "ohfRfPowerField", "ohfRfPercent", "ohfRfPercentWatts", "ohfRfPercentSet", "ohfRfPercentState",
     "ohfNarrowOnly", "ohfSlot", "ohfDgramGear", "ohfBeaconMin", "ohfBeaconNarrow", "ohfCaps",
     "ohfMaxGear", "ohfAccept", "ohfMonitor", "ohfAutoAck", "ohfNarrowSlots", "ohfExpire",
-    "ohfTestBurst", "ohfReport", "ohfRxWav",
+    "ohfTestBurst", "ohfReport", "ohfRxWav", "ohfHostPill",
   ]) dom[id] = $(id);
 
   const state = {
@@ -267,6 +267,7 @@
       .onStatus(() => render())
       .onControl(message => {
         if (gainCal && gainCal.running) gainCal.onControl(message);
+        hostLink.control(message);
         render();
       });
     session.onSamples(onSamples);
@@ -413,6 +414,51 @@
     isTxActive: () => ohfTx.busy(),
   };
 
+  // ── host link: a hook for an optional add-on ────────────────────────────
+  // An add-on script (named by /addon-tabs.json, loaded by addon-tabs.js) can
+  // put a host program on top of this page's link engine: it gets the engine
+  // once it exists (and may chain its callbacks, as upstream's own TNC
+  // helpers do), every AUD1 control frame the firmware sends this page, and
+  // a way to send its own. Nothing here knows what the add-on speaks.
+  //
+  //   OhfHostLink.attach({onEngine(engine), onControl(msg)}) -> detach()
+  //   OhfHostLink.engine(create)   the engine; create=true builds it (needs a call)
+  //   OhfHostLink.sendControl(msg) a JSON control frame to the firmware; false if no socket
+  //   OhfHostLink.badge(text)      a pill in the bar (null hides it)
+  //   OhfHostLink.log(text, kind)  a line in the event log
+  //   OhfHostLink.settings()       this page's settings, read-only
+  const hostLink = (() => {
+    const handlers = [];
+    const each = (name, ...args) => {
+      for (const h of handlers.slice()) {
+        if (typeof h[name] !== "function") continue;
+        try { h[name](...args); } catch (error) { txLog(`host link ${name}: ${error.message || error}`, "warn"); }
+      }
+    };
+    const api = {
+      version: 1,
+      attach(h) {
+        if (!h || typeof h !== "object") throw new TypeError("OhfHostLink.attach needs a handler object");
+        handlers.push(h);
+        if (engine && typeof h.onEngine === "function") { try { h.onEngine(engine); } catch (error) { txLog(`host link onEngine: ${error.message || error}`, "warn"); } }
+        return () => { const i = handlers.indexOf(h); if (i >= 0) handlers.splice(i, 1); };
+      },
+      engine: create => (create ? ensureEngine() : engine),
+      sendControl(msg) {
+        if (!session || !session.hello) return false;
+        try { session.sendControl(msg); return true; } catch (_e) { return false; }
+      },
+      badge(text) {
+        dom.ohfHostPill.hidden = !text;
+        dom.ohfHostPill.textContent = text || "";
+      },
+      log: (text, kind) => txLog(String(text), kind || ""),
+      settings: () => Object.assign({}, settings),
+    };
+    window.OhfHostLink = api;
+    return {control: msg => each("onControl", msg), engineUp: () => each("onEngine", engine)};
+  })();
+
   // ── link engine ─────────────────────────────────────────────────────────
 
   let engine = null;
@@ -454,6 +500,7 @@
     };
     applyEngineSettings();
     applyBeacon();
+    hostLink.engineUp();
     return engine;
   }
 

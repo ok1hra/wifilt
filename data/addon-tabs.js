@@ -8,7 +8,36 @@
 //
 // Each becomes an <a class="subtab"> in the page's nav.subtabs, in front of the
 // tab whose href is `before` (or at the end), marked active on its own page.
+//
+// An entry can instead name a script for one page, which an add-on uses to
+// plug into a page's hook (e.g. OhfHostLink on /ohf.html):
+//
+//   {"script": "/x-host.js", "page": "/ohf.html"}
+//
+// It is loaded only there, after the page's own scripts (this file is defer),
+// and fetched with revalidation, so a reflashed add-on is never a stale copy.
 (function () {
+  function addScripts(list) {
+    if (!Array.isArray(list)) return;
+    // /ohf and /ohf.html are the same page (the firmware's short aliases).
+    const norm = x => String(x || "").replace(/\.html$/, "");
+    const here = norm(location.pathname === "/" ? "/index.html" : location.pathname);
+    for (const entry of list) {
+      if (!entry || typeof entry.script !== "string" || !/^\/[\w.-]+\.js$/.test(entry.script)) continue;
+      const pages = Array.isArray(entry.page) ? entry.page : [entry.page];
+      if (!pages.some(p => norm(p) === here)) continue;
+      fetch(entry.script, {cache: "no-cache"})
+        .then(response => (response.ok ? response.text() : ""))
+        .then(text => {
+          if (!text) return;
+          const el = document.createElement("script");
+          el.textContent = text + "\n//# sourceURL=" + entry.script;
+          document.head.appendChild(el);
+        })
+        .catch(() => {});
+    }
+  }
+
   function addTabs(list) {
     const nav = document.querySelector("nav.subtabs");
     if (!nav || !Array.isArray(list)) return;
@@ -32,7 +61,7 @@
 
   fetch("/addon-tabs.json", {cache: "no-cache"})
     .then(response => response.ok ? response.json() : [])
-    .then(addTabs)
+    .then(list => { addTabs(list); addScripts(list); })
     .catch(() => {});
 
   // The TS480 pill at the end of the row (on/off, frequency, mode) when

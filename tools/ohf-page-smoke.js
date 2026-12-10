@@ -13,6 +13,11 @@
 //   node tools/ohf-page-smoke.js
 //   OHF_SMOKE_TRACE=1 node tools/ohf-page-smoke.js   # engine traces of NT7S
 //   OHF_SMOKE_SERVE=1 node tools/ohf-page-smoke.js   # only serve the fixture (port 8790)
+//   OHF_SMOKE_DATA_DIRS=a:b   more page directories, searched before data/
+//                             (as the native build's repeated --data-dir)
+// Control frames: POST /fixture/control sends a JSON frame to the page's AUD1
+// socket; GET /fixture/control-log lists the frames of unknown type the page
+// sent (a host-link add-on's traffic). The station echoes stream 5 back.
 
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto");
 const {spawn} = require("child_process");
@@ -54,7 +59,10 @@ function finish(result) {
 
 // ── the second station ───────────────────────────────────────────────────
 
-const station = {rxQueue: [], pageTx: false, pageTxEndedAt: 0, dgrams: [], files: [], chat: [], txCount: 0, decoded: 0};
+const station = {rxQueue: [], pageTx: false, pageTxEndedAt: 0, dgrams: [], files: [], chat: [], txCount: 0, decoded: 0, stream5: []};
+const dataDirs = (process.env.OHF_SMOKE_DATA_DIRS || "").split(":").filter(Boolean).map(d => path.resolve(d)).concat([data]);
+const pageControl = [];   // frames of unknown type from the page
+let pageSocket = null;
 const to8k = audio48 => {
   const y = D.resampleFftArbitrary({re: Float64Array.from(audio48), im: new Float64Array(audio48.length)}, 48000, RX_RATE).re;
   let m = 0; for (const v of y) m = Math.max(m, Math.abs(v));
@@ -88,6 +96,11 @@ engine.on.dgramRx = e => {
 const fileRx = new F.Receiver(ev => { if (ev.phase === "complete") station.files.push(ev); });
 engine.on.streamData = (sid, off, chunk, fin) => {
   if (sid === L.STREAM.FILE) { fileRx.feed(off, chunk, fin, {peer: "page"}); return; }
+  if (sid === L.STREAM.WINLINK) {   // stream 5: record, echo back with a prefix
+    station.stream5.push(Buffer.from(chunk).toString("latin1"));
+    engine.sendStreamData(L.STREAM.WINLINK, Buffer.concat([Buffer.from("ECHO "), Buffer.from(chunk)]));
+    return;
+  }
   if (sid !== L.STREAM.CHAT) return;
   for (const line of Buffer.from(chunk).toString("utf8").split("\n").filter(Boolean)) {
     station.chat.push(line);
@@ -139,7 +152,8 @@ const server = http.createServer((request, response) => {
   }
   if (url.pathname === "/station") return json({state: engine.state, peer: engine.peerAddr ? L.formatAddress(engine.peerAddr) : null,
     dgrams: station.dgrams, chat: station.chat, files: station.files.map(f => ({name: f.name, size: f.size, shaOk: f.shaOk})),
-    txCount: station.txCount, decoded: station.decoded, gear: engine.acm.currentGear.gearId});
+    txCount: station.txCount, decoded: station.decoded, gear: engine.acm.currentGear.gearId,
+    stream5: station.stream5.join(""), peerCaps: engine.peerCapabilities});
   if (url.pathname === "/txgain.json") return json({v: 1, entries: {}});
   if (url.pathname === "/txgain-plan.json") return json({});
   if (url.pathname === "/trxnet-peers.json") return json([]);
@@ -151,8 +165,13 @@ const server = http.createServer((request, response) => {
   }
   if (url.pathname === "/fixture/profile-posts") return json(profilePosts);
 
-  const file = url.pathname === "/" ? path.join(data, "ohf.html") : path.join(data, path.basename(url.pathname));
-  if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+  if (url.pathname === "/fixture/control" && request.method === "POST")
+    return readBody(body => { if (pageSocket && !pageSocket.destroyed) pageSocket.write(wsFrame(1, body)); json({ok: Boolean(pageSocket)}); });
+  if (url.pathname === "/fixture/control-log") return json(pageControl);
+
+  const name = url.pathname === "/" ? "ohf.html" : path.basename(url.pathname);
+  const file = dataDirs.map(d => path.join(d, name)).find(f => fs.existsSync(f) && fs.statSync(f).isFile());
+  if (file) {
     response.writeHead(200, {"Content-Type": mime[path.extname(file)] || "text/plain"});
     return response.end(fs.readFileSync(file));
   }
@@ -185,6 +204,7 @@ server.on("upgrade", (req, socket) => {
   const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
   socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n");
   const streamId = 40 + wsCount;
+  pageSocket = socket;
   socket.write(wsFrame(1, JSON.stringify({type: "hello", protocol: "AUD1", version: 1, streamId,
     rx: [{kind: "RX_PCM16", sampleRate: RX_RATE}], tx: [{kind: "TX_PCM16", sampleRate: 48000}], maxPayloadBytes: 1920})));
   let seq = 0, first = 0, buf = Buffer.alloc(0);
@@ -216,6 +236,7 @@ server.on("upgrade", (req, socket) => {
         socket.write(wsFrame(1, JSON.stringify({type: "tx-ready", txId: m.txId})));
       } else if (m.type === "tx.abort") { station.pageTx = false; station.pageTxEndedAt = Date.now(); }
       else if (m.type === "modem.busy") busyMsgs.push(m);
+      else if (!/^(rx\.select|session|tx\.|civ\.)/.test(m.type)) pageControl.push(m);
       return;
     }
     if (opcode !== 2) return;
@@ -291,6 +312,28 @@ const PAGE_SCRIPT = `
     check("the OHF sub-tab is the active one", document.querySelector(".subtab-active").getAttribute("href") === "/ohf.html");
     check("my call came from SETUP identity", $("ohfMyCall").textContent === "OK1HRA", $("ohfMyCall").textContent);
     check("the receiver runs in a Worker", OhfPage.receiver.inWorker());
+    // the host-link hook an add-on plugs into (OhfHostLink, data/ohf.js)
+    {
+      const got = [];
+      const detach = OhfHostLink.attach({onControl: m => { if (m.type === "test.host") got.push(m); }, onEngine: e => got.push({engine: !!e})});
+      await fetch("/fixture/control", {method: "POST", body: JSON.stringify({type: "test.host", n: 7})});
+      await sleep(300);
+      check("OhfHostLink hands an add-on the firmware's control frames", got.some(m => m.type === "test.host" && m.n === 7), JSON.stringify(got));
+      check("and the engine, once it exists", got.some(m => m.engine === true) && OhfHostLink.engine() === OhfPage.engine());
+      check("an add-on can send its own control frame", OhfHostLink.sendControl({type: "test.host.reply", n: 8}));
+      await sleep(200);
+      const log = await (await fetch("/fixture/control-log")).json();
+      check("which reaches the firmware", log.some(m => m.type === "test.host.reply" && m.n === 8), JSON.stringify(log));
+      OhfHostLink.badge("HOST 1.2.3.4");
+      const shown = !$("ohfHostPill").hidden && $("ohfHostPill").textContent === "HOST 1.2.3.4";
+      OhfHostLink.badge(null);
+      check("its badge shows and hides in the bar", shown && $("ohfHostPill").hidden);
+      detach();
+      await fetch("/fixture/control", {method: "POST", body: JSON.stringify({type: "test.host", n: 9})});
+      await sleep(300);
+      check("detach stops the frames", !got.some(m => m.n === 9));
+      check("no add-on script is loaded without an add-on", !document.querySelector("script[src*='host']") && !window.OhfHostShim);
+    }
     check("the station's OHF half was adopted at boot", OhfPage.settings().qsoExch === "5NN TEST" && $("ohfQsoProfile").value === "contest" &&
       $("ohfQsoExch").value === "5NN TEST", JSON.stringify(OhfPage.settings()));
     await waitFor(() => /ready 8k/.test($("aud1State").textContent), 5000);
