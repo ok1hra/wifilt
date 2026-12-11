@@ -181,7 +181,9 @@ const menuClick = (id, sel) => evaluate(`(() => { const d = ${D(id)}, m = d.getE
   if (!m.classList.contains('on')) d.getElementById('spotterFilterBtn').click();
   m.querySelector(${JSON.stringify(sel)}).click();
   return m.classList.contains('on'); })()`);
-const menuClose = id => evaluate(`(${D(id)}.body.click(), true)`);
+// A menu closes only on its own button (a click elsewhere leaves it open).
+const menuClose = id => evaluate(`(() => { const d = ${D(id)};
+  if (d.getElementById('spotterMenu').classList.contains('on')) d.getElementById('spotterFilterBtn').click(); return true; })()`);
 const shown = (id, call) => evaluate(`!!${D(id)}.querySelector('#body tr[data-dx=${JSON.stringify(call)}]')`);
 const wsText = id => evaluate(`${D(id)}.getElementById('ws').textContent`);
 const colsClick = (id, c) => evaluate(`(${D(id)}.querySelector('#cols input[data-x=${JSON.stringify(c)}]').click(), true)`);
@@ -215,8 +217,19 @@ async function run() {
   // 2. Keep EU, OC and other/unknown -- ticked one by one, the menu stays open.
   let open = true;
   for (const c of ["NA", "AS", "SA", "AF"]) open = (await menuClick(W, `input[data-spotter-filter="${c}"]`)) && open;
+  const outside = await evaluate(`(() => { const d = ${D(W)}; d.body.click(); d.getElementById('tbl').click();
+    return d.getElementById('spotterMenu').classList.contains('on'); })()`);
   await menuClose(W);
   check("menu: stays open across several ticks", open, "");
+  check("menu: a click outside leaves it open, its own button closes it", outside &&
+    !(await evaluate(`${D(W)}.getElementById('spotterMenu').classList.contains('on')`)), "");
+  const modeMenu = await evaluate(`(() => { const d = ${D(W)}, b = d.getElementById('modeFilterBtn'), m = d.getElementById('modeMenu');
+    b.click(); const names = Array.from(m.querySelectorAll('input[data-mode-filter]')).map(i => i.getAttribute('data-mode-filter'));
+    m.querySelector('input[data-mode-filter="JS8"]').click(); const openAfterTick = m.classList.contains('on');
+    m.querySelector('input[data-mode-filter="JS8"]').click(); b.click();
+    return {names: names.join(','), openAfterTick, closed: !m.classList.contains('on')}; })()`);
+  check("mode menu: JS8, WSPR and JTTY (ionospotter's modes) are listed", /FT4,JS8,WSPR,JTTY/.test(modeMenu.names), modeMenu.names);
+  check("mode menu: stays open after a tick, closes on its button", modeMenu.openAfterTick && modeMenu.closed, JSON.stringify(modeMenu));
   check("label: three kept reads 'Spotter 3', active", (await label(W)) === "Spotter 3" && await active(W), await label(W));
   await until(`${D(E)}.getElementById('spotterFilterBtn').textContent === 'Spotter 3'`, 3000, "the pane to adopt").catch(() => {});
   check("shared: the pane adopted the window's choice", (await conts(E)) === "EU,OC,OTHER", await conts(E));

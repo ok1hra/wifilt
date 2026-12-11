@@ -71,7 +71,8 @@ strongest signals stand out.
 
 ## Filter menus
 
-The column-header buttons open filter menus. A filter that is doing something marks its
+The column-header buttons open filter menus. A menu stays open while you set it and closes
+only when its button is clicked again (or another menu opens). A filter that is doing something marks its
 button; every setting is remembered in the browser. Most filters only hide rows; **Mode**,
 **Spotter** and **×** act on arrival — what they reject never takes one of the 500 slots of
 the list, and changing them is not retroactive. Hiding their column switches them off.
@@ -116,7 +117,7 @@ arrival, shared between instances.
 
 ![Mode filter](../img/dxc-filter-mode.png)
 
-`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JT65`, `JT9`, `BEACON`, *other / unknown*. **Discards**
+`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `JT65`, `JT9`, `BEACON`, *other / unknown*. **Discards**
 non-matching spots on arrival — filtered to RTTY the list holds 500 RTTY spots. Leave *other /
 unknown* ticked unless you mean it: most spots of a human cluster do not state a mode. The
 button's tooltip says how many spots were discarded since **Clear**.

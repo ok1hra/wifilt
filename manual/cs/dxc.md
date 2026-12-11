@@ -69,7 +69,8 @@ signály vyniknou.
 
 ## Nabídky filtrů
 
-Tlačítka v záhlaví sloupců otevírají nabídky filtrů. Filtr, který něco skrývá, své tlačítko
+Tlačítka v záhlaví sloupců otevírají nabídky filtrů. Nabídka zůstane otevřená, dokud ji
+nastavujete, a zavře se až dalším klikem na své tlačítko (nebo otevřením jiné nabídky). Filtr, který něco skrývá, své tlačítko
 označí; vše se pamatuje v prohlížeči. Většina filtrů řádky jen skrývá; **Mode**, **Spotter** a
 **×** působí už při příchodu — co odmítnou, nezabere žádné z 500 míst seznamu, a jejich změna
 nepůsobí zpětně. Skrytí jejich sloupce je vypne.
@@ -114,7 +115,7 @@ příchodu, společné pro obě instance.
 
 ![Filtr druhu provozu](../img/dxc-filter-mode.png)
 
-`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JT65`, `JT9`, `BEACON`, *other / unknown*. Nevyhovující
+`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `JT65`, `JT9`, `BEACON`, *other / unknown*. Nevyhovující
 spoty **zahazuje** už při příchodu — s filtrem na RTTY drží seznam 500 RTTY spotů. *Other /
 unknown* nechte zaškrtnuté: většina spotů z lidského clusteru druh provozu neuvádí. Bublina
 tlačítka ukazuje, kolik spotů bylo od **Clear** zahozeno.
