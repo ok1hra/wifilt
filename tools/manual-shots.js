@@ -165,9 +165,18 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
           // serve a page from the source tree instead of the interface (e.g. BD,
           // which only a HW rev 04 board serves), the rest comes from BASE
           await page.setRequestInterception(true);
+          const asked = {};   // requests per path, for rules that change over time
           page.on('request', async (req) => {
             const u = new URL(req.url());
-            const rule = (shot.intercept || {})[u.pathname];
+            let rule = (shot.intercept || {})[u.pathname];
+            // a rule may be a function of the n-th request to that path (0, 1, ...):
+            // it returns { json } / { file } like a plain rule, or { abort: true }
+            // to play an interface that does not answer (a reboot)
+            if (typeof rule === 'function') {
+              asked[u.pathname] = (asked[u.pathname] || 0) + 1;
+              rule = rule(asked[u.pathname] - 1, req);
+              if (rule && rule.abort) return req.abort('connectionrefused');
+            }
             const same = u.origin === new URL(BASE).origin;
             if (!rule && LOCAL && same && u.pathname === '/health.json') {
               try {
