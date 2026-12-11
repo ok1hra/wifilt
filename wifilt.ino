@@ -5297,8 +5297,13 @@ void radioLinkSetWide(bool want, bool reconnect) {
 // audio and answers its pings in clumps (p99 lateness 75-170 ms, audio-channel
 // RTT p95 90 ms, against an ICMP ping of 2-5 ms and 11 ms for the IC-705 on
 // the same PC) -- its own LAN timing, not the path -- and its TX at 150 ms
-// never slipped. Raising its buffer would only add latency an ARQ modem's
-// peers do not forgive. The jitter is still measured and shown for every radio.
+// never slipped audibly. It does slip, though: on 2026-12-11 an OHF G4 burst
+// from the IC-7610 at 150 ms showed one 20-40 ms hole of silence in about every
+// third burst (header fine, payload lost; the peer's RX path had no holes), and
+// none at 300 ms. JTTY's FSK rides over such a hole, a 2400 Bd APSK burst does
+// not. So a wired radio gets a fixed 300 ms -- not adaptive, its jitter is its
+// own clumping, not the path. The jitter is still measured and shown for every radio.
+static const uint32_t LAN_TXBUF_WIRED_MS = 300;
 static const char* LAN_TXBUF_PATH = "/lan-txbuffer.json";
 static const uint32_t LAN_TXBUF_DOWN_AFTER_MS = 600000;
 static String lanTxBufIp;                 // the radio the client's value belongs to
@@ -5354,10 +5359,12 @@ void lanTxBufferTick() {
   const String& ip = radioSlots[slot].lanIp;
   if (ip != lanTxBufIp) { lanTxBufIp = ip; lanTxBufLowSince = 0; }
   uint32_t cur = client->txBufferWantedMsValue();
-  if (client->audioRxJitterWindows() >= 2) {
+  // A wired radio's value is fixed, so it needs no measurement to wait for
+  // (RX audio, and with it the jitter windows, flows only with a page open).
+  bool wifiRadio = strstr(radioNameForJson(client), "IC-705") != nullptr;
+  if (!wifiRadio || client->audioRxJitterWindows() >= 2) {
     uint32_t jitter = client->audioRxJitterMs();
-    bool wifiRadio = strstr(radioNameForJson(client), "IC-705") != nullptr;
-    uint32_t want = wifiRadio ? LanRxJitter::txBufferFor(jitter) : LanRxJitter::BUFFER_MIN_MS;
+    uint32_t want = wifiRadio ? LanRxJitter::txBufferFor(jitter) : LAN_TXBUF_WIRED_MS;
     uint32_t next = cur;
     if (!wifiRadio && cur != want) { next = want; lanTxBufLowSince = 0; }   // a wired radio goes straight back
     else if (want > cur) { next = want; lanTxBufLowSince = 0; }

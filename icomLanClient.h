@@ -335,6 +335,7 @@ public:
     if (!audioTxReady() || !audioRuntime) return false;
     audioLock();
     audioRuntime->txEpoch++;
+    audioRuntime->tx.setPlayoutTailMs(txBufferActiveMs);   // keep PTT until the radio played its buffer
     bool ok = audioRuntime->tx.arm(totalBytes, startMs);
     audioUnlock();
 #ifdef ARDUINO

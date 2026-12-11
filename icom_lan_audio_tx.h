@@ -31,7 +31,14 @@ class IcomLanAudioTx {
   static const size_t MAX_PACKET = HEADER_SIZE + MAX_PAYLOAD;
   static const uint32_t PACKET_MS = 20;
   static const uint32_t MAX_LATENESS_MS = 80;
+  // PTT stays keyed this long after the last packet went out: the radio still
+  // has its TX buffer to play (the stream request's txbuffer). 150 ms was fixed
+  // for the 150 ms buffer; lan_jitter.h raises the buffer on a jittery path
+  // (500 ms on an IC-705 over WiFi), so the tail follows it -- see
+  // setPlayoutTailMs(). A fixed 150 ms cut the last ~350 ms of every
+  // transmission there, and a short burst (an OHF SACK) lost its payload.
   static const uint32_t PLAYOUT_TAIL_MS = 150;
+  static const uint32_t PLAYOUT_TAIL_MARGIN_MS = 50;
   static const size_t HISTORY_PACKETS = 32;    // 640 ms at continuous TX
 
   enum PollResult : uint8_t {
@@ -112,6 +119,13 @@ class IcomLanAudioTx {
     myId_ = myId;
     remoteId_ = remoteId;
   }
+
+  // The radio's TX buffer, ms -> the tail before PTT drops (never under 150 ms).
+  void setPlayoutTailMs(uint32_t radioTxBufferMs) {
+    uint32_t tail = radioTxBufferMs + PLAYOUT_TAIL_MARGIN_MS;
+    playoutTailMs_ = tail < PLAYOUT_TAIL_MS ? PLAYOUT_TAIL_MS : tail;
+  }
+  uint32_t playoutTailMs() const { return playoutTailMs_; }
 
   void clearTx() {
     read_ = write_ = queued_ = 0;
@@ -210,7 +224,7 @@ class IcomLanAudioTx {
     size_t wanted = remaining < packetBytes_ ? size_t(remaining) : packetBytes_;
     if (wanted == 0) {
       draining_ = true;
-      drainUntilMs_ = now + PLAYOUT_TAIL_MS;
+      drainUntilMs_ = now + playoutTailMs_;
       return DRAINING;
     }
     if (queued_ < wanted) {
@@ -253,7 +267,7 @@ class IcomLanAudioTx {
     if (consumed_ >= total_) {
       armed_ = false;
       draining_ = true;
-      drainUntilMs_ = now + PLAYOUT_TAIL_MS;
+      drainUntilMs_ = now + playoutTailMs_;
     }
   }
 
@@ -354,7 +368,7 @@ class IcomLanAudioTx {
   uint64_t consumed_ = 0, total_ = 0;
   uint32_t myId_ = 0, remoteId_ = 0;
   uint16_t trackedSequence_ = 1, audioSequence_ = 0;
-  uint32_t nextDueMs_ = 0, drainUntilMs_ = 0;
+  uint32_t nextDueMs_ = 0, drainUntilMs_ = 0, playoutTailMs_ = PLAYOUT_TAIL_MS;
   uint32_t sentPackets_ = 0, maxLatenessMs_ = 0;
   uint32_t replayRequests_ = 0, replayedPackets_ = 0, replayMisses_ = 0;
   uint32_t sendFailures_ = 0;

@@ -163,9 +163,38 @@ static void extendTests() {
   CHECK(tx.snapshot().fault == IcomLanAudioTx::FAULT_UNDERRUN);
 }
 
+// PTT holds until the radio has played its TX buffer: the tail follows the
+// buffer the stream asked for (500 ms on an IC-705 over WiFi), never < 150 ms.
+static uint32_t drainedAfterLast(IcomLanAudioTx& tx, uint32_t bufferMs) {
+  uint8_t block[320];
+  memset(block, 0xFF, sizeof block);
+  uint32_t now = 1000, lastSent = 0;
+  tx.reset();
+  tx.setPlayoutTailMs(bufferMs);
+  if (!tx.enqueue(block, 320) || !tx.arm(320, now)) return 0;
+  for (int i = 0; i < 400; i++) {
+    const uint8_t* packet; size_t length;
+    IcomLanAudioTx::PollResult r = tx.poll(now, packet, length);
+    if (r == IcomLanAudioTx::PACKET) { tx.commitSend(true, now); lastSent = now; }
+    else if (r == IcomLanAudioTx::DRAINED) return now - lastSent;
+    now += 10;
+  }
+  return 0;
+}
+
+static void tailTests() {
+  static IcomLanAudioTx tx;
+  uint32_t t150 = drainedAfterLast(tx, 150), t500 = drainedAfterLast(tx, 500), t0 = drainedAfterLast(tx, 0);
+  CHECK(t150 >= 200 && t150 < 230);             // 150 ms buffer + 50 ms margin
+  CHECK(t500 >= 550 && t500 < 580);             // the WiFi case: no cut tail
+  CHECK(t0 >= 150 && t0 < 180);                 // never under the old fixed 150 ms
+  if (!(t500 >= 550)) printf("tail after last packet: 150->%u 500->%u 0->%u ms\n", t150, t500, t0);
+}
+
 int main() {
   streamTests();
   extendTests();
+  tailTests();
   printf("JTTY STREAM PASS %d/%d\n", checks, checks);
   return 0;
 }

@@ -15,7 +15,7 @@
 
   const RATE = 48000, PACKET = 960;
   const DEFAULTS = {leadMs: 400, prebufferMs: 600, streamLeadMs: 300, packetMs: 20, ringLimitMs: 1400,
-    watchdogMarginMs: 3000, tickMs: 20, tailMs: 40};
+    watchdogMarginMs: 3000, tickMs: 20, tailMs: 40, keyLeadMs: 150};
 
   function packetWire(samples, offset, count, {streamId, txId, sequence, first, last}) {
     const wire = new Uint8Array(40 + count * 2);
@@ -34,16 +34,20 @@
     return wire;
   }
 
-  // float audio (any peak) -> Int16 with the peak at `peak` (0..1), short silent
-  // tail, the whole padded to full 20 ms packets: TX_ULAW at the link's rate
+  // float audio (any peak) -> Int16 with the peak at `peak` (0..1), silent lead
+  // and short silent tail, the whole padded to full 20 ms packets. The lead is
+  // the PTT key-up time (upstream rig_io ptt_lead_ms, 120 ms): the firmware keys
+  // the radio and starts the audio in the same instant, and an IC-705 on Wi-Fi
+  // was measured on air (2026-12-11) cutting the first 60-100 ms of a burst --
+  // the preamble, so the peer never detected it. The padding to packets: TX_ULAW at the link's rate
   // (8 or 16 kHz, js8-aud1.js transcodeTxWire) takes only a length that is a
   // whole number of its samples, and a G4 burst alone (36320 at 48 kHz) is not.
-  function toPcm16(audio, peak, tailSamples) {
+  function toPcm16(audio, peak, tailSamples, leadSamples) {
     let m = 0;
     for (let i = 0; i < audio.length; i++) { const a = Math.abs(audio[i]); if (a > m) m = a; }
-    const length = Math.ceil((audio.length + (tailSamples || 0)) / PACKET) * PACKET;
+    const lead = leadSamples || 0, length = Math.ceil((lead + audio.length + (tailSamples || 0)) / PACKET) * PACKET;
     const g = m > 0 ? (peak * 32767) / m : 0, out = new Int16Array(length);
-    for (let i = 0; i < audio.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(audio[i] * g)));
+    for (let i = 0; i < audio.length; i++) out[lead + i] = Math.max(-32768, Math.min(32767, Math.round(audio[i] * g)));
     return out;
   }
 
@@ -69,7 +73,7 @@
         const g = gainOf();
         // A modulated burst peaks where a calibrated tone would sit: its average is
         // lower by the crest factor, so the ALC never sees more than the tone did.
-        const pcm = toPcm16(audio, g.calibrated ? g.gain : 0.5, Math.round(cfg.tailMs * RATE / 1000));
+        const pcm = toPcm16(audio, g.calibrated ? g.gain : 0.5, Math.round(cfg.tailMs * RATE / 1000), Math.round(cfg.keyLeadMs * RATE / 1000));
         const myTxId = nextTxId++;
         const slotUtcMs = Date.now() + cfg.leadMs;
         const prebufferSamples = Math.min(pcm.length, Math.round(cfg.prebufferMs * RATE / 1000));
