@@ -8,7 +8,8 @@ a frequency-domain equaliser and LDPC coding; repeats are combined (incremental 
 the link adapts its speed in steps called **gears** — about 80 b/s on the most robust to
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
 is clear. It is bit-compatible with open-hf-2800 at commit `5ae4fb7`, so a WIFILT station and a
-station running the upstream daemon work each other.
+station running the upstream daemon work each other. The author explains the design in
+[Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
 
 What the page does: CQ, datagrams and chat without a link; a **link** (CONNECT) with reliable chat
 and file transfer; **Rapid QSO** on the four 500 Hz slots, logged to QRPLog; micro-beacons and a

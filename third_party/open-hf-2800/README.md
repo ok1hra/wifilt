@@ -4,6 +4,7 @@
 bit-compatible with this exact upstream commit:
 
     https://github.com/NT7S/open-hf-2800
+    (introduced in https://nt7s.substack.com/p/introducing-open-hf-2800-an-open)
     commit 5ae4fb74898c8bf1ef182fb4c71feef60c900533
 
 Ported: L1 tables, QC-LDPC + IR-HARQ, constellations, burst header and beacon

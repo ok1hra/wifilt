@@ -8,7 +8,9 @@ s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se sluč
 redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
 hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 ve verzi
-`5ae4fb7`, takže stanice WIFILT a stanice s původním daemonem spolu navážou spojení.
+`5ae4fb7`, takže stanice WIFILT a stanice s původním daemonem spolu navážou spojení. Návrh
+autor popisuje v článku
+[Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
 
 Co stránka umí: CQ, datagramy a chat bez spojení; **spojení** (CONNECT) se spolehlivým chatem
 a přenosem souborů; **Rapid QSO** na čtyřech 500Hz slotech se zápisem do QRPLogu; mikro-beacony

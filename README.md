@@ -167,8 +167,9 @@ JS8 from [JS8Call](http://js8call.com/) (KN4CRD) and
 [WSJT-X](https://wsjt.sourceforge.io/) (K1JT, K9AN and the WSJT-X team), whose `lib/jtty` the
 JTTY tab ports; [Mercury](https://github.com/Rhizomatica/mercury) (Rafael Diniz, Rhizomatica)
 with the FreeDV modem (David Rowe);
-[open-hf-2800](https://github.com/NT7S/open-hf-2800) (Jason Milldrum, NT7S), which the OHF tab
-ports. WIFILT began as
+[open-hf-2800](https://github.com/NT7S/open-hf-2800) (Jason Milldrum, NT7S,
+[introduction](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open)), which the OHF
+tab ports. WIFILT began as
 [ESP32 BT CAT for IC-705](https://github.com/ok1cdj/IC705-BT-CIV) (OK1CDJ). The whole story is
 [SOFTWARE.md § 1.2](SOFTWARE.md#12-standing-on-other-peoples-work).
 

@@ -256,7 +256,9 @@ to WebAssembly, over the FreeDV data modem (David Rowe and the Codec 2 project) 
 HF data modem for a 2.8 kHz SSB channel: single-carrier FDE, LDPC with incremental-redundancy
 HARQ and adaptive gears, from 80 b/s up to 10.5 kb/s. The OHF tab on the DATA page is a
 JavaScript port, checked bit for bit against upstream's own test vectors, so that it can
-interoperate with the upstream daemon (that on-air interop is still to be tested).
+interoperate with the upstream daemon (that on-air interop is still to be tested). The author
+introduces the design in
+[Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
 
 RTTY-ICOM's own FSK demodulator (`data/rtty-codec.js`) is original code, but credits
 **[horusdemodlib](https://github.com/projecthorus/horus-gui)** (Project Horus) for the
@@ -2283,7 +2285,7 @@ by the list's own age limit first.
 | **DX** | free text, or a JavaScript regular expression when **Regex** is ticked (case-insensitive); **Clear** resets it. **Careful:** ticking Regex on an *empty* field pre-loads a ready-made expression rather than matching everything, and the filter persists in this browser until you clear it. The header button marks itself as filtering, but you have to open the menu to see what the expression actually is — so check it before deciding a band is dead. |
 | **km** | a minimum and maximum distance, `0 – 20 000 km`, with a reset |
 | **Type** | `CQ`, `DE`, `EMPTY` checkboxes |
-| **Mode** | `CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JT65`, `JT9`, `BEACON` and *other / unknown* checkboxes. Discards on arrival — see above. *Other / unknown* covers every spot whose mode the cluster did not state, which on a human cluster is most of them, so leave it ticked unless you mean to throw those away |
+| **Mode** | `CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `JT65`, `JT9`, `BEACON` and *other / unknown* checkboxes. Discards on arrival — see above. *Other / unknown* covers every spot whose mode the cluster did not state, which on a human cluster is most of them, so leave it ticked unless you mean to throw those away |
 | **×** | **Suppress repeated spots** (on by default), the silence in minutes before a repeat counts as a new appearance (`1 – 60`, default `10`), and **Also merge busted callsigns**. That last one is **off** by default and should stay off unless the manglings bother you: skimmers mis-copy callsigns, so one station can appear as `VE3IDS`, `VE3ID` and `VE3INS` at once, and merging anything one character away from an established row cleans that up — but `EC5W` and `EC5K` are also one character apart and both are real, so on a shared frequency it can absorb a genuinely different station |
 | **dB** | a minimum and maximum, `−30 – 100 dB`, with a reset |
 

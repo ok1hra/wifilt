@@ -182,6 +182,7 @@ RemoteQTH.com (2026) to be bit-compatible with upstream commit
 Copyright (c) 2026 Jason Milldrum (NT7S).
 License: MIT.
 Upstream: https://github.com/NT7S/open-hf-2800
+Author's introduction: https://nt7s.substack.com/p/introducing-open-hf-2800-an-open
 
 horusdemodlib (technique credit, no code)
 ------------------------------------------
