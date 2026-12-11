@@ -175,3 +175,98 @@ Short exchanges on a 500 Hz slot, for POTA/SOTA activations and contests: one bu
 
 The settings are part of the station profile (`/js8-config.json`), so another browser on the same
 station starts with them.
+
+## On the air
+
+The pictures below come from a real link between two WIFILT stations: an **IC-705** (OK1HRA, on
+Wi-Fi, 10 W) and an **IC-7610** (OK4DC, wired, 30 W), both into dummy loads, at 14.105 MHz USB-D.
+
+![A link on the air](../img/ohf-air-main.png)
+
+1. **Model** — the IC-705 of this station.
+2. **2.8 kHz** — the wide gears are in use.
+3. **Waterfall** — the live spectrum across the 2.8 kHz channel. Below it are the 500 Hz slots and
+   the calls heard, with their SNR.
+4. **Link statistics** — the link is CONNECTED to OK4DC and sends at **G4** (5.4 kb/s on air).
+   OK4DC arrives with an SNR of 30 dB and an EVM of −19 dB, 18 Hz off frequency, with a delay
+   spread of 0.28 ms. **TX CHECK** is the best EVM the peer has measured on your bursts.
+   The top gears need about −26 dB.
+5. **Constellation** of the last burst received: G5, 32-APSK.
+6. **Transmit log** — each acknowledgement (SACK) sent, and how long it waited for a clear
+   channel.
+
+![Chat and files over the link](../img/ohf-air-files.png)
+
+1. **The link in the chat log** — the call, the file sent (8768 B), the file received (6847 B,
+   SHA-256 OK) and the peer's chat line.
+2. **Received file** — ✓ when its checksum matches; click to download.
+
+### Setting up the radio
+
+These follow the open-hf-2800
+[operator setup guide](https://github.com/NT7S/open-hf-2800/blob/main/docs/08-operator-setup-guide.md)
+(NT7S):
+
+- **USB-D** (USB with DATA on), on every band.
+- **RX filter at least 3 kHz** (FIL1). A 2.4 kHz filter is enough up to about G4; the stations
+  above used 3.6 kHz. **TX bandwidth for data wide** (TBW WIDE, about 100–2900 Hz).
+- **NB, NR, speech compressor, auto notch, manual notch off.**
+- **AGC SLOW or MID** is recommended. FAST made no measurable difference here.
+- **The modulation source is LAN**: DATA1 MOD = LAN on an IC-7610, DATA MOD = WLAN on an
+  IC-705.
+- **CAL PLAN** for the band and power, then **TEST BURST** in SETTINGS: **the ALC must stay at
+  zero.** The wide gears need a linear transmitter, so use no more power than the path needs.
+
+### What it does on two real radios
+
+Measured on 2026-12-11 with the stations above:
+
+| Test | IC-705 → IC-7610 | IC-7610 → IC-705 |
+|---|---|---|
+| **Link**, 12 kB file | **2657 b/s**, gear G5 | **1869 b/s**, gear G4 |
+| Link set up (CONNECT) | 6 s | — |
+| Datagram G1–G5 | decoded | decoded |
+| Datagram G6 | 1 of 3 | not decoded |
+| Datagram G7 | not decoded | not decoded |
+
+The 500 Hz gears G0, N1 and N2 decoded both ways, and N3 one way. A 500 Hz link moved 1.5 kB at
+130 b/s and 66 b/s. These 500 Hz figures were measured before the timing fixes described below,
+so expect better ones.
+
+**G6 and G7 are limited by the radios.** The EVM of both radios' bursts stays at −18 to −21 dB
+even at an SNR of 25–33 dB, and 64- and 128-APSK need better. The interface itself is not the
+limit: through the whole software path (48 kHz → 8 kHz, µ-law there and back) a burst keeps an EVM
+of −36 dB. The link adapts its gear by itself. If your peers keep reporting a poor TX CHECK,
+lower **Highest gear** in SETTINGS.
+
+### Timing the transmissions
+
+An ARQ link is a fast back-and-forth: a burst, the peer's acknowledgement, the next burst. Over
+ICOM-LAN three things decide whether the edges of each burst reach the air:
+
+- **PTT key-up lead** — each burst starts with 150 ms of silence. The interface keys the radio and
+  starts the audio in the same instant, and without the lead an IC-705 on Wi-Fi cut the first
+  60–100 ms of a burst. That is where the preamble sits, so the peer never noticed the burst at all.
+  open-hf-2800 itself waits 120 ms (`ptt_lead_ms`).
+- **The radio's TX buffer** — the audio the radio holds before playing it. For an IC-705 it
+  follows the measured Wi-Fi jitter (150–500 ms). A wired radio gets a fixed 300 ms. At 150 ms an
+  IC-7610 left a 20–40 ms hole in about every third burst: the header decoded, the payload was
+  lost.
+- **PTT release** — PTT stays down for the radio's buffer plus 50 ms after the last packet, so
+  the radio plays out what it holds. Before this was fixed an IC-705 lost the last third of a
+  second of every burst.
+
+All this happens by itself and there is nothing to set. It does add to the time a burst takes,
+and the link's timers allow for it.
+
+### When a link struggles
+
+Save **REPORT** and **RX WAV 30 s** (SETTINGS) while it happens. The report lists every burst with
+its SNR and EVM, and the WAV holds what the decoder heard.
+
+| What you see | Likely cause |
+|---|---|
+| `RX Hdr=OK … Pay=CRC_FAIL` with an SNR near 0 dB, while the same station's other bursts show 25 dB or more | A **hole inside the burst**: the sending radio ran out of TX audio (Wi-Fi, a network stall). The RX WAV shows a short dip to silence in the middle of the burst. |
+| The peer's bursts are on the waterfall, but the RX count does not grow | The **start of the burst is cut** (no preamble). The sending station needs a version with the key-up lead, and its radio must key without delay (VOX off, PTT by CAT). |
+| Only the top gears fail, with an EVM of −18 to −21 dB | **Linearity**: ALC above zero, too much power, a narrow TX bandwidth, or a narrow filter. Lower **Highest gear**. |
+| One direction is much slower than the other | The **acknowledgements of the slower side are lost**. The sender repeats and falls to lower gears. Look in the peer's report for missing `RX SACK`. |

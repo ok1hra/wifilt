@@ -258,7 +258,10 @@ HARQ and adaptive gears, from 80 b/s up to 10.5 kb/s. The OHF tab on the DATA pa
 JavaScript port, checked bit for bit against upstream's own test vectors, so that it can
 interoperate with the upstream daemon (that on-air interop is still to be tested). The author
 introduces the design in
-[Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
+[Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open). The
+radio settings the manual recommends for OHF and the PTT key-up lead before each burst
+(upstream's `ptt_lead_ms`) follow upstream's
+[operator setup guide](https://github.com/NT7S/open-hf-2800/blob/main/docs/08-operator-setup-guide.md).
 
 RTTY-ICOM's own FSK demodulator (`data/rtty-codec.js`) is original code, but credits
 **[horusdemodlib](https://github.com/projecthorus/horus-gui)** (Project Horus) for the
@@ -4661,9 +4664,15 @@ good deal more: with the fixed 150 ms every client used, an IC-705 on Wi-Fi ran 
 pieces out of its transmissions. For an IC-705 the interface now measures how late the radio's
 RX audio arrives (the same path, the other way), and asks for 1.5× that plus 60 ms, 150–500 ms
 in 50 ms steps. It goes up as soon as the path needs it and comes down only after ten quiet
-minutes. A wired radio keeps 150 ms: an IC-7610 hands out its audio and answers its pings in
-clumps of its own (up to ~170 ms late on a 2 ms network), which is not a path a bigger buffer
-would help with, only added latency — its transmissions at 150 ms do not slip.
+minutes. A wired radio gets a fixed 300 ms: an IC-7610 hands out its audio in clumps of its own
+(up to ~170 ms late on a 2 ms network), so measuring the path tells nothing, but at 150 ms its
+transmissions do slip. JTTY rode over it unnoticed; an OHF burst at 2400 Bd did not. About
+every third one had a 20–40 ms hole of silence in the middle (header decoded, payload lost),
+and at 300 ms none had one (measured on air, 2026-12-11).
+**PTT follows the buffer too.** After the last packet the interface keeps PTT down for the
+radio's buffer plus 50 ms (never less than 150 ms), so the radio plays out everything it
+holds. With a fixed 150 ms an IC-705 holding 500 ms lost the last third of a second of every
+transmission.
 A change takes a reconnect, so it waits until no DATA page holds the audio and the radio is
 receiving; the value is remembered per radio address (`/lan-txbuffer.json` on the interface),
 so the next start begins with it. The buffer is TX latency, which a modem that times its

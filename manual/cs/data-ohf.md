@@ -177,3 +177,93 @@ Krátká výměna na 500Hz slotu pro aktivace POTA/SOTA a závody: jeden burst n
 
 Nastavení je součástí profilu stanice (`/js8-config.json`), takže jiný prohlížeč na téže stanici
 začne se stejným.
+
+## Na rádiu
+
+Obrázky níže pocházejí ze skutečného spojení dvou stanic WIFILT: **IC-705** (OK1HRA, přes Wi-Fi,
+10 W) a **IC-7610** (OK4DC, kabelem, 30 W), obě do umělé zátěže, na 14,105 MHz USB-D.
+
+![Spojení na rádiu](../img/ohf-air-main.png)
+
+1. **Model** — IC-705 této stanice.
+2. **2.8 kHz** — používají se široké stupně.
+3. **Vodopád** — živé spektrum přes 2,8 kHz kanál. Pod ním jsou 500 Hz sloty a slyšené značky
+   s jejich SNR.
+4. **Statistika spojení** — spojení s OK4DC je CONNECTED a vysílá se na **G4** (5,4 kb/s ve
+   vzduchu). OK4DC přichází se SNR 30 dB a EVM −19 dB, o 18 Hz mimo kmitočet, s rozptylem
+   zpoždění 0,28 ms. **TX CHECK** je nejlepší EVM, jaké protistanice naměřila na vašich
+   burstech. Nejvyšší stupně potřebují zhruba −26 dB.
+5. **Konstelace** posledního přijatého burstu: G5, 32-APSK.
+6. **Log vysílání** — každé odeslané potvrzení (SACK) a jak dlouho čekalo na volný kanál.
+
+![Chat a soubory přes spojení](../img/ohf-air-files.png)
+
+1. **Spojení v logu chatu** — volání, odeslaný soubor (8768 B), přijatý soubor (6847 B,
+   SHA-256 OK) a řádek chatu od protistanice.
+2. **Přijatý soubor** — ✓, když sedí kontrolní součet; kliknutím se stáhne.
+
+### Nastavení rádia
+
+Podle [návodu k nastavení](https://github.com/NT7S/open-hf-2800/blob/main/docs/08-operator-setup-guide.md)
+open-hf-2800 (NT7S):
+
+- **USB-D** (USB se zapnutým DATA), na všech pásmech.
+- **RX filtr aspoň 3 kHz** (FIL1). Filtr 2,4 kHz stačí zhruba do G4; stanice výše měly 3,6 kHz.
+  **Šířka TX pro data široká** (TBW WIDE, asi 100–2900 Hz).
+- **NB, NR, kompresor, automatický i ruční notch vypnuté.**
+- Doporučuje se **AGC SLOW nebo MID**. FAST tu neudělal měřitelný rozdíl.
+- **Zdroj modulace je LAN**: na IC-7610 DATA1 MOD = LAN, na IC-705 DATA MOD = WLAN.
+- **CAL PLAN** pro pásmo a výkon, pak **TEST BURST** v SETTINGS: **ALC musí zůstat na nule.**
+  Široké stupně potřebují lineární vysílač, takže nepoužívejte víc výkonu, než trasa potřebuje.
+
+### Co to udělá na dvou skutečných rádiích
+
+Naměřeno 11. 12. 2026 se stanicemi výše:
+
+| Test | IC-705 → IC-7610 | IC-7610 → IC-705 |
+|---|---|---|
+| **Spojení**, soubor 12 kB | **2657 b/s**, stupeň G5 | **1869 b/s**, stupeň G4 |
+| Navázání spojení (CONNECT) | 6 s | — |
+| Datagram G1–G5 | dekódován | dekódován |
+| Datagram G6 | 1 ze 3 | nedekódován |
+| Datagram G7 | nedekódován | nedekódován |
+
+500 Hz stupně G0, N1 a N2 se dekódovaly oběma směry, N3 jedním. 500 Hz spojení přeneslo 1,5 kB
+rychlostí 130 b/s a 66 b/s. Tyto 500 Hz hodnoty jsou změřené ještě před opravami časování
+popsanými níže, takže čekejte lepší.
+
+**G6 a G7 omezují rádia.** EVM burstů z obou rádií zůstává na −18 až −21 dB i při SNR 25–33 dB,
+a 64- a 128-APSK potřebují lepší. Samotný interfejs to není: celou softwarovou cestou (48 kHz →
+8 kHz, µ-law tam i zpět) si burst drží EVM −36 dB. Spojení si stupeň volí samo. Když vám
+protistanice opakovaně hlásí špatný TX CHECK, snižte **Highest gear** v SETTINGS.
+
+### Časování vysílání
+
+ARQ spojení je rychlé střídání: burst, potvrzení protistanice, další burst. Přes ICOM-LAN
+rozhodují tři věci o tom, zda se okraje každého burstu dostanou do éteru:
+
+- **Předstih PTT** — každý burst začíná 150 ms ticha. Interfejs zaklíčuje rádio a pustí audio
+  v tomtéž okamžiku, a bez předstihu IC-705 přes Wi-Fi usekával prvních 60–100 ms burstu. Tam
+  leží preambule, takže protistanice burst vůbec nezaznamenala. Samo open-hf-2800 čeká 120 ms
+  (`ptt_lead_ms`).
+- **TX buffer rádia** — audio, které rádio drží, než ho přehraje. U IC-705 sleduje naměřený
+  jitter Wi-Fi (150–500 ms). Rádio na kabelu má pevně 300 ms. Při 150 ms nechával IC-7610 asi
+  v každém třetím burstu díru 20–40 ms: hlavička se dekódovala, data se ztratila.
+- **Uvolnění PTT** — PTT drží ještě po dobu bufferu rádia plus 50 ms po posledním paketu, aby
+  rádio přehrálo, co má. Než se to opravilo, IC-705 ztrácel poslední třetinu sekundy každého
+  burstu.
+
+Všechno se děje samo a nic se nenastavuje. Prodlužuje to ale dobu burstu, s čímž časovače
+spojení počítají.
+
+### Když spojení vázne
+
+Uložte **REPORT** a **RX WAV 30 s** (SETTINGS) v okamžiku, kdy se to děje. Report vypisuje každý
+burst s jeho SNR a EVM, WAV obsahuje to, co slyšel dekodér.
+
+| Co vidíte | Pravděpodobná příčina |
+|---|---|
+| `RX Hdr=OK … Pay=CRC_FAIL` se SNR kolem 0 dB, zatímco jiné bursty téže stanice mají 25 dB a víc | **Díra uvnitř burstu**: vysílajícímu rádiu došlo TX audio (Wi-Fi, zaseknutá síť). V RX WAV je uprostřed burstu krátký propad do ticha. |
+| Bursty protistanice jsou na vodopádu, ale počet RX neroste | **Useknutý začátek burstu** (chybí preambule). Vysílající stanice potřebuje verzi s předstihem PTT a její rádio musí klíčovat bez zpoždění (VOX vypnutý, PTT přes CAT). |
+| Selhávají jen nejvyšší stupně, s EVM −18 až −21 dB | **Linearita**: ALC nad nulou, příliš velký výkon, úzká šířka TX nebo úzký filtr. Snižte **Highest gear**. |
+| Jeden směr je mnohem pomalejší než druhý | **Ztrácejí se potvrzení pomalejší strany**. Vysílač opakuje a padá na nižší stupně. V reportu protistanice hledejte chybějící `RX SACK`. |
