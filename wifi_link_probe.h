@@ -21,9 +21,16 @@
 // A lost ping alone is not a dead link. Ctrl+F5 on the JS8 page (2026-10-25)
 // streamed ~2 MB of assets over a congested channel: the ping task logged
 // `ping_sock: send error=0` (WiFi TX queue full), three misses in a row fired
-// a reconnect on a link that was busily delivering the browser's ACKs. So any
-// frame that demonstrably arrived -- from the radio, or a browser request or
-// transfer progress -- counts as proof the path works, without arming.
+// a reconnect on a link that was busily delivering the browser's ACKs. So a
+// round trip that demonstrably completed counts as proof the path works,
+// without arming: the radio answering one of our pings, or a file transfer
+// whose full socket buffer drained (browser ACKs).
+//
+// Only round trips. Field log 2026-12-12: loading the DATA page killed the
+// TX side (`send error` every probe, no ARP replies, status 3 + IP + RSSI
+// fine) while frames kept ARRIVING -- counting any packet from the radio and
+// any byte accepted by a socket held the ladder off for ~2 minutes, the radio
+// marked off all the while. A reconnect to the same BSSID cured it at once.
 
 #include <stdint.h>
 
@@ -34,9 +41,12 @@ enum WifiProbeAction : uint8_t {
   WIFI_PROBE_RESTART,       // reboot the interface
 };
 
-static const uint32_t WIFI_PROBE_INTERVAL_MS = 10000;
+// A healthy loaded link still delivers round trips (radio pongs every few
+// hundred ms, ACKs), so a short window is safe; a self-healing TX stall of
+// ~9 s was seen on the same evening and should ideally ride it out.
+static const uint32_t WIFI_PROBE_INTERVAL_MS = 4000;
 static const uint32_t WIFI_PROBE_TIMEOUT_MS  = 2000;
-static const uint8_t  WIFI_PROBE_MISS_LIMIT  = 3;   // ~30 s of silence per step
+static const uint8_t  WIFI_PROBE_MISS_LIMIT  = 3;   // ~12 s of silence per step
 
 struct WifiLinkProbe {
   uint32_t gateway = 0;   // address the session pings, 0 = none yet
@@ -67,8 +77,9 @@ inline bool wifiProbeReply(WifiLinkProbe &p) {
   return newlyArmed;
 }
 
-// Other inbound traffic since the last tick: the path works, but only a ping
-// reply says this gateway answers ICMP, so this never arms.
+// Another completed round trip since the last tick (radio pong, drained web
+// send buffer): the path works, but only a ping reply says this gateway
+// answers ICMP, so this never arms.
 inline void wifiProbeTraffic(WifiLinkProbe &p) {
   p.misses = 0;
   p.stage = 0;

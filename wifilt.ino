@@ -142,13 +142,13 @@ volatile bool cwIpSendPending = false;
 #ifndef LOOP_WARN_MS
   #define LOOP_WARN_MS 200
 #endif
-#define REV 20261211
+#define REV 20261212
 // A second (third, ...) release on the same day: REV stays the date, REV_BUILD
 // counts up (tools/release.sh does both), and the version reads "20261113.1".
 // REV alone stays an 8-digit date wherever an older updater reads it (/health.json
 // "rev", the package's VERSION, latest.json "rev"): those updaters take exactly
 // eight digits, and a same-day build is then simply not offered to them.
-#define REV_BUILD 0
+#define REV_BUILD 1
 #define REV_STR2(x) #x
 #define REV_STR1(x) REV_STR2(x)
 #if REV_BUILD > 0
@@ -387,9 +387,13 @@ volatile bool btConnectPending = false;
   volatile uint32_t wifiPingReplies = 0, wifiPingTimeouts = 0;
   volatile bool wifiPingEnded = false;
   uint32_t wifiPingRepliesSeen = 0, wifiPingTimeoutsSeen = 0;
-  // Bumped wherever a frame demonstrably arrived from a browser (a request, or
-  // transfer progress = its ACKs); the radio has its own counter in lanClient.
-  uint32_t wifiInboundCount = 0, wifiInboundSeen = 0;
+  // Bumped only where a browser demonstrably answered something we SENT: a
+  // file transfer that had filled its socket send buffer moving on again,
+  // which needs the browser's ACKs. A request arriving, or bytes accepted into
+  // an empty send buffer, prove nothing: field log 2026-12-12 had the receive
+  // side alive and the transmit side dead for two minutes. The radio has its
+  // own round-trip counter in lanClient (radioPongCount).
+  uint32_t wifiRoundTripCount = 0, wifiRoundTripSeen = 0;
   unsigned long webQuietUntil = 0;
   byte ActiveWifiProfile = 0;
   String MACString;
@@ -418,7 +422,6 @@ volatile bool btConnectPending = false;
       if (_currentClient.connected()) {
         lastPeer = _currentClient.remoteIP();
         lastUri = _currentUri;
-        wifiInboundCount++;
       }
       return WebServer::_currentClientWrite(b, l);
     }
@@ -3270,6 +3273,7 @@ bool handleFileFromSPIFFS(const String &path){
   bool transferOk = webFd >= 0;
   const uint32_t paceStart = millis(), paceCuts = webPacer.cuts, paceHolds = webPacer.holds;
   bool paced = false;
+  bool sendBufFull = false;   // the socket refused part of a write: ACKs must free it
   while (transferOk && (sent < buffered || f.available())) {
     if (sent == buffered) {
       buffered = f.read(buf, sizeof(buf));
@@ -3288,11 +3292,14 @@ bool handleFileFromSPIFFS(const String &path){
       sent += (size_t)n;
       stalledSince = 0;
       if (webPacing) webPaceSent(webPacer, (uint32_t)n, millis());
-      wifiInboundCount++;   // send space only frees up as the browser's ACKs arrive
+      // Space in a buffer that was full only comes from the browser's ACKs.
+      if (sendBufFull) wifiRoundTripCount++;
+      sendBufFull = (size_t)n < want;
     } else if (n < 0) {
       transferOk = false;
-    } else if (want && !stalledSince) {
-      stalledSince = millis();
+    } else if (want) {
+      sendBufFull = true;
+      if (!stalledSince) stalledSince = millis();
     }
 
     // Do not call webServer.handleClient() recursively here. The radio, TrxNet,
@@ -8091,9 +8098,9 @@ void WifiLinkProbeService(bool linkUp) {
   uint32_t newReplies = replies - wifiPingRepliesSeen, newTimeouts = timeouts - wifiPingTimeoutsSeen;
   wifiPingRepliesSeen = replies;
   wifiPingTimeoutsSeen = timeouts;
-  uint32_t inbound = wifiInboundCount + lanClient.radioRxCount();
-  bool otherTraffic = inbound != wifiInboundSeen;
-  wifiInboundSeen = inbound;
+  uint32_t roundTrips = wifiRoundTripCount + lanClient.radioPongCount();
+  bool otherTraffic = roundTrips != wifiRoundTripSeen;
+  wifiRoundTripSeen = roundTrips;
   if (!linkUp) { wifiProbeLinkDown(wifiProbe); return; }
 
   IPAddress gw = WiFi.gatewayIP();

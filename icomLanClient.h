@@ -202,9 +202,13 @@ public:
   }
   // CI-V stream is actually delivering data and not mid-recovery.
   bool catHealthy() const { return state == LAN_CONNECTED && civGotData && !civRecovering; }
-  // Every datagram the radio sent us, any channel, never stall-forgiven: raw
-  // proof that WiFi delivers frames, for the dead-link probe in the sketch.
+  // Every datagram the radio sent us, any channel, never stall-forgiven. Only
+  // the receive direction: the dead-link probe uses radioPongCount() instead.
   uint32_t radioRxCount() const { return radioRxPackets; }
+  // Replies to OUR pings (control + CI-V channels). Unlike radioRxCount() this
+  // proves our frames reach the radio: in a half-dead WiFi link the radio keeps
+  // sending for a while after nothing of ours gets through any more.
+  uint32_t radioPongCount() const { return radioPongs; }
   // Audio sub-stream linked and delivering fresh payload (firmware-side RX-live).
   bool audioReady() const {
     return audioOpened && audioGotHere && (millis() - audioLastDataMs) < LAN_AUDIO_FRESH_MS;
@@ -735,6 +739,7 @@ private:
   bool radioDataSeen = false;
   uint32_t lastRadioDataMs = 0;
   uint32_t radioRxPackets = 0;
+  uint32_t radioPongs = 0;
   uint32_t civNextOpen = 0, lastFreqPoll = 0, lastCivDataMs = 0, lastCtrlRxMs = 0;
   uint32_t civLastAyt = 0, civLastReady = 0, civLastPing = 0, civLastIdle = 0;
   uint32_t civRequestSentMs = 0, civHealthProbeSentMs = 0, civRecoveryStartedMs = 0;
@@ -1311,6 +1316,7 @@ private:
     if (n == 0x15 && type == 0x07 && r[0x10] == 0x01) {
       ctrlPingRtt = millis() - getLE32(r+0x11);
       if (ctrlPingRtt > ctrlPingRttMax) ctrlPingRttMax = ctrlPingRtt;
+      radioPongs++;
       return;
     }
     if (handleRetransmitRequest(ctrlUdp, r, n)) return;
@@ -2013,6 +2019,7 @@ private:
       civPingRtt = millis() - getLE32(r+0x11);
       if (civPingRtt > civPingRttMax) civPingRttMax = civPingRtt;
       civLastPongMs = millis();
+      radioPongs++;
       return;
     }
     if (handleRetransmitRequest(civUdp, r, n)) return;
