@@ -9461,6 +9461,24 @@ void TrxNetLoop(){
     if (nowMs - lastNetLoopMs < 5) return;
     lastNetLoopMs = nowMs;
     net.loop();
+    // For the first 30 s after the radio comes on (which includes every boot
+    // of this box), /hz again once a second. A TrxNet device that starts or
+    // joins at the same moment (PA, band decoder, OI3) otherwise only hears
+    // the frequency at the next QSY -- /hz is published on change only.
+    {
+      static bool prevPower = false;
+      static uint32_t announceUntil = 0, lastAnnounce = 0;
+      uint32_t nowA = millis();
+      if (statusPower && !prevPower) announceUntil = (nowA + 30000) | 1;
+      prevPower = statusPower;
+      if (!statusPower) announceUntil = 0;
+      if (announceUntil && (int32_t)(nowA - announceUntil) < 0 && frequency != 0
+          && nowA - lastAnnounce >= 1000) {
+        uint32_t f = (uint32_t)frequency;
+        net.publish("/hz", (uint8_t*)&f, sizeof(f));
+        lastAnnounce = nowA;
+      }
+    }
     paTunePlusTick();       // before the publish, so its /s-tune goes out this pass
     paPublishPending();     // after loop(): the peer table is fresh
     rttyStreamDrain(rttyStream, millis(), 4, rttyStreamPublish, nullptr);
@@ -11432,6 +11450,18 @@ void ListCommands(){
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  {
+    // Unused stack (high-water mark, bytes) of the tasks whose stacks come out
+    // of that same heap: what could be trimmed without risk.
+    static const char* const names[] = {"loopTask", "icom-audio", "wifi-tx-watch", "rkey",
+                                        "arduino_events", "tiT", "ping"};
+    Serial.print("  STACK free");
+    for (const char* n : names) {
+      TaskHandle_t h = xTaskGetHandle(n);
+      if (h) Serial.printf(" %s=%u", n, (unsigned)uxTaskGetStackHighWaterMark(h));
+    }
+    Serial.println();
+  }
 #endif
   if(APmode==true){
     Serial.println("  WIFI-AP mode ON" );
