@@ -822,9 +822,13 @@ private:
   volatile uint32_t audioPingRtt = 0, audioPingRttMax = 0;
 
   static const size_t AUDIO_RX_PACKET_BYTES = 320;   // the largest: 20 ms at 16 kHz
-  // 640 ms between the audio task and the loop (was 64 / 1.28 s; 5 kB of the
-  // scarce byte heap, 2026-12-12). The loop no longer blocks in web writes.
-  static const size_t AUDIO_RX_QUEUE_PACKETS = 32;
+  // Between the audio task and the loop: 64 packets = 1.28 s at 8 kHz. The
+  // pool is a fixed 10 kB, so on the 16 kHz link it holds 32 packets
+  // (640 ms) -- doubling it there left the box ~11 kB of byte heap and the
+  // WiFi stalling every minute (2026-12-13). AudioRuntime::rxCap is the live
+  // capacity; the hold bound below scales with it.
+  static const size_t AUDIO_RX_QUEUE_PACKETS = 64;
+  static const size_t AUDIO_RX_POOL_BYTES = AUDIO_RX_QUEUE_PACKETS * 160;
   static const uint32_t AUDIO_TASK_STOP_TIMEOUT_MS = 750;
 
   // RX retransmit (radio -> us). The radio keeps a replay history exactly like
@@ -838,7 +842,8 @@ private:
   static const uint32_t AUDIO_RTX_RESEND_MS = 80;   // re-ask cadence while open
   static const uint8_t  AUDIO_RTX_ATTEMPTS  = 3;
   static const uint16_t AUDIO_RTX_MAX_CHASE = 8;    // wider holes are not worth the storm
-  static const size_t   AUDIO_RX_HOLD_HIGH  = 48;   // occupancy bound for the hold
+  // Occupancy bound for the hold: 3/4 of the live capacity (48 of 64 at 8 kHz).
+  static size_t audioRxHoldHigh(size_t cap) { return cap * 3 / 4; }
 
   // The payload lives in AudioRuntime::rxPool, one slot per entry, sized for
   // the link rate. The N entries always hold N distinct slots: the ordered
@@ -870,13 +875,17 @@ private:
       rxPool = nullptr;
       for (size_t i = 0; i < AUDIO_RX_QUEUE_PACKETS; i++) rx[i].payload = nullptr;
       bool txOk = tx.setPacketBytes(packetBytes);
-      rxPool = new (std::nothrow) uint8_t[AUDIO_RX_QUEUE_PACKETS * packetBytes];
+      size_t cap = packetBytes ? AUDIO_RX_POOL_BYTES / packetBytes : 0;
+      if (cap > AUDIO_RX_QUEUE_PACKETS) cap = AUDIO_RX_QUEUE_PACKETS;
+      rxPool = cap ? new (std::nothrow) uint8_t[cap * packetBytes] : nullptr;
       rxSlot = rxPool ? packetBytes : 0;
-      for (size_t i = 0; i < AUDIO_RX_QUEUE_PACKETS; i++)
+      rxCap = rxPool ? cap : AUDIO_RX_QUEUE_PACKETS;
+      for (size_t i = 0; i < rxCap; i++)
         rx[i].payload = rxPool ? rxPool + i * packetBytes : nullptr;
       return rxPool && txOk;
     }
     size_t rxRead = 0, rxWrite = 0, rxCount = 0;
+    size_t rxCap = AUDIO_RX_QUEUE_PACKETS;   // live ring size, set by sizeFor()
     volatile uint32_t rxDropped = 0;
     volatile uint32_t maxSendUs = 0;
     volatile uint32_t txEpoch = 1;
@@ -1830,8 +1839,8 @@ private:
     }
     audioLock();
     AudioRuntime& rt = *audioRuntime;
-    if (rt.rxCount == AUDIO_RX_QUEUE_PACKETS) {
-      rt.rxRead = (rt.rxRead + 1) % AUDIO_RX_QUEUE_PACKETS;
+    if (rt.rxCount == rt.rxCap) {
+      rt.rxRead = (rt.rxRead + 1) % rt.rxCap;
       rt.rxCount--;
       rt.rxDropped++;
     }
@@ -1853,7 +1862,7 @@ private:
     bool duplicate = false;
     while (place > 0) {
       AudioRxPacket& before =
-          rt.rx[(rt.rxRead + place - 1) % AUDIO_RX_QUEUE_PACKETS];
+          rt.rx[(rt.rxRead + place - 1) % rt.rxCap];
       int16_t order = int16_t(before.sequence - sequence);
       if (order < 0) break;
       if (order == 0) { duplicate = true; break; }
@@ -1861,17 +1870,17 @@ private:
     }
     if (!duplicate) {
       if (place != rt.rxCount) rt.rtxRecovered++;
-      uint8_t* spare = rt.rx[(rt.rxRead + rt.rxCount) % AUDIO_RX_QUEUE_PACKETS].payload;
+      uint8_t* spare = rt.rx[(rt.rxRead + rt.rxCount) % rt.rxCap].payload;
       for (size_t at = rt.rxCount; at > place; at--)
-        rt.rx[(rt.rxRead + at) % AUDIO_RX_QUEUE_PACKETS] =
-            rt.rx[(rt.rxRead + at - 1) % AUDIO_RX_QUEUE_PACKETS];
-      AudioRxPacket& target = rt.rx[(rt.rxRead + place) % AUDIO_RX_QUEUE_PACKETS];
+        rt.rx[(rt.rxRead + at) % rt.rxCap] =
+            rt.rx[(rt.rxRead + at - 1) % rt.rxCap];
+      AudioRxPacket& target = rt.rx[(rt.rxRead + place) % rt.rxCap];
       target.payload = spare;
       target.sequence = sequence;
       target.length = uint16_t(length);
       memcpy(target.payload, payload, length);
       rt.rxCount++;
-      rt.rxWrite = (rt.rxRead + rt.rxCount) % AUDIO_RX_QUEUE_PACKETS;
+      rt.rxWrite = (rt.rxRead + rt.rxCount) % rt.rxCap;
     }
     audioUnlock();
   }
@@ -2107,7 +2116,7 @@ private:
             rt.rxGapWaitStartMs = now;
             release = false;
           } else if (now - rt.rxGapWaitStartMs < AUDIO_RTX_HOLD_MS &&
-                     rt.rxCount < AUDIO_RX_HOLD_HIGH) {
+                     rt.rxCount < audioRxHoldHigh(rt.rxCap)) {
             release = false;
           } else {
             rt.rtxAbandoned++;   // the hole stays; lanAudioHandler accounts it
@@ -2117,7 +2126,7 @@ private:
           packet.sequence = head.sequence;
           packet.length = head.length;
           memcpy(payload, head.payload, head.length);
-          rt.rxRead = (rt.rxRead + 1) % AUDIO_RX_QUEUE_PACKETS;
+          rt.rxRead = (rt.rxRead + 1) % rt.rxCap;
           rt.rxCount--;
           // Forward only: the enqueue guard drops too-late replays, but the
           // expectation must still never regress even if one slips through.
