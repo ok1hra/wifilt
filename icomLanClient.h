@@ -862,12 +862,18 @@ private:
     // Only with no audio task running. False on an allocation failure.
     bool sizeFor(size_t packetBytes) {
       if (rxPool && rxSlot == packetBytes && tx.packetBytes() == packetBytes && tx.capacity()) return true;
+      // Free everything first, then allocate the largest first (the TX queue,
+      // 24.6 kB at 16 kHz). Allocating the RX pool first took the middle out
+      // of the only block big enough, and the 8->16 kHz switch then failed for
+      // good with ~28 kB free (2026-12-13).
       delete[] rxPool;
+      rxPool = nullptr;
+      for (size_t i = 0; i < AUDIO_RX_QUEUE_PACKETS; i++) rx[i].payload = nullptr;
+      bool txOk = tx.setPacketBytes(packetBytes);
       rxPool = new (std::nothrow) uint8_t[AUDIO_RX_QUEUE_PACKETS * packetBytes];
       rxSlot = rxPool ? packetBytes : 0;
       for (size_t i = 0; i < AUDIO_RX_QUEUE_PACKETS; i++)
         rx[i].payload = rxPool ? rxPool + i * packetBytes : nullptr;
-      bool txOk = tx.setPacketBytes(packetBytes);
       return rxPool && txOk;
     }
     size_t rxRead = 0, rxWrite = 0, rxCount = 0;
@@ -1565,7 +1571,9 @@ private:
     if (!audioAllowed) return;
     if (!audioRuntime) audioRuntime = new (std::nothrow) AudioRuntime();
     if (!audioRuntime || audioRuntime->task || audioRuntime->detached) return;
-    audioRuntime->sizeFor(audioRateActive / 50);
+    // The rate the coming stream request will ask for, not the last one: a
+    // switch to the 16 kHz link would otherwise allocate twice.
+    audioRuntime->sizeFor(audioRateWanted / 50);
     if (!audioRuntime->worker)
       xTaskCreatePinnedToCore(audioTaskEntry, "icom-audio", 6144, this, 3,
                               &audioRuntime->worker, ARDUINO_RUNNING_CORE);
