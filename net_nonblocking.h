@@ -27,6 +27,24 @@
 //   > 0  bytes handed to the kernel (may be fewer than asked for)
 //     0  would block -- the send buffer is full, retry on the next tick
 //   < 0  fatal -- the peer is gone or the socket is broken
+// After a response: true once the peer has closed its side (or the socket
+// broke), false while it is still open. Whatever the peer still sends is read
+// and dropped.
+inline bool netPeerClosedNonBlocking(int fd) {
+  char sink[64];
+#if defined(_WIN32)
+  int r = ::recv((SOCKET)fd, sink, (int)sizeof(sink), 0);
+  if (r == 0) return true;
+  if (r > 0) return false;
+  return WSAGetLastError() != WSAEWOULDBLOCK;
+#else
+  int r = ::recv(fd, sink, sizeof(sink), MSG_DONTWAIT);
+  if (r == 0) return true;
+  if (r > 0) return false;
+  return !(errno == EAGAIN || errno == EWOULDBLOCK);
+#endif
+}
+
 inline int netSendNonBlocking(int fd, const void *data, size_t length) {
 #if defined(_WIN32)
   // Winsock has no MSG_DONTWAIT; the socket is already in non-blocking mode

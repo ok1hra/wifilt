@@ -16,6 +16,7 @@
 #pragma once
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include "lan_udp_sock.h"   // IcomUdp: heap-free UDP for ctrl/CI-V on ESP32
 #include <new>
 #include "icom_lan_wire.h"
 #include "icom_lan_audio_tx.h"
@@ -103,12 +104,14 @@ public:
     civLocalPort = localControlPort + 1;
     audioLocalPort = localControlPort + 2;
     audioAllowed = enableAudio;   // caller decides; the LAN radio may be any slot
+    prepareAudio();
     strlcpy(username, user, sizeof(username));
     strlcpy(password, pass, sizeof(password));
     radioCivAddr = civAddr;
 
     localIP = WiFi.localIP();
     ctrlUdp.begin(ctrlLocalPort);
+    resendFarewell();
     ctrlMyId = mkId(ctrlLocalPort);
     ctrlRemoteId = 0;
     ctrlSendSeq = 1;
@@ -171,6 +174,8 @@ public:
     if (civGotHere && civPort) sendCtrl(civUdp, civMyId, civRemoteId, 0x05, 0);
     if (token) sendToken(0x01);        // release
     sendCtrl(ctrlUdp, ctrlMyId, ctrlRemoteId, 0x05, 0);  // disconnect
+    if (sessionConnected) rememberFarewell();
+    sessionConnected = false;
     civUdp.stop();
     ctrlUdp.stop();
     // Nothing may survive into the next begin() claiming a civ channel that is
@@ -209,6 +214,23 @@ public:
   // proves our frames reach the radio: in a half-dead WiFi link the radio keeps
   // sending for a while after nothing of ours gets through any more.
   uint32_t radioPongCount() const { return radioPongs; }
+  uint32_t udpTxOkCount() const   { return udpTxOk; }
+  uint32_t udpTxFailCount() const { return udpTxFail; }
+  // The sketch knows the link was down for a while (WiFi transmit path dead,
+  // then reconnected) and that the radio stayed up: move the health clocks by
+  // that much, exactly like an unserviced loop gap, so a recovered link does
+  // not read as radio standby or control loss.
+  void forgiveHealth(uint32_t ms) {
+    if (state == LAN_IDLE || state == LAN_FAILED) return;
+    uint32_t now = millis();
+    forgiveClock(lastCtrlRxMs, now, ms);
+    forgiveClock(lastCivDataMs, now, ms);
+    forgiveClock(lastRadioDataMs, now, ms);
+    forgiveClock(stateSince, now, ms);
+    if (civHealthProbePending) forgiveClock(civHealthProbeSentMs, now, ms);
+    if (civRecovering)         forgiveClock(civRecoveryStartedMs, now, ms);
+    if (audioOpened)           forgiveClock(audioLastDataMs, now, ms);
+  }
   // Audio sub-stream linked and delivering fresh payload (firmware-side RX-live).
   bool audioReady() const {
     return audioOpened && audioGotHere && (millis() - audioLastDataMs) < LAN_AUDIO_FRESH_MS;
@@ -516,6 +538,9 @@ public:
     // control-channel periodic sends
     if (state == LAN_AYT) {
       if (now - lastAyt >= 500) { sendCtrl(ctrlUdp, ctrlMyId, ctrlRemoteId, 0x03, 0); lastAyt = now; }
+      // Keep repeating the old session's teardown alongside the AreYouThere:
+      // when WiFi itself was the outage, the first copies went nowhere.
+      if (farewell.count && now - farewellLastMs >= 2000) resendFarewell();
     } else {
       if (now - lastPing >= 500) { sendPing(ctrlUdp, ctrlMyId, ctrlRemoteId, ctrlPingSeq++); lastPing = now; }
       if (now - lastIdle >= 100) { sendTracked(ctrlUdp, ctrlPkt(0x10, 0x00), 0x10); lastIdle = now; }
@@ -707,7 +732,7 @@ private:
   bool audioAllowed = true;
   bool loginRejected = false;   // radio answered the login and refused it
 
-  WiFiUDP ctrlUdp, civUdp, audioUdp;  // audioUdp is native-harness only on ESP32
+  IcomUdp ctrlUdp, civUdp, audioUdp;  // audioUdp is native-harness only on ESP32
   uint32_t ctrlMyId = 0, ctrlRemoteId = 0;
   uint32_t civMyId = 0, civRemoteId = 0;
   uint16_t ctrlSendSeq = 1, civSendSeq = 1;
@@ -797,7 +822,9 @@ private:
   volatile uint32_t audioPingRtt = 0, audioPingRttMax = 0;
 
   static const size_t AUDIO_RX_PACKET_BYTES = 320;   // the largest: 20 ms at 16 kHz
-  static const size_t AUDIO_RX_QUEUE_PACKETS = 64;
+  // 640 ms between the audio task and the loop (was 64 / 1.28 s; 5 kB of the
+  // scarce byte heap, 2026-12-12). The loop no longer blocks in web writes.
+  static const size_t AUDIO_RX_QUEUE_PACKETS = 32;
   static const uint32_t AUDIO_TASK_STOP_TIMEOUT_MS = 750;
 
   // RX retransmit (radio -> us). The radio keeps a replay history exactly like
@@ -870,7 +897,13 @@ private:
     // often shorter than the two minutes it looks back over.
     LanRxJitter rxJitter;
 #ifdef ARDUINO
-    TaskHandle_t task = nullptr;
+    TaskHandle_t task = nullptr;      // non-null while an audio session runs on the worker
+    // The worker task itself, created once and kept: a 6 kB stack allocated on
+    // every page change failed whenever the heap was fragmented (largest free
+    // block 244-2292 B right at session start, 2026-12-12), leaving the page
+    // without audio. Between sessions it sleeps on runRequested.
+    TaskHandle_t worker = nullptr;
+    volatile bool runRequested = false;
     volatile bool stopRequested = false;
     volatile bool detached = false;
     int socketFd = -1;
@@ -956,43 +989,142 @@ private:
   size_t audioPkt0(uint16_t type) { return hdr16(audioMyId, audioRemoteId, type, 0); }
 
   // remote port depends on channel
-  uint16_t currentRemote(WiFiUDP& u) {
+  uint16_t currentRemote(IcomUdp& u) {
     if (&u == &ctrlUdp) return ctrlPort;
     if (&u == &civUdp)  return civPort;
     return audioPort;
   }
 
-  void sendCtrl(WiFiUDP& u, uint32_t myId, uint32_t rid, uint16_t type, uint16_t seq) {
+  // Every datagram we hand to the network stack, by outcome. A send fails
+  // locally (ENOMEM: the WiFi driver's transmit queue is full) when frames
+  // stop leaving the station -- the sketch's fast dead-TX detector watches for
+  // a window with failures and no success at all.
+  volatile uint32_t udpTxOk = 0, udpTxFail = 0;
+  bool udpEnd(IcomUdp& u) {
+    if (u.endPacket()) { udpTxOk++; return true; }
+    udpTxFail++;
+    return false;
+  }
+
+  // ---- farewell replay ----
+  // stop() sends the teardown that releases the radio's side of a session (civ
+  // close + civ disconnect + token release + control disconnect). When the WiFi
+  // transmit path is what died, those frames never leave the box, and the
+  // IC-705 keeps the old session: the next login is answered but the stream is
+  // refused (err 0xFDFFFFFF) or the CI-V channel stays parked ("civ: ready" ->
+  // "timeout in state") until the radio gives up on its own -- 1-1.5 minutes in
+  // the field log of 2026-12-12, with the radio marked off all the while. So
+  // the exact wire images of a real session's teardown are kept and sent again
+  // at the start of each following begin(), until a new session connects or
+  // the retries run out. Re-sending a disconnect for a session the radio has
+  // already dropped is harmless: it ignores frames for an unknown remote id.
+  bool sessionConnected = false;     // this session reached CONNECTED
+  uint32_t farewellLastMs = 0;
+  struct Farewell {
+    static const uint8_t MAX = 4;
+    uint8_t count = 0, tries = 0;
+    IPAddress ip;
+    uint16_t ctrlPort = 0, civPort = 0, civLocalPort = 0;
+    uint8_t len[MAX];
+    bool civ[MAX];
+    uint8_t data[MAX][0x40];
+  } farewell;
+
+  // Only for a session that reached CONNECTED: a failed attempt in between
+  // (say, one the radio answered just as WiFi came back) must not replace the
+  // teardown of the session the radio is actually still holding.
+  void rememberFarewell() {
+    if (ctrlRemoteId == 0) return;
+    Farewell& f = farewell;
+    f.count = 0; f.tries = 0;
+    f.ip = radioIP; f.ctrlPort = ctrlPort; f.civPort = civPort; f.civLocalPort = civLocalPort;
+    // Rebuild the same frames stop() just sent (their sequence numbers are
+    // already spent, so step back by one where they were tracked).
+    auto keep = [&](bool onCiv, uint8_t n) {
+      if (f.count >= Farewell::MAX) return;
+      memcpy(f.data[f.count], buf, n); f.len[f.count] = n; f.civ[f.count] = onCiv; f.count++;
+    };
+    if (streamOpened && civPort) {
+      memset(buf, 0, 0x16);
+      putLE32(buf+0, 0x16);
+      putLE32(buf+8, civMyId); putLE32(buf+12, civRemoteId);
+      putLE16(buf+0x10, 0x01c0);
+      putBE16(buf+0x13, (uint16_t)(civDataSeq - 1));
+      buf[0x15] = 0x00;
+      putLE16(buf+6, (uint16_t)(civSendSeq - 1));
+      keep(true, 0x16);
+    }
+    if (civGotHere && civPort) { hdr16(civMyId, civRemoteId, 0x05, 0); keep(true, 0x10); }
+    if (token) {
+      memset(buf, 0, 0x40);
+      putLE32(buf+0, 0x40);
+      putLE32(buf+8, ctrlMyId); putLE32(buf+12, ctrlRemoteId);
+      putBE32(buf+0x10, 0x30);
+      buf[0x14] = 0x01; buf[0x15] = 0x01;
+      putBE16(buf+0x16, (uint16_t)(authInnerSeq - 1));
+      putLE16(buf+0x1a, tokRequest);
+      putLE32(buf+0x1c, token);
+      putLE16(buf+6, (uint16_t)(ctrlSendSeq - 1));
+      keep(false, 0x40);
+    }
+    hdr16(ctrlMyId, ctrlRemoteId, 0x05, 0); keep(false, 0x10);
+  }
+
+  // Called from begin() with ctrlUdp already bound to our control port.
+  void resendFarewell() {
+    Farewell& f = farewell;
+    if (!f.count) return;
+    if (f.ip != radioIP || f.tries >= 40) { f.count = 0; return; }
+    f.tries++;
+    farewellLastMs = millis();
+    bool civOpen = false;
+    for (uint8_t i = 0; i < f.count; i++) {
+      if (f.civ[i]) {
+        if (!f.civPort) continue;
+        if (!civOpen) { civUdp.begin(f.civLocalPort); civOpen = true; }
+        civUdp.beginPacket(radioIP, f.civPort); civUdp.write(f.data[i], f.len[i]); udpEnd(civUdp);
+      } else {
+        ctrlUdp.beginPacket(radioIP, f.ctrlPort); ctrlUdp.write(f.data[i], f.len[i]); udpEnd(ctrlUdp);
+      }
+    }
+    if (civOpen) civUdp.stop();
+    if (f.tries == 1 || f.tries % 10 == 0) {
+      Serial.print("LAN | re-sent teardown of the previous session (try ");
+      Serial.print(f.tries); Serial.println(")");
+    }
+  }
+
+  void sendCtrl(IcomUdp& u, uint32_t myId, uint32_t rid, uint16_t type, uint16_t seq) {
     hdr16(myId, rid, type, seq);
-    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, 0x10); u.endPacket();
+    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, 0x10); udpEnd(u);
   }
 
   // Tracked packet: stamp seq into bytes 6-7 and retain the exact wire image.
   // A missing tracked sequence blocks later client->radio commands until the
   // radio receives the requested replay.
-  void sendTracked(WiFiUDP& u, size_t len, uint16_t /*hint*/) {
+  void sendTracked(IcomUdp& u, size_t len, uint16_t /*hint*/) {
     uint16_t& seq = (&u == &ctrlUdp) ? ctrlSendSeq : (&u == &civUdp ? civSendSeq : audioSendSeq);
     uint16_t packetSeq = seq++;
     putLE16(buf+6, packetSeq);
     if (&u == &ctrlUdp) ctrlTxHistory.remember(packetSeq, buf, len);
     else if (&u == &civUdp) civTxHistory.remember(packetSeq, buf, len);
-    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, len); u.endPacket();
+    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, len); udpEnd(u);
     if (&u == &ctrlUdp) lastIdle = millis();
     else if (&u == &civUdp) civLastIdle = millis();
     else audioLastIdle = millis();
   }
 
-  bool resendTracked(WiFiUDP& u, uint16_t sequence) {
+  bool resendTracked(IcomUdp& u, uint16_t sequence) {
     size_t len = 0;
     const uint8_t* packet = nullptr;
     if (&u == &ctrlUdp) packet = ctrlTxHistory.find(sequence, len);
     else if (&u == &civUdp) packet = civTxHistory.find(sequence, len);
     if (!packet || len == 0) return false;
-    u.beginPacket(radioIP, currentRemote(u)); u.write(packet, len); u.endPacket();
+    u.beginPacket(radioIP, currentRemote(u)); u.write(packet, len); udpEnd(u);
     return true;
   }
 
-  void fillMissingTracked(WiFiUDP& u, uint16_t sequence) {
+  void fillMissingTracked(IcomUdp& u, uint16_t sequence) {
     uint32_t myId = (&u == &ctrlUdp) ? ctrlMyId : civMyId;
     uint32_t remoteId = (&u == &ctrlUdp) ? ctrlRemoteId : civRemoteId;
     sendCtrl(u, myId, remoteId, 0x00, sequence);
@@ -1004,7 +1136,7 @@ private:
   // stale full-history request the radio fires right after reconnect) used to
   // freeze the whole firmware for seconds. Deferred sequences are simply left
   // for the radio to re-request on the next tick, spreading the work out.
-  void respondRetransmit(WiFiUDP& u, uint16_t sequence) {
+  void respondRetransmit(IcomUdp& u, uint16_t sequence) {
     if (retransmitBudget <= 0) { rtxDeferred++; return; }
     retransmitBudget--;
     if (resendTracked(u, sequence)) rtxResent++;
@@ -1014,7 +1146,7 @@ private:
     }
   }
 
-  bool handleRetransmitRequest(WiFiUDP& u, const uint8_t* packet, int length) {
+  bool handleRetransmitRequest(IcomUdp& u, const uint8_t* packet, int length) {
     if (length < 0x10 || getLE16(packet+4) != 0x01) return false;
     rtxRequests++;
     if (length == 0x10) {
@@ -1040,20 +1172,20 @@ private:
     return true;
   }
 
-  void sendPing(WiFiUDP& u, uint32_t myId, uint32_t rid, uint16_t seq) {
+  void sendPing(IcomUdp& u, uint32_t myId, uint32_t rid, uint16_t seq) {
     memset(buf, 0, 0x15);
     putLE32(buf+0, 0x15); putLE16(buf+4, 0x07); putLE16(buf+6, seq);
     putLE32(buf+8, myId); putLE32(buf+12, rid);
     buf[0x10] = 0x00;                       // request
     putLE32(buf+0x11, millis());            // our uptime ms
-    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, 0x15); u.endPacket();
+    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, 0x15); udpEnd(u);
   }
-  void sendPingReply(WiFiUDP& u, uint32_t myId, uint32_t rid, uint16_t seq, uint32_t t) {
+  void sendPingReply(IcomUdp& u, uint32_t myId, uint32_t rid, uint16_t seq, uint32_t t) {
     memset(buf, 0, 0x15);
     putLE32(buf+0, 0x15); putLE16(buf+4, 0x07); putLE16(buf+6, seq);
     putLE32(buf+8, myId); putLE32(buf+12, rid);
     buf[0x10] = 0x01; putLE32(buf+0x11, t);
-    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, 0x15); u.endPacket();
+    u.beginPacket(radioIP, currentRemote(u)); u.write(buf, 0x15); udpEnd(u);
   }
 
   void sendLogin() {
@@ -1278,7 +1410,7 @@ private:
   // Only the configured radio may drive session state. A datagram that lands on
   // one of our local ports from any other source is drained and ignored, so
   // stray or spoofed traffic cannot refresh session health or inject CAT/audio.
-  bool fromRadio(WiFiUDP& u) {
+  bool fromRadio(IcomUdp& u) {
     if (u.remoteIP() != radioIP) return false;
     radioRxPackets++;
     return true;
@@ -1423,6 +1555,23 @@ private:
     setState(LAN_CIV_AYT);
   }
 
+  // The audio runtime (~28 kB of queues at 8 kHz) and the worker's 6 kB stack
+  // are allocated here, at session start, instead of when a page first opens
+  // the channel: in the middle of a page load that first allocation took the
+  // heap from ~60 kB to 2 kB free, and the task stack often found no 6 kB block
+  // at all. They are kept for the life of the client either way.
+  void prepareAudio() {
+#ifdef ARDUINO
+    if (!audioAllowed) return;
+    if (!audioRuntime) audioRuntime = new (std::nothrow) AudioRuntime();
+    if (!audioRuntime || audioRuntime->task || audioRuntime->detached) return;
+    audioRuntime->sizeFor(audioRateActive / 50);
+    if (!audioRuntime->worker)
+      xTaskCreatePinnedToCore(audioTaskEntry, "icom-audio", 6144, this, 3,
+                              &audioRuntime->worker, ARDUINO_RUNNING_CORE);
+#endif
+  }
+
   void openAudioChannel() {
     if (!audioAllowed) return;
 #ifdef ARDUINO
@@ -1457,9 +1606,19 @@ private:
     audioHereTime = audioLastPing = audioLastIdle = audioLastAyt = audioLastReady = 0;
     audioLastDataMs = millis();
     audioOpened = true;  // includes the bounded opening/handshake state
-    BaseType_t made = xTaskCreatePinnedToCore(
-        audioTaskEntry, "icom-audio", 6144, this, 3, &audioRuntime->task,
-        ARDUINO_RUNNING_CORE);
+    BaseType_t made = pdPASS;
+    if (!audioRuntime->worker)
+      made = xTaskCreatePinnedToCore(
+          audioTaskEntry, "icom-audio", 6144, this, 3, &audioRuntime->worker,
+          ARDUINO_RUNNING_CORE);
+    if (made == pdPASS && audioRuntime->worker) {
+      audioRuntime->task = audioRuntime->worker;
+      audioRuntime->runRequested = true;
+      xTaskNotifyGive(audioRuntime->worker);
+    } else {
+      audioRuntime->worker = nullptr;
+      made = pdFAIL;
+    }
     if (made != pdPASS) {
       audioRuntime->task = nullptr;
       audioOpened = false;
@@ -1496,7 +1655,16 @@ private:
   void audioUnlock() { portEXIT_CRITICAL(&audioMux); }
 
   static void audioTaskEntry(void* context) {
-    static_cast<IcomLanClient*>(context)->audioTaskMain();
+    IcomLanClient* self = static_cast<IcomLanClient*>(context);
+    for (;;) {
+      AudioRuntime* rt = self->audioRuntime;
+      if (rt && rt->runRequested) {
+        rt->runRequested = false;
+        self->audioTaskMain();       // returns when the session's channel closes
+        continue;
+      }
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+    }
   }
 
   static void buildAudioCtrl(uint8_t* packet, uint16_t length, uint16_t type,
@@ -1537,7 +1705,8 @@ private:
                       reinterpret_cast<sockaddr*>(&destination), sizeof(destination));
     uint32_t elapsed = micros() - started;
     if (elapsed > audioRuntime->maxSendUs) audioRuntime->maxSendUs = elapsed;
-    if (sent == int(length)) return 1;
+    if (sent == int(length)) { udpTxOk++; return 1; }
+    udpTxFail++;
     if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOMEM))
       return 0;
     return -1;
@@ -1904,8 +2073,7 @@ private:
     audioUnlock();
     audioOpened = false;
     audioGotHere = audioGotReady = false;
-    runtime->task = nullptr;
-    vTaskDelete(nullptr);
+    runtime->task = nullptr;     // back to the worker's idle wait, see audioTaskEntry
   }
 
   void drainAudioRx() {
@@ -2106,6 +2274,8 @@ private:
   // completes the pair does the promotion, exactly once.
   void maybeConnected() {
     if (state == LAN_CIV_OPEN && civGotData) {
+      farewell.count = 0;              // the radio took us back: nothing left to release
+      sessionConnected = true;
       Serial.println("LAN | CONNECTED");
       setState(LAN_CONNECTED);
     }

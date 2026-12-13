@@ -394,6 +394,19 @@ volatile bool btConnectPending = false;
   // side alive and the transmit side dead for two minutes. The radio has its
   // own round-trip counter in lanClient (radioPongCount).
   uint32_t wifiRoundTripCount = 0, wifiRoundTripSeen = 0;
+  // Fast dead-TX watch (WifiTxWatchTask): shared with the loop.
+  volatile uint32_t wifiTxFailingSince = 0;   // millis() of the first failed send of a streak, 0 = sends work
+  volatile uint32_t wifiTxKicks = 0;          // reconnects the watch has done
+  volatile uint32_t wifiTxKickDeadMs = 0;     // how long sends had failed before the last kick
+  volatile uint32_t wifiTxWatchFails = 0, wifiTxWatchOks = 0;
+  // Heap as the watch saw it: at the first failed send of the current streak,
+  // the worst largest-free-block during it, and the streak's end (for the log).
+  volatile uint32_t wifiTxFailHeapFree = 0, wifiTxFailHeapBlock = 0, wifiTxFailHeapBlockMin = 0;
+  volatile uint32_t wifiTxStreakEnded = 0, wifiTxStreakMs = 0;
+  volatile uint32_t wifiRxKicks = 0, wifiRxKickQuietMs = 0;  // RX-side kicks (no replies at all)
+  volatile uint32_t wifiRxQuietSince = 0;     // LAN up but no reply to anything since, 0 = replies flow
+  volatile uint32_t lanServicedMs = 0;
+  volatile uint32_t wifiRxQuietHeap = 0, wifiRxQuietBlock = 0;   // heap when the quiet began        // last lanClientLoop(): radio pongs are only read there
   unsigned long webQuietUntil = 0;
   byte ActiveWifiProfile = 0;
   String MACString;
@@ -416,15 +429,16 @@ volatile bool btConnectPending = false;
   public:
     using WebServer::WebServer;
     IPAddress lastPeer;
-    String lastUri;
+    // Fixed buffer, not a String: reassigned on every response write, a String
+    // here was a small heap block re-placed hundreds of times per page load.
+    char lastUri[48] = "";
   protected:
-    size_t _currentClientWrite(const char* b, size_t l) override {
-      if (_currentClient.connected()) {
-        lastPeer = _currentClient.remoteIP();
-        lastUri = _currentUri;
-      }
-      return WebServer::_currentClientWrite(b, l);
-    }
+    // Defined further down, next to handleWebServerLoop().
+    size_t _currentClientWrite(const char* b, size_t l) override;
+#if !defined(WIFILT_NATIVE)
+    // On the ESP32 PROGMEM is ordinary memory: the same non-blocking path.
+    size_t _currentClientWrite_P(PGM_P b, size_t l) override { return _currentClientWrite(b, l); }
+#endif
   };
   DiagWebServer webServer(80);
   const byte DNS_PORT = 53;
@@ -906,7 +920,10 @@ int incomingByte = 0;   // for incoming serial data
   // blocks the cooperative loop and the LAN-UDP owner never performs a socket
   // send. ~2 s at 8 kB/s absorbs transient browser/WiFi stalls before dropping.
   // Heap-allocated in setup() — too large for the static DRAM (.bss) segment.
-  static const size_t WS_OUT_SIZE = 16384;
+  // 8 kB = 1 s at 8 kB/s (was 16 kB / 2 s, 2026-12-12): the byte heap is the
+  // scarcest thing on the box, and since web writes no longer block the loop
+  // the stalls this absorbs are far shorter.
+  static const size_t WS_OUT_SIZE = 8192;
   uint8_t* wsOut = nullptr;
   size_t   wsOutHead = 0, wsOutTail = 0, wsOutLen = 0;
   bool     audioTxKeyed = false;       // M3: PTT keyed for browser-sourced TX audio
@@ -2874,6 +2891,82 @@ void handleWifiTryStatus(){
   icomScanSendJson(200, j);
 }
 
+// Heap gate for the web server. Field log 2026-12-12: a forced reload of the
+// DATA page (~70 assets, Connection: close) left the data of every finished
+// response in lwIP until the browser ACKed it; byte-addressable heap fell from
+// ~60 kB to 5 kB (largest block 1.1 kB). With nothing left the WiFi driver
+// could not allocate transmit or receive buffers, so the ACKs that would free
+// that memory never came: the station sat associated but deaf and mute for
+// 8 s to minutes, and the radio dropped. So a new request waits while free
+// heap is below WEB_HEAP_ACCEPT_MIN, and a running transfer holds below
+// WEB_HEAP_SEND_MIN, keeping a reserve for the driver and the radio.
+// The box idles at ~20 kB of byte-addressable heap once the radio's audio
+// runtime is allocated; the dead link of 2026-12-12 set in below 5 kB.
+#define WEB_HEAP_ACCEPT_MIN   (12 * 1024)
+#define WEB_HEAP_SEND_MIN     (8 * 1024)
+#define WEB_HEAP_ACCEPT_WAIT_MS 3000    // never lock the web out for longer
+#define WEB_HEAP_SEND_HOLD_MS   10000   // a transfer that cannot resume is dropped
+// Fragmentation counts as much as the total: a WiFi frame needs one
+// contiguous ~1.6 kB block, and after a page load the largest one was seen at
+// 1.4 kB with 20 kB free in pieces.
+#define WEB_HEAP_ACCEPT_BLOCK (4 * 1024)
+#define WEB_HEAP_SEND_BLOCK   (2 * 1024)
+static inline uint32_t webHeapFree() {
+#if defined(WIFILT_NATIVE)
+  return 0xffffffffu;
+#else
+  return heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+}
+static inline uint32_t webHeapBlock() {
+#if defined(WIFILT_NATIVE)
+  return 0xffffffffu;
+#else
+  return heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#endif
+}
+
+// Every byte the WebServer writes (headers, JSON bodies, small pages) goes
+// through here. The core's WiFiClient::write() retries a full socket for up to
+// 10 x 1 s, holding the loop; field log 2026-12-12 had 8-10 s holds on files of
+// 1 kB during page loads. With the loop held nobody reads the radio's
+// datagrams, they pile up in the socket queues, each pinning a 1.6 kB WiFi
+// receive buffer, the heap runs dry, the station stops receiving -- and the
+// ACK the write waits for can no longer arrive. So: non-blocking sends, the
+// real-time work serviced between attempts, and give up after
+// WEB_WRITE_STALL_MS without progress (the browser retries; the radio cannot).
+#define WEB_WRITE_STALL_MS 3000
+size_t DiagWebServer::_currentClientWrite(const char* b, size_t l) {
+  if (_currentClient.connected()) {
+    lastPeer = _currentClient.remoteIP();
+    strlcpy(lastUri, _currentUri.c_str(), sizeof(lastUri));
+  }
+#if defined(WIFILT_NATIVE)
+  return WebServer::_currentClientWrite(b, l);
+#else
+  int fd = _currentClient.fd();
+  if (fd < 0) return 0;
+  size_t sent = 0;
+  uint32_t lastProgress = millis();
+  while (sent < l) {
+    int n = netSendNonBlocking(fd, b + sent, l - sent);
+    if (n > 0) { sent += (size_t)n; lastProgress = millis(); continue; }
+    if (n < 0) break;
+    if (millis() - lastProgress > WEB_WRITE_STALL_MS) break;
+    lanClientLoop();
+    TrxNetLoop();
+    DxcLoop();
+    AudioHandleWsClient();
+    statusFlashTick();
+    #if defined(WDT)
+      esp_task_wdt_reset();
+    #endif
+    delay(1);
+  }
+  return sent;
+#endif
+}
+
 void handleWebServerLoop(){
   // Single chokepoint for every blocking port-80 handler (flash writes, file
   // serving, EEPROM.commit): defer them out of the TX-critical window so a
@@ -2881,6 +2974,24 @@ void handleWebServerLoop(){
   if(txCriticalNow()) return;
   unsigned long start = millis();
   if (APmode) dnsServer.processNextRequest();   // captive portal
+  // Heap gate (see WEB_HEAP_ACCEPT_MIN): let the data of the responses already
+  // sent drain before taking the next request off the backlog.
+  static uint32_t heapWaitSince = 0;
+  uint32_t heapFree = webHeapFree();
+  uint32_t heapBlock = heapFree < WEB_HEAP_ACCEPT_MIN ? 0 : webHeapBlock();
+  if (heapFree < WEB_HEAP_ACCEPT_MIN || heapBlock < WEB_HEAP_ACCEPT_BLOCK) {
+    if (!heapWaitSince) {
+      heapWaitSince = start ? start : 1;
+      static uint32_t lastLog = 0, held = 0;
+      held++;
+      if (!lastLog || start - lastLog >= 10000) {
+        Serial.printf("HTTP| heap %u B (block %u), holding requests until responses drain (%u times)\n",
+                      (unsigned)heapFree, (unsigned)heapBlock, (unsigned)held);
+        lastLog = start; held = 0;
+      }
+    }
+    if (start - heapWaitSince < WEB_HEAP_ACCEPT_WAIT_MS) return;
+  } else heapWaitSince = 0;
   webServer.handleClient();
   unsigned long elapsed = millis() - start;
   if (elapsed > LOOP_WARN_MS) {
@@ -2895,7 +3006,16 @@ void handleWebServerLoop(){
     Serial.print(" wifi=");
     Serial.print((int)WiFi.status());
     Serial.print(" ip=");
-    Serial.println(WiFi.localIP());
+    Serial.print(WiFi.localIP());
+#if !defined(WIFILT_NATIVE)
+    // Byte-addressable heap, free / largest block. ESP.getMaxAllocHeap() would
+    // report the 32-bit-only IRAM block (a constant ~51 kB) and hide starvation.
+    Serial.print(" heap8=");
+    Serial.print(webHeapFree());
+    Serial.print("/");
+    Serial.print(webHeapBlock());
+#endif
+    Serial.println();
   }
 }
 
@@ -3134,7 +3254,13 @@ void handleGetState(){
   webServer.sendHeader("Cache-Control", "no-cache");
   webServer.sendHeader("Connection", "close");
   webServer.client().setNoDelay(true);
+  // send_P straight from the static buffer: send() copies it into a temporary
+  // 1.6 kB String on every poll, several times a second per open page.
+#if defined(WIFILT_NATIVE)
   webServer.send(200, "application/json", stateBuf);
+#else
+  webServer.send_P(200, "application/json", stateBuf, strlen(stateBuf));
+#endif
 }
 
 // ── Pairing signalling buffer ─────────────────────────────────────────────────
@@ -3274,6 +3400,7 @@ bool handleFileFromSPIFFS(const String &path){
   const uint32_t paceStart = millis(), paceCuts = webPacer.cuts, paceHolds = webPacer.holds;
   bool paced = false;
   bool sendBufFull = false;   // the socket refused part of a write: ACKs must free it
+  uint32_t heapHoldSince = 0; // sending paused for want of heap, see WEB_HEAP_SEND_MIN
   while (transferOk && (sent < buffered || f.available())) {
     if (sent == buffered) {
       buffered = f.read(buf, sizeof(buf));
@@ -3282,7 +3409,12 @@ bool handleFileFromSPIFFS(const String &path){
     }
 
     size_t want = buffered - sent;
-    if (webPacing) {
+    if (webHeapFree() < WEB_HEAP_SEND_MIN || webHeapBlock() < WEB_HEAP_SEND_BLOCK) {
+      if (!heapHoldSince) heapHoldSince = millis();
+      if (millis() - heapHoldSince > WEB_HEAP_SEND_HOLD_MS) transferOk = false;
+      want = 0;
+    } else heapHoldSince = 0;
+    if (want && webPacing) {
       uint32_t allow = webPaceAllow(webPacer, webPaceSnapshot(), millis());
       if (allow != WEB_PACE_UNLIMITED) paced = true;
       if (allow < want) want = allow;
@@ -3317,6 +3449,32 @@ bool handleFileFromSPIFFS(const String &path){
     // Abandon a dead browser instead of monopolising the firmware indefinitely.
     if (stalledSince && millis() - stalledSince > 15000) transferOk = false;
   }
+#if !defined(WIFILT_NATIVE)
+  // Linger until the browser has the whole response. Closing at once let lwIP
+  // keep the unacknowledged tail of every finished response while the next
+  // request was served: a forced reload of the DATA page piled up ~55 kB of
+  // them, the heap ran out and the WiFi driver went deaf and mute (field log
+  // 2026-12-12). With Connection: close the browser closes its side as soon as
+  // it has read Content-Length bytes, so waiting for that FIN costs about one
+  // round trip and keeps at most one response in memory.
+  if (transferOk && webFd >= 0) {
+    ::shutdown(webFd, SHUT_WR);
+    const uint32_t lingerStart = millis();
+    // Bounded: a browser that keeps the connection open a while longer only
+    // costs this much before the next request is taken anyway.
+    while (millis() - lingerStart < 600 && !netPeerClosedNonBlocking(webFd)) {
+      lanClientLoop();
+      TrxNetLoop();
+      DxcLoop();
+      AudioHandleWsClient();
+      statusFlashTick();
+      #if defined(WDT)
+        esp_task_wdt_reset();
+      #endif
+      delay(1);
+    }
+  }
+#endif
   if (!transferOk) webClient.stop();
   // One line per upload the pacer actually had to slow down.
   if (paced && (webPacer.cuts != paceCuts || webPacer.holds != paceHolds)) {
@@ -7594,7 +7752,53 @@ void Watchdog(){
 // LAN transport service loop. Non-blocking; drives lanClient and mirrors the
 // decoded frequency/mode into the same globals the BT path fills, so the web UI,
 // TrxNet publish and band decoder work unchanged. Auto-reconnects on failure.
+// While the WiFi transmit path is down (the watch task sees every send fail),
+// silence from the radio is our own doing, not radio standby: hold the LAN
+// health clocks still, for at most WIFI_TX_HOLD_MAX_MS, so a stall the watch
+// is about to repair does not turn the radio "off" in the UI and in TrxNet.
+// The watch kicks a reconnect after WIFI_TX_DEAD_MS; the hold covers that and
+// the ~1-2 s the reconnect takes.
+#define WIFI_TX_HOLD_MAX_MS 9000
+static inline void wifiTxLanHold() {
+  static uint32_t lastHoldMs = 0, seenTxKicks = 0, seenRxKicks = 0, seenStreaks = 0, kickAt = 0;
+  uint32_t now = millis();
+  bool txKicked = wifiTxKicks != seenTxKicks;
+  bool rxKicked = wifiRxKicks != seenRxKicks;
+  seenTxKicks = wifiTxKicks;
+  seenRxKicks = wifiRxKicks;
+  if (txKicked)
+    Serial.printf("%lu WIFI| TX dead: every send failed for %lu ms, reconnected to the AP (heap at start %lu, block %lu, min block %lu)\n",
+                  (unsigned long)now, (unsigned long)wifiTxKickDeadMs, (unsigned long)wifiTxFailHeapFree,
+                  (unsigned long)wifiTxFailHeapBlock, (unsigned long)wifiTxFailHeapBlockMin);
+  if (rxKicked)
+    Serial.printf("%lu WIFI| RX dead: no reply to anything for %lu ms, reconnected to the AP (heap %u, block %u; when it went quiet %u, %u)\n",
+                  (unsigned long)now, (unsigned long)wifiRxKickQuietMs,
+                  (unsigned)webHeapFree(), (unsigned)webHeapBlock(),
+                  (unsigned)wifiRxQuietHeap, (unsigned)wifiRxQuietBlock);
+  if (wifiTxStreakEnded != seenStreaks) {
+    seenStreaks = wifiTxStreakEnded;
+    Serial.printf("%lu WIFI| TX stalled %lu ms and recovered by itself (heap at start %lu, block %lu, min block %lu)\n",
+                  (unsigned long)now, (unsigned long)wifiTxStreakMs, (unsigned long)wifiTxFailHeapFree,
+                  (unsigned long)wifiTxFailHeapBlock, (unsigned long)wifiTxFailHeapBlockMin);
+  }
+  if (txKicked || rxKicked) {
+    // The radio session may have died with the link: start the retry ladder over.
+    lanBackoff = 3000;
+    if (lanRetryAt) lanRetryAt = now + 2000;
+    kickAt = now;
+  }
+  uint32_t since = wifiTxFailingSince;
+  if (!since) since = wifiRxQuietSince;
+  bool holding = since && (now - since) < WIFI_TX_HOLD_MAX_MS;
+  // Keep holding through the reconnect that follows a kick.
+  if (kickAt && now - kickAt < 3000) holding = true;
+  if (holding && lastHoldMs) lanClient.forgiveHealth(now - lastHoldMs);
+  lastHoldMs = holding ? now : 0;
+}
+
 void lanClientLoop(){
+  lanServicedMs = millis();
+  wifiTxLanHold();
   // A scan or credential test owns UDP 50001 right now. Letting the retry logic
   // re-open it here would put two sockets on the same port (SO_REUSEADDR makes
   // that succeed) and the probe replies would go to the wrong one.
@@ -8035,7 +8239,49 @@ void ServiceBackgroundTasks(unsigned long waitMs) {
 void ApplyStaIdentity() {
   WiFi.setHostname(deviceHostname);
   WiFi.setSleep(false);
+#if !defined(WIFILT_NATIVE)
+  // b/g/n explicitly: the driver keeps this setting in NVS, and a test build
+  // of 2026-12-12 left some boxes at b/g only.
+  esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+  // Diagnostics for the dead-TX hunt (2026-12-12): every station event with
+  // its reason, so a silent deauth or a background scan cannot hide.
+  static bool wifiEventLogInstalled = false;
+  if (!wifiEventLogInstalled) {
+    wifiEventLogInstalled = true;
+    WiFi.onEvent([](arduino_event_id_t id, arduino_event_info_t info) {
+      if (id == ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+        Serial.printf("%lu WIFI| event STA_DISCONNECTED reason=%u\n", millis(), (unsigned)info.wifi_sta_disconnected.reason);
+      else if (id == ARDUINO_EVENT_WIFI_SCAN_DONE)
+        Serial.printf("%lu WIFI| event SCAN_DONE\n", millis());
+      else if (id == ARDUINO_EVENT_WIFI_STA_CONNECTED)
+        Serial.printf("%lu WIFI| event STA_CONNECTED ch=%u\n", millis(), (unsigned)info.wifi_sta_connected.channel);
+      else if (id != ARDUINO_EVENT_WIFI_STA_GOT_IP)
+        Serial.printf("%lu WIFI| event %d\n", millis(), (int)id);
+    });
+  }
+#endif
 }
+
+#if !defined(WIFILT_NATIVE)
+// One snapshot of the station's view of the link, printed when the gateway
+// probe starts missing: which PHY the association really uses, the byte heap
+// and the send counters of the LAN client and the TX watch.
+void WifiDiagDump(const char *why) {
+  uint8_t proto = 0;
+  esp_wifi_get_protocol(WIFI_IF_STA, &proto);
+  wifi_ap_record_t ap;
+  bool haveAp = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  Serial.printf("%lu WIFI| diag %s proto=0x%x", millis(), why, (unsigned)proto);
+  if (haveAp)
+    Serial.printf(" ap rssi=%d ch=%u 11b=%u 11g=%u 11n=%u", ap.rssi, (unsigned)ap.primary,
+                  (unsigned)ap.phy_11b, (unsigned)ap.phy_11g, (unsigned)ap.phy_11n);
+  Serial.printf(" heap8=%u/%u lanUdp ok=%u fail=%u watch ok=%u fail=%u\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                (unsigned)lanClient.udpTxOkCount(), (unsigned)lanClient.udpTxFailCount(),
+                (unsigned)wifiTxWatchOks, (unsigned)wifiTxWatchFails);
+}
+#endif
 
 //-------------------------------------------------------------------------------------------------------
 void StartMdns() {
@@ -8083,8 +8329,127 @@ bool WiFiStationReady() {
 // Runs on the WiFi watchdog tick. One endless ping session to the gateway
 // lives in its own IDF task, so loop() stalls cannot fake a missed reply; here
 // we only read its counters and walk the ladder in wifi_link_probe.h.
+#if !defined(WIFILT_NATIVE)
+// Fast dead-TX watch. Field log 2026-12-12: page loads froze the station's
+// data path (every send ENOMEM, nothing received, association and RSSI fine)
+// for 8-15 s, sometimes for minutes; a reconnect to the same AP cured it at
+// once. The gateway probe needs ~12 s of round-trip silence and runs from the
+// loop, which a blocking web write can hold for 10 s. This task needs neither:
+// every 250 ms it hands the gateway's discard port one tiny datagram,
+// non-blocking. On a congested but working link nearly all of them are
+// accepted; on a dead one each fails locally at once. WIFI_TX_DEAD_MS of
+// nothing but failures -> disconnect + connect to the same AP (the driver
+// keeps the last SSID/BSSID config), straight from this task.
+#define WIFI_TX_WATCH_PERIOD_MS 250
+#define WIFI_TX_DEAD_MS         3000
+#define WIFI_TX_KICK_GAP_MS     15000
+// The same outage can hit the receive side instead: sends are accepted, but
+// nothing comes back (2026-12-12, OHF page: 17 s with largest free block
+// 1.5 kB, i.e. no room for a WiFi receive buffer). Any reply to something we
+// sent proves the path -- a radio pong (every 500 ms while the LAN session is
+// up), a gateway ping reply (every WIFI_PROBE_INTERVAL_MS) or a drained web
+// send buffer. None of them for this long -> same reconnect.
+#define WIFI_RX_DEAD_LAN_MS     5000
+#define WIFI_RX_DEAD_MS         9000
+static void WifiTxWatchTask(void *) {
+  int fd = -1;
+  uint32_t lastKick = 0;
+  uint32_t fails = 0;
+  uint32_t proofSeen = 0, lastProofMs = 0, timeoutsAtProof = 0;
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(WIFI_TX_WATCH_PERIOD_MS));
+    IPAddress gw = WiFi.gatewayIP();
+    if (WiFi.status() != WL_CONNECTED || (uint32_t)gw == 0 || (uint32_t)WiFi.localIP() == 0) {
+      wifiTxFailingSince = 0; fails = 0; lastProofMs = 0;
+      continue;
+    }
+    {
+      uint32_t now = millis();
+      uint32_t proof = wifiPingReplies + lanClient.radioPongCount() + wifiRoundTripCount;
+      if (proof != proofSeen || !lastProofMs) { proofSeen = proof; lastProofMs = now; timeoutsAtProof = wifiPingTimeouts; }
+      // Silence from the radio alone can be the radio's session, not the WiFi:
+      // only a gateway that also stopped answering makes it a dead station.
+      bool gatewayMissed = wifiPingTimeouts != timeoutsAtProof;
+      // Radio pongs (and web ACK progress) are only counted when the loop runs;
+      // a loop held by a blocking handler must not read as a deaf link, so
+      // the short LAN window applies only while the loop is being serviced.
+      bool lanUp = lanClient.connected() && now - lanServicedMs < 1000;
+      uint32_t quiet = now - lastProofMs;
+      // Radio pongs come every 500 ms: 1.5 s without any reply at all is the
+      // start of an outage the LAN hold should cover until the kick.
+      uint32_t quietSince = (lanUp && quiet >= 1500) ? (lastProofMs ? lastProofMs : 1) : 0;
+      if (quietSince && !wifiRxQuietSince) {
+        wifiRxQuietHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        wifiRxQuietBlock = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      }
+      wifiRxQuietSince = quietSince;
+      if (wifiProbe.armed && gatewayMissed && quiet >= (lanUp ? WIFI_RX_DEAD_LAN_MS : WIFI_RX_DEAD_MS)
+          && (!lastKick || now - lastKick >= WIFI_TX_KICK_GAP_MS)) {
+        lastKick = now;
+        wifiRxKickQuietMs = quiet;
+        esp_wifi_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_wifi_connect();
+        wifiRxKicks++;
+        lastProofMs = millis();
+        continue;
+      }
+    }
+    if (fd < 0) {
+      fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+      if (fd < 0) continue;
+    }
+    sockaddr_in to = {};
+    to.sin_family = AF_INET;
+    to.sin_port = htons(9);                 // discard
+    to.sin_addr.s_addr = (uint32_t)gw;
+    uint8_t b = 0;
+    int r = sendto(fd, &b, 1, MSG_DONTWAIT, (sockaddr *)&to, sizeof(to));
+    uint32_t now = millis();
+    if (r == 1) {
+      wifiTxWatchOks++;
+      if (wifiTxFailingSince && now - wifiTxFailingSince >= 750) {
+        wifiTxStreakMs = now - wifiTxFailingSince;
+        wifiTxStreakEnded++;
+      }
+      wifiTxFailingSince = 0; fails = 0;
+      continue;
+    }
+    wifiTxWatchFails++;
+    uint32_t blk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!fails++) {
+      wifiTxFailingSince = now ? now : 1;
+      wifiTxFailHeapFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+      wifiTxFailHeapBlock = blk;
+      wifiTxFailHeapBlockMin = blk;
+    } else if (blk < wifiTxFailHeapBlockMin) wifiTxFailHeapBlockMin = blk;
+    uint32_t since = wifiTxFailingSince;
+    if (since && now - since >= WIFI_TX_DEAD_MS && fails >= WIFI_TX_DEAD_MS / WIFI_TX_WATCH_PERIOD_MS
+        && (!lastKick || now - lastKick >= WIFI_TX_KICK_GAP_MS)) {
+      lastKick = now;
+      wifiTxKickDeadMs = now - since;
+      esp_wifi_disconnect();
+      vTaskDelay(pdMS_TO_TICKS(100));
+      esp_wifi_connect();
+      wifiTxKicks++;
+      fails = 0;
+      // wifiTxFailingSince stays set until a send succeeds again, so the LAN
+      // hold keeps covering the reconnect.
+    }
+  }
+}
+
+static void WifiTxWatchStart() {
+  static bool started = false;
+  if (started) return;
+  started = true;
+  xTaskCreatePinnedToCore(WifiTxWatchTask, "wifi-tx-watch", 2560, nullptr, 2, nullptr, 0);
+}
+#endif
+
 void WifiLinkProbeService(bool linkUp) {
 #if !defined(WIFILT_NATIVE)
+  WifiTxWatchStart();
   static bool stopping = false;
   // Deleting a session whose task still waits for a reply is not safe, so a
   // gateway change stops it first and deletes it once on_ping_end has run.
@@ -8141,6 +8506,13 @@ void WifiLinkProbeService(bool linkUp) {
     return;
   }
   if (otherTraffic) { wifiProbeTraffic(wifiProbe); return; }
+  if (newTimeouts && wifiProbe.armed && !otherTraffic) {
+    // Diagnostics for the dead-TX hunt: first miss of a streak dumps the driver.
+    if (wifiProbe.misses == 0) WifiDiagDump("probe miss");
+    else Serial.printf("WIFI| probe miss x%u heap8=%u/%u\n", (unsigned)newTimeouts,
+                       (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
   for (uint32_t i = 0; i < newTimeouts; i++) {
     WifiProbeAction action = wifiProbeTimeout(wifiProbe, stateTx);
     if (action == WIFI_PROBE_NONE) continue;
@@ -8156,6 +8528,10 @@ void WifiLinkProbeService(bool linkUp) {
       ESP.restart();
     }
     WiFiRetryActiveProfile("dead link", action == WIFI_PROBE_RADIO_RESET && !btClientConnected);
+    // The radio session died with the link and every retry since was lost too,
+    // so the backoff has grown for nothing: start over once frames flow again.
+    lanBackoff = 3000;
+    if (lanRetryAt) lanRetryAt = millis() + 3000;
     break;
   }
 #else
@@ -9075,6 +9451,15 @@ void TrxNetLoop(){
   }
   prevWifiConnected = wifiConnected;
   if (trxNetEnabled && wifiConnected) {
+    // At most every 5 ms. TrxNet polls a WiFiUDP, whose parsePacket() mallocs
+    // 1460 B on every call; this function also runs from the tight inner loops
+    // of a file transfer, and that churn at ~1 kHz is what shredded the heap
+    // during page loads (see lan_udp_sock.h). TrxNet traffic is sparse and its
+    // socket queues six datagrams, so nothing is lost by polling less often.
+    static uint32_t lastNetLoopMs = 0;
+    uint32_t nowMs = millis();
+    if (nowMs - lastNetLoopMs < 5) return;
+    lastNetLoopMs = nowMs;
     net.loop();
     paTunePlusTick();       // before the publish, so its /s-tune goes out this pass
     paPublishPending();     // after loop(): the peer table is fresh
@@ -11042,6 +11427,12 @@ void ListCommands(){
     Serial.println(" days");
   }
   Serial.println("  FW " REV_STR " | HW "+String(HardwareRev)+" ["+String(HWidValue)+" raw]" );
+#if !defined(WIFILT_NATIVE)
+  Serial.printf("  HEAP8 free %u largest %u min %u\n",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#endif
   if(APmode==true){
     Serial.println("  WIFI-AP mode ON" );
     APcliAlert();
