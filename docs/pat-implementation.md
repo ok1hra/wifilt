@@ -67,7 +67,10 @@ ohf-pat-link.js   window.PatLink over the OHF engine (OhfHostLink hook of ohf.js
 ## Edition and space
 
 The firmware side is one settings file. The page side is five scripts and a stylesheet, about
-21 kB gzipped in the filesystem image.
+21 kB gzipped and eight 4 kB LittleFS blocks in the filesystem image. The PAT MAIL section stays
+hidden until `pat.js` has started, so an image that leaves PAT out (an add-on's
+`spiffs-omit`, see `tools/prepare-spiffs-tree.sh`) shows no dead controls; the page then only
+logs the missing files.
 
 ## Verification
 

@@ -485,7 +485,11 @@
       "patProgress", "patList", "patReader", "patCompose", "patComposeForm", "patTo", "patCc", "patSubject", "patBody", "patFiles",
       "patDraftFiles", "patP2pOnly", "patEstimate", "patComposeError", "patComposeCancel", "patPassword", "patPasswordShow",
       "patShrink", "patP2pAnswer", "patAnswerState", "patSettingsSave", "patSettingsStatus", "patTargets"].forEach(id => { dom[id] = byId(id); });
+    // The section is hidden in the page until here: an image that leaves PAT out
+    // (addons/<name>/spiffs-omit) shows no dead controls.
     if (!dom.patList || typeof PatB2f === "undefined" || typeof PatStore === "undefined") return;
+    const section = dom.patList.closest("details");
+    if (section) section.hidden = false;
     if (typeof indexedDB === "undefined") {
       dom.patList.innerHTML = '<li class="pat-empty">This browser has no IndexedDB: PAT cannot keep a mailbox here.</li>';
       return;

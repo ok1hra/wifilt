@@ -98,6 +98,22 @@ for addon_data in ${ADDON_DIRS[@]+"${ADDON_DIRS[@]}"}; do
   copy_tree "$addon_data"
   echo "==> Add-on pages: ${addon_data#${ROOT_DIR}/}"
 done
+# An add-on that needs the room can leave core files out of the box image:
+# addons/<name>/spiffs-omit, one file name or shell glob per line (# comments).
+# The pages must cope without them; the PC build (native/) is not affected.
+for addon_data in ${ADDON_DIRS[@]+"${ADDON_DIRS[@]}"}; do
+  omit="$(dirname "$addon_data")/spiffs-omit"
+  [[ -f "$omit" ]] || continue
+  while IFS= read -r pattern; do
+    pattern="${pattern%%#*}"; pattern="${pattern//[[:space:]]/}"
+    [[ -n "$pattern" ]] || continue
+    for f in "$TARGET_DIR"/$pattern; do
+      [[ -f "$f" ]] || continue
+      rm -f "$f"
+      echo "==> Left out for $(basename "$(dirname "$addon_data")"): ${f#${TARGET_DIR}/}"
+    done
+  done < "$omit"
+done
 
 bytes="$(du -sb "$TARGET_DIR" | awk '{print $1}')"
 echo "==> Filesystem deployment tree: $TARGET_DIR ($bytes bytes)"
