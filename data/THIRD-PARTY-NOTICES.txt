@@ -12,6 +12,11 @@ Trademarks
 Icom is a registered trademark of Icom Incorporated. WIFILT is an independent
 software project and is not affiliated with, endorsed by, or sponsored by Icom
 Incorporated.
+Winlink Global Radio Email is a registered trademark and service mark of the
+Amateur Radio Safety Foundation, Inc. PAT, the mail client in the OHF page,
+works with the Winlink network; it is not affiliated with or endorsed by the
+Amateur Radio Safety Foundation or the Winlink Development Team. PAT is a port
+of parts of Pat and wl2k-go (see below) and is not Pat itself.
 
 IC705-BT-CIV (OK1CDJ)
 ---------------------
@@ -183,6 +188,25 @@ Copyright (c) 2026 Jason Milldrum (NT7S).
 License: MIT.
 Upstream: https://github.com/NT7S/open-hf-2800
 Author's introduction: https://nt7s.substack.com/p/introducing-open-hf-2800-an-open
+
+Pat and wl2k-go (PAT mail client)
+---------------------------------
+data/pat-lzhuf.js and data/pat-b2f.js, the LZHUF compression, Winlink message
+structure and B2 forwarding protocol of PAT (the mail client in the OHF page),
+are a JavaScript port of parts of wl2k-go and Pat, the Winlink client library
+and client by Martin Hebnes Pedersen (LA5NTA). No Go code is compiled or
+distributed; the port is checked against wl2k-go's own test vectors.
+Copyright (c) 2014-2017 Martin Hebnes Pedersen (wl2k-go), (c) 2020 Martin
+Hebnes Pedersen (Pat).
+License: MIT, under the same terms printed in the Brotli section above.
+Port Copyright (C) 2026 RemoteQTH.com, same MIT terms.
+wl2k-go's LZHUF is a port of lzhuf.c from JNOS 2: LZSS by Haruhiko Okumura,
+adaptive Huffman coding by Haruyasu Yoshizaki, English edition by Kenji
+Rikitake; its authors' licence is "Use, distribute, and modify this program
+freely". The secure-login salt and response algorithm came to wl2k-go from
+paclink-unix; they are an interoperability constant of the Winlink system.
+Upstream commit pins: third_party/pat/README.md
+Upstream: https://github.com/la5nta/wl2k-go, https://github.com/la5nta/pat
 
 horusdemodlib (technique credit, no code)
 ------------------------------------------

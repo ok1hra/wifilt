@@ -6376,6 +6376,13 @@ void setupWebServer(void){
   webServer.on("/mercury-txgain.json", HTTP_POST, handlePostMercuryTxGain);
   webServer.on("/mercury-tuning.json", HTTP_GET,  handleGetMercuryTuning);
   webServer.on("/mercury-tuning.json", HTTP_POST, handlePostMercuryTuning);
+  // PAT, the mail client (data/pat.js owns the schema): the Winlink secure-
+  // login password and the client's few options. One copy here so every
+  // browser at this station logs in the same way -- at the price that anyone
+  // on the LAN can GET it back, and for that reason NOT in /config/download.
+  static const AddonBlob PAT_SETTINGS_BLOB = {"/pat-settings.json", 1024, nullptr, nullptr};
+  webServer.on(PAT_SETTINGS_BLOB.path, HTTP_GET,  [](){ addonBlobGet(PAT_SETTINGS_BLOB); });
+  webServer.on(PAT_SETTINGS_BLOB.path, HTTP_POST, [](){ addonBlobPost(PAT_SETTINGS_BLOB); });
   for (size_t i = 0; i < addonBlobCount(); i++) {
     webServer.on(addonBlobAt(i).path, HTTP_GET,  [i](){ addonBlobGet(addonBlobAt(i)); });
     webServer.on(addonBlobAt(i).path, HTTP_POST, [i](){ addonBlobPost(addonBlobAt(i)); });

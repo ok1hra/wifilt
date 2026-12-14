@@ -31,6 +31,7 @@ const M = require(path.join(data, "ohf-modem.js"));
 const D = require(path.join(data, "ohf-demod.js"));
 const F = require(path.join(data, "ohf-files.js"));
 const Q = require(path.join(data, "ohf-qso.js"));
+const B2F = require(path.join(data, "pat-b2f.js"));
 
 const RX_RATE = 8000, PACKET = 160;
 let finished = false, chrome = null, timer = null;
@@ -59,7 +60,10 @@ function finish(result) {
 
 // ── the second station ───────────────────────────────────────────────────
 
-const station = {rxQueue: [], pageTx: false, pageTxEndedAt: 0, dgrams: [], files: [], chat: [], txCount: 0, decoded: 0, stream5: []};
+const station = {rxQueue: [], pageTx: false, pageTxEndedAt: 0, dgrams: [], files: [], chat: [], txCount: 0, decoded: 0, stream5: [],
+  // PAT: with armed set, the next link the page opens is answered as a Winlink
+  // P2P station would -- NT7S as B2F master with one message for OK1HRA.
+  pat: {armed: false, session: null, inbox: [], sent: [], result: null, settings: "{}"}};
 const dataDirs = (process.env.OHF_SMOKE_DATA_DIRS || "").split(":").filter(Boolean).map(d => path.resolve(d)).concat([data]);
 const pageControl = [];   // frames of unknown type from the page
 let pageSocket = null;
@@ -96,6 +100,7 @@ engine.on.dgramRx = e => {
 const fileRx = new F.Receiver(ev => { if (ev.phase === "complete") station.files.push(ev); });
 engine.on.streamData = (sid, off, chunk, fin) => {
   if (sid === L.STREAM.FILE) { fileRx.feed(off, chunk, fin, {peer: "page"}); return; }
+  if (sid === L.STREAM.WINLINK && station.pat.session) { station.pat.session.feed(new Uint8Array(chunk)); return; }
   if (sid === L.STREAM.WINLINK) {   // stream 5: record, echo back with a prefix
     station.stream5.push(Buffer.from(chunk).toString("latin1"));
     engine.sendStreamData(L.STREAM.WINLINK, Buffer.concat([Buffer.from("ECHO "), Buffer.from(chunk)]));
@@ -107,6 +112,24 @@ engine.on.streamData = (sid, off, chunk, fin) => {
     engine.sendStreamData(L.STREAM.CHAT, Buffer.from(`pong ${line}\n`), {urgent: true});
   }
 };
+{
+  const prev = engine.on.stateChange;
+  engine.on.stateChange = (state, peer) => {
+    if (prev) prev(state, peer);
+    const pat = station.pat;
+    if (state === "CONNECTED" && pat.armed && !pat.session && engine.connectOriginator === "remote") {
+      pat.armed = false;
+      const out = B2F.buildMessage({from: "NT7S", to: ["OK1HRA"], subject: "From NT7S", body: "Mail back over OHF, 73.\n"});
+      engine.openStream(L.STREAM.WINLINK, {name: "winlink-b2f", compressible: true, urgent: false});
+      pat.session = new B2F.Session({mycall: "NT7S", targetcall: "OK1HRA", locator: "DN31", master: true, ua: {name: "FIXTURE", version: "1"},
+        write: bytes => engine.sendStreamData(L.STREAM.WINLINK, bytes, {compressible: true}),
+        outbound: () => (pat.sent.includes(out.mid) ? [] : [{mid: out.mid, subject: "From NT7S", bytes: out.bytes}]),
+        inboundAnswer: () => "+", inbound: msg => pat.inbox.push(msg), sent: mid => pat.sent.push(mid)});
+      pat.session.run().then(r => { pat.result = {sent: r.sent.length, received: r.received.length}; }, e => { pat.result = {error: e.message || String(e)}; });
+    }
+    if (state === "IDLE" && pat.session) { pat.session.close("link closed"); pat.session = null; }
+  };
+}
 setInterval(() => { engine.tick(); }, 50).unref();
 
 function decodePageTx(pcm48) {
@@ -167,6 +190,13 @@ const server = http.createServer((request, response) => {
     return json({ok: true});
   }
   if (url.pathname === "/inject/disconnect") { engine.disconnect(); return json({ok: true}); }
+  if (url.pathname === "/fixture/pat-arm") { station.pat.armed = true; return json({ok: true}); }
+  if (url.pathname === "/fixture/pat") return json({armed: station.pat.armed, result: station.pat.result, sent: station.pat.sent.length,
+    inbox: station.pat.inbox.map(m => ({from: m.from && m.from.addr, subject: m.subject, body: m.body, files: m.files.map(f => f.name)}))});
+  if (url.pathname === "/pat-settings.json") {
+    if (request.method === "POST") return readBody(body => { station.pat.settings = body; json({ok: true}); });
+    response.writeHead(200, {"Content-Type": "application/json"}); return response.end(station.pat.settings);
+  }
   if (url.pathname === "/inject/cq") {
     engine.sendDatagram("CQ", Buffer.from("CQ CQ DE NT7S DN31"), {streamId: L.STREAM.RAW_CQ, gearId: "G1"});
     return json({ok: true});
@@ -406,6 +436,29 @@ const PAGE_SCRIPT = `
     $("ohfDisconnect").click();
     await waitFor(async () => OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", 30000);
     check("DISCONNECT: both ends IDLE", OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", OhfPage.engine().state + " / " + (await station()).state);
+
+    // ---- 4b. PAT MAIL over the link: compose, CONNECT & EXCHANGE as a P2P client ----
+    check("PAT is on the page with the OHF link", window.PatLink && PatLink.name === "OHF" && $("patList") && $("patKind").value === "p2p",
+      (window.PatLink && PatLink.name) + " / " + ($("patKind") && $("patKind").value));
+    check("radio-only is not offered over OHF", $("patKind").querySelector('option[value="radio-only"]').hidden);
+    $("patComposeButton").click();
+    $("patTo").value = "NT7S"; $("patSubject").value = "Hello over OHF"; $("patBody").value = "First PAT message over open-hf-2800.\\n73 de OK1HRA";
+    $("patComposeForm").requestSubmit();
+    await waitFor(async () => (await PatStore.counts()).outbox === 1, 5000);
+    check("COMPOSE saves to the outbox", (await PatStore.counts()).outbox === 1, JSON.stringify(await PatStore.counts()));
+    await fetch("/fixture/pat-arm");
+    $("patTarget").value = "NT7S"; $("patTarget").dispatchEvent(new Event("input"));
+    check("CONNECT & EXCHANGE is enabled", !$("patConnect").disabled, $("patConnect").title);
+    $("patConnect").click();
+    await waitFor(async () => { const f = await (await fetch("/fixture/pat")).json(); return f.result && (await PatStore.counts()).inbox >= 1 && /NT7S: done/.test($("patProgress").textContent); }, 180000);
+    const fp = await (await fetch("/fixture/pat")).json(), counts = await PatStore.counts();
+    check("the message reached NT7S intact", fp.inbox.length === 1 && fp.inbox[0].subject === "Hello over OHF" && /First PAT message over open-hf-2800\\.\\r\\n73 de OK1HRA/.test(fp.inbox[0].body),
+      JSON.stringify(fp));
+    check("NT7S's message is in the inbox", counts.inbox === 1 && counts.unread === 1 && (await PatStore.list("inbox"))[0].subject === "From NT7S", JSON.stringify(counts));
+    check("the sent message left the outbox", counts.outbox === 0 && counts.sent === 1, JSON.stringify(counts));
+    check("the exchange shows as done", /NT7S: done/.test($("patProgress").textContent), $("patProgress").textContent);
+    await waitFor(async () => OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", 40000);
+    check("PAT closes the link after the exchange", OhfPage.engine().state === "IDLE", OhfPage.engine().state);
 
     // ---- 5. Rapid QSO ----
     await fetch("/inject/qso");

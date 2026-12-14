@@ -414,6 +414,19 @@
     isTxActive: () => ohfTx.busy(),
   };
 
+  // Call a station with this page's connect gear and slot. Returns "" or why not.
+  function connectPeer(peerText) {
+    if (!ensureEngine()) return "no call in SETUP → Identity";
+    const peer = String(peerText || "").trim().toUpperCase();
+    try { OhfL2.parseAddress(peer); } catch (error) { return `Bad call: ${error.message || error}`; }
+    const gear = settings.connectGear === "auto" ? null : settings.connectGear;
+    const narrow = settings.narrowOnly || (gear && OhfLink.isNarrowGear(gear));
+    engine.connect(peer, gear && !(settings.narrowOnly && !OhfLink.isNarrowGear(gear)) ? gear : null, narrow ? settings.slotHz : 1500);
+    dom.ohfChatTo.value = peer;
+    render();
+    return "";
+  }
+
   // ── host link: a hook for an optional add-on ────────────────────────────
   // An add-on script (named by /addon-tabs.json, loaded by addon-tabs.js) can
   // put a host program on top of this page's link engine: it gets the engine
@@ -1274,14 +1287,8 @@
 
     dom.ohfPeer.addEventListener("input", () => { dom.ohfPeer.value = dom.ohfPeer.value.toUpperCase(); renderLink(); });
     dom.ohfConnect.addEventListener("click", () => {
-      if (!ensureEngine()) return;
-      const peer = dom.ohfPeer.value.trim().toUpperCase();
-      try { OhfL2.parseAddress(peer); } catch (error) { chatSys(`Bad call: ${error.message || error}`); return; }
-      const gear = settings.connectGear === "auto" ? null : settings.connectGear;
-      const narrow = settings.narrowOnly || (gear && OhfLink.isNarrowGear(gear));
-      engine.connect(peer, gear && !(settings.narrowOnly && !OhfLink.isNarrowGear(gear)) ? gear : null, narrow ? settings.slotHz : 1500);
-      dom.ohfChatTo.value = peer;
-      render();
+      const why = connectPeer(dom.ohfPeer.value);
+      if (why) chatSys(why);
     });
     dom.ohfConnectGear.addEventListener("change", () => { settings.connectGear = dom.ohfConnectGear.value; saveSettings(); });
     dom.ohfDisconnect.addEventListener("click", () => { if (engine) engine.disconnect(); render(); });
@@ -1417,5 +1424,6 @@
   });
 
   // Tests and the private host-link addon reach the page through here.
-  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat, qso, qsoAdif, buildReport, rxRing, testBurst};
+  window.OhfPage = {engine: () => engine, receiver, state, settings: () => settings, sendChat, qso, qsoAdif, buildReport, rxRing, testBurst,
+    connectPeer, txBlockingReason};
 })();

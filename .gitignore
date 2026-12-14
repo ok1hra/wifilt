@@ -90,6 +90,7 @@
 !/docs/trx-http-api.md
 !/docs/aud1-audio-websocket-protocol.md
 !/docs/wspr.md
+!/docs/pat-implementation.md
 
 # Device filesystem dumps, release snapshots and the upstream Mercury checkout
 # (its own git repository -- vendor it deliberately if it is ever needed).
@@ -106,3 +107,4 @@
 #   curl -L -o tools/fixtures/jtty/260807_134110.wav \
 #     https://raw.githubusercontent.com/WSJTX/wsjtx/v3.3.0-beta5/samples/JTTY/260807_134110.wav
 /tools/fixtures/jtty/*.wav
+/wl2k-go/

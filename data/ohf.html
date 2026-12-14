@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/data.css?v=2af27e00">
 <link rel="stylesheet" href="/rtty.css?v=78d4cf48">
 <link rel="stylesheet" href="/ohf.css?v=a06029ae">
+<link rel="stylesheet" href="/pat.css?v=c93281e3">
 <script>if (/(?:^|[?&])popup=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("popup-mode");</script>
 </head>
 <!-- lan-gate.js clears the checking class once it knows whether ICOM-LAN is set
@@ -238,6 +239,89 @@
     </div>
   </details>
 
+  <!-- PAT: the mail client (data/pat.js, link: data/ohf-pat-link.js). A port of
+       parts of la5nta's Pat and wl2k-go (MIT), not Pat itself; it works with the
+       Winlink network and is not affiliated with it. Mail stays in this browser. -->
+  <details class="compact-section" data-section="pat">
+    <summary><span>PAT MAIL</span><span id="patSummary" class="summary-status"></span></summary>
+    <div class="pat">
+      <div class="pat-connect">
+        <label class="pat-field">Gateway / station
+          <input id="patTarget" type="text" list="patTargets" placeholder="OK1ABC" maxlength="10" autocapitalize="characters" spellcheck="false">
+          <datalist id="patTargets"></datalist>
+        </label>
+        <label class="pat-field">Connect to
+          <select id="patKind" title="A Winlink gateway that takes OHF links, or another OHF station running PAT, Pat or Winlink Express in P2P mode">
+            <option value="p2p">P2P station</option>
+            <option value="gateway">Winlink gateway</option>
+            <option value="radio-only">Radio-only gateway (hybrid)</option>
+          </select>
+        </label>
+        <div class="pat-actions">
+          <button id="patConnect" class="primary" type="button" disabled>CONNECT &amp; EXCHANGE</button>
+          <button id="patStop" type="button" disabled title="Close the link now; what has not arrived stays where it was">STOP</button>
+          <span id="patConnectNote" class="muted"></span>
+        </div>
+        <p id="patNoPassword" class="identity-note warn" hidden>No Winlink password is set (PAT SETTINGS below). Fine for the very first
+          connection of a new callsign, which opens the account and brings its password; otherwise a gateway will ask for it.</p>
+      </div>
+      <div id="patProgress" class="pat-progress" hidden aria-live="polite"></div>
+      <div class="pat-bar-row">
+        <nav id="patFolders" class="pat-folders" aria-label="Folders">
+          <button type="button" data-folder="inbox" class="active">INBOX</button><button type="button" data-folder="outbox">OUTBOX</button><button type="button" data-folder="sent">SENT</button><button type="button" data-folder="archive">ARCHIVE</button>
+        </nav>
+        <button id="patComposeButton" type="button">COMPOSE</button>
+      </div>
+      <ul id="patList" class="pat-list"></ul>
+      <article id="patReader" class="pat-reader" hidden></article>
+      <details class="settings-advanced pat-settings">
+        <summary>PAT SETTINGS <span class="settings-advanced-what">Winlink password, P2P answering</span></summary>
+        <div class="settings settings-advanced-body pat-settings-body">
+          <label>Winlink password <input id="patPassword" type="password" autocomplete="off" spellcheck="false">
+            <small>For secure login at gateways (the password of your winlink.org account). Kept on this interface,
+                   so every browser here uses it; anyone on this network can read it back, and it is not in the
+                   configuration backup.</small>
+          </label>
+          <label class="safety-setting">Show password <input id="patPasswordShow" type="checkbox"><small></small></label>
+          <label class="safety-setting">Shrink images <input id="patShrink" type="checkbox">
+            <small>Picture attachments go as JPEG of at most 1024 px — a photo straight from a phone would take an hour on HF.</small>
+          </label>
+          <label class="safety-setting">Answer P2P mail calls <input id="patP2pAnswer" type="checkbox">
+            <small>While Accept links is on (SETTINGS), a station that links to this one gets a mail exchange.
+                   Leave it off for chat and files over the link.</small>
+          </label>
+          <p id="patAnswerState" class="identity-note"></p>
+          <div class="pat-save-row">
+            <button id="patSettingsSave" class="primary" type="button">SAVE</button>
+            <span id="patSettingsStatus" class="muted"></span>
+          </div>
+        </div>
+      </details>
+      <p class="pat-credit">PAT is a port of parts of <a href="https://github.com/la5nta/pat" target="_blank" rel="noopener">Pat</a> and
+        <a href="https://github.com/la5nta/wl2k-go" target="_blank" rel="noopener">wl2k-go</a> by LA5NTA (MIT) — it is not Pat.
+        It works with the Winlink network and is not affiliated with or endorsed by the Winlink Development Team or ARSFI.
+        Over OHF it uses the link's Winlink stream, like open-hf-2800's own Winlink port.</p>
+    </div>
+  </details>
+
+  <dialog id="patCompose" class="email-dialog pat-compose">
+    <form id="patComposeForm" method="dialog">
+      <header><strong>New message</strong><button id="patComposeCancel" type="button" aria-label="Close">×</button></header>
+      <div class="email-dialog-grid">
+        <label>To <input id="patTo" type="text" autocomplete="off" spellcheck="false" placeholder="OK4DC, name@example.com"></label>
+        <label>Cc <input id="patCc" type="text" autocomplete="off" spellcheck="false"></label>
+        <label>Subject <input id="patSubject" type="text" maxlength="128" autocomplete="off"></label>
+        <textarea id="patBody" rows="10" spellcheck="true" aria-label="Message"></textarea>
+        <label>Attachments <input id="patFiles" type="file" multiple></label>
+        <ul id="patDraftFiles" class="pat-draft-files"></ul>
+        <label class="pat-check">P2P only <input id="patP2pOnly" type="checkbox"><small>never through a gateway; goes only to the station it is addressed to, over a P2P link</small></label>
+        <p id="patEstimate" class="identity-note"></p>
+        <p id="patComposeError" class="form-error"></p>
+      </div>
+      <footer><button class="primary" type="submit">SAVE TO OUTBOX</button></footer>
+    </form>
+  </dialog>
+
   <details class="compact-section" data-section="settings" id="ohfSettingsSection">
     <summary><span>SETTINGS</span><span id="settingsSummary" class="summary-status"></span></summary>
     <div class="settings">
@@ -368,6 +452,11 @@
 <script src="/ohf-rx.js?v=7c9bf8ec"></script>
 <script src="/ohf-tx.js?v=f3135160"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/ohf.js?v=b43162d9"></script>
+<script src="/ohf.js?v=6366c444"></script>
+<script src="/pat-lzhuf.js?v=b3615c0e"></script>
+<script src="/pat-b2f.js?v=b0454136"></script>
+<script src="/pat-store.js?v=c3e27743"></script>
+<script src="/ohf-pat-link.js?v=092cbb01"></script>
+<script src="/pat.js?v=16d7320f"></script>
 </body>
 </html>

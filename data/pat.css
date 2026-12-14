@@ -1,0 +1,89 @@
+/* PAT MAIL (data/pat.js), the same section on every modem page that offers it:
+   connect row, progress, folders, list, reader, settings, compose dialog.
+   Self-contained -- the page's own stylesheet may style buttons differently. */
+.pat { display: flex; flex-direction: column; gap: 10px; padding: 0 0 10px; }
+.pat button, .pat-compose button {
+  padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel2); color: var(--text); font: inherit; cursor: pointer;
+}
+.pat button.primary, .pat-compose button.primary { background: var(--green); border-color: var(--green); color: #04170a; font-weight: 700; }
+.pat button.secondary { background: #16211f; }
+.pat button:disabled, .pat-compose button:disabled { opacity: .45; cursor: not-allowed; }
+.pat-field {
+  display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted);
+  flex: 1 1 140px; min-width: 0;
+}
+.pat-field input, .pat-field select {
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--panel2); color: var(--text); font: inherit;
+}
+.pat-field input:disabled, .pat-field select:disabled { opacity: .55; cursor: not-allowed; }
+.pat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-basis: 100%; }
+.pat-connect { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 10px 12px 0; }
+.pat-connect .identity-note { flex-basis: 100%; margin: 0; }
+.pat .identity-note.warn { color: var(--amber); }
+#patConnectNote { font-size: 11px; color: var(--amber); }
+.pat-progress {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 12px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 4px; background: #081310; font-size: 13px;
+}
+.pat-progress .pat-tally { color: var(--muted); font-size: 12px; }
+.pat-progress .pat-ok { color: var(--green); }
+.pat-progress .pat-fail { color: var(--red); }
+.pat-bar { flex-basis: 100%; height: 5px; border-radius: 3px; background: #16211f; overflow: hidden; }
+.pat-bar i { display: block; height: 100%; background: var(--cyan); transition: width .3s; }
+.pat-bar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; }
+.pat-folders { display: flex; flex-wrap: wrap; gap: 4px; }
+.pat .pat-folders button { padding: 5px 10px; font-size: 12px; letter-spacing: .06em; }
+.pat .pat-folders button.active { border-color: var(--cyan); color: var(--cyan); }
+.pat-folders b { color: var(--amber); }
+.pat-list { list-style: none; margin: 0 12px; padding: 0; border: 1px solid var(--line); border-radius: 4px; max-height: 360px; overflow-y: auto; }
+.pat-list li + li { border-top: 1px solid var(--line); }
+.pat-empty { padding: 12px; color: var(--muted); font-size: 12px; }
+.pat button.pat-row {
+  display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto auto; gap: 2px 12px; width: 100%;
+  padding: 7px 10px; border: 0; border-radius: 0; background: transparent; text-align: left; font-size: 13px;
+}
+.pat button.pat-row:hover, .pat button.pat-row.open { background: var(--panel2); }
+.pat-row.unread .pat-who, .pat-row.unread .pat-subject { font-weight: 800; color: var(--text); }
+.pat-who, .pat-subject, .pat-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pat-who { color: var(--cyan); }
+.pat-when, .pat-size { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.pat-preview { grid-column: 2 / -1; color: var(--muted); font-size: 11px; }
+.pat-tag { padding: 0 5px; border: 1px solid var(--amber); border-radius: 3px; color: var(--amber); font-size: 10px; }
+.pat-clip { color: var(--muted); font-size: 11px; }
+.pat-reader { margin: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: #081310; }
+.pat-reader header { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.pat-reader h3 { margin: 0 0 6px; font-size: 15px; }
+.pat-reader dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 12px; }
+.pat-reader dt { color: var(--muted); }
+.pat-reader dd { margin: 0; overflow-wrap: anywhere; }
+.pat-reader a { color: var(--cyan); }
+.pat-body {
+  margin: 0; padding: 10px 12px; max-height: 420px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.pat-reader-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+.pat-settings { margin: 0 12px; }
+/* Checkbox rows: the description starts right after the box. */
+.pat-settings-body label.safety-setting { grid-template-columns: 130px 20px minmax(0, 1fr); column-gap: 12px; }
+.pat-save-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.pat-credit { margin: 0 12px; color: var(--muted); font-size: 11px; }
+.pat-credit a { color: var(--cyan); }
+.pat-compose textarea {
+  width: 100%; min-height: 160px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; resize: vertical;
+  background: #081310; color: var(--text); font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; box-sizing: border-box;
+}
+.pat-draft-files { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.pat-draft-files li { display: flex; align-items: center; gap: 8px; }
+.pat-draft-files small { color: var(--muted); }
+.pat-compose .pat-draft-files button { padding: 0 6px; font-size: 12px; }
+.email-dialog-grid label.pat-check { grid-template-columns: 145px 20px minmax(0, 1fr); }
+.pat-check small { color: var(--muted); }
+@media (max-width: 560px) {
+  .pat button.pat-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pat-subject { grid-column: 1 / -1; grid-row: 2; }
+  .pat-size { display: none; }
+  .pat-settings-body label.safety-setting { grid-template-columns: 118px 20px minmax(0, 1fr); }
+  .email-dialog-grid label.pat-check { grid-template-columns: 1fr 20px; }
+}
