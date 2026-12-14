@@ -83,8 +83,13 @@ The firmware side is one settings file. The page side is five scripts and a styl
   is modulated audio end to end. PAT MAIL composes, calls NT7S as a P2P client, delivers its
   message, takes NT7S's and closes the link.
 
+- `node tools/ohf-pat-live.js` (live, with the operator's go-ahead): two real radios. On
+  2026-12-14 at 7.085 MHz an ESP32 with an IC-705 (OK1HRA) called a native build with an IC-7610
+  (OK4DC, answering P2P mail calls). One message each way arrived intact; the exchange from
+  CONNECT & EXCHANGE to IDLE took 92 s, the link ran at G4-G5 from OK1HRA and G0-G3 back.
+
 ## Open
 
-- **On the air.** Not yet tried against another OHF station over a radio, nor against Pat on
-  open-hf-2800, nor against a Winlink gateway that takes OHF links.
+- **On the air** against Pat on open-hf-2800, and against a Winlink gateway that takes OHF links,
+  is untried.
 - **Body charset.** Whether the CMS and Winlink Express keep a UTF-8 body intact.
