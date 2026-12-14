@@ -6273,6 +6273,10 @@ void setupWebServer(void){
   // What SETUP's Audio step and the pages' "no audio" lines need to say WHY:
   // which listeners really bound (and the error when one did not) and which
   // web assets are missing. Kept out of /state, whose byte budget is spent.
+  // No page declares an icon, so every browser asks for /favicon.ico on every
+  // page: answer "no icon" here instead of a LittleFS lookup and a 404 that
+  // each page then logs as a failed resource.
+  webServer.on("/favicon.ico", HTTP_GET, [](){ webServer.send(204); });
   webServer.on("/health.json", HTTP_GET, [](){
     const uint16_t ports[] = {80, 82, 83};
     const char *names[] = {"web", "dxc", "audio"};
