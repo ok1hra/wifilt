@@ -1010,6 +1010,7 @@ int incomingByte = 0;   // for incoming serial data
   // power-on, and a power cycle is exactly when the WiFi should be retried.
   RTC_NOINIT_ATTR uint32_t rtcApOnce;
   static const uint32_t AP_ONCE_MAGIC = 0xA9F0BA5Eu;
+  bool apFallbackBoot = false;   // this boot is AP only because the WiFi was not found
   static const size_t AUD1_WS_RX_BYTE_BUDGET = 32768; // yield even when browser continuously streams
   static const uint32_t AUD1_WS_SLOT_BACKLOG_GRACE_MS = 100;
   String DxcHost = "";
@@ -1501,6 +1502,7 @@ extern "C" void SHA1Final(unsigned char digest[20], SHA1_CTX* context){
   // with a single argument would have compiled and then failed at link time.
   void WiFiRetryActiveProfile(const char *reason, bool hardReset);
   void WifiLinkProbeService(bool linkUp);
+  void ApFallbackRescanTick();
 
   // ---------------------------------------------------------------------------
   // Prototypes the Arduino builder used to generate for us.
@@ -6832,6 +6834,7 @@ void setup(){
       EEPROM.commit();
     }else{
       APmode=apOnce;
+      apFallbackBoot=apOnce;
     }
 
     #if !CAP_WIFI
@@ -7394,6 +7397,7 @@ void loop(){
 
   // AP mode: status LED fade in/out
   if(APmode==true){
+    ApFallbackRescanTick();
     static int PwmValue = 0;
     static bool PwmDir = true;
     static long pwmTimer = 0;
@@ -8689,6 +8693,48 @@ void FallbackToAPmode() {
   rtcApOnce = AP_ONCE_MAGIC;
   delay(500);
   ESP.restart();
+}
+
+//-------------------------------------------------------------------------------------------------------
+// A fallback AP boot keeps looking for the configured WiFi and restarts into it
+// as soon as it is on the air again. Field log 2026-12-14: the home AP went
+// away for a minute (came back on another channel), the station gave up, the
+// boot after found nothing and the device sat in its own AP for 9 hours until
+// someone reset it. Only while nobody is on the hotspot: a scan hops channels
+// and would disturb a phone that is setting the device up.
+#define AP_RESCAN_EVERY_MS 60000
+void ApFallbackRescanTick() {
+#if !defined(WIFILT_NATIVE)
+  static uint32_t lastScan = 0;
+  static bool scanning = false;
+  if (!apFallbackBoot) return;
+  if (!WifiProfileConfigured(0) && !WifiProfileConfigured(1)) return;
+  uint32_t now = millis();
+  if (scanning) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return;
+    scanning = false;
+    lastScan = now;
+    WifiScanPick visible[2];
+    uint8_t count = n > 0 ? collectVisibleWifiProfiles(n, visible) : 0;
+    WiFi.scanDelete();
+    if (count) {
+      Serial.print("WIFI| ");
+      Serial.print(WifiProfileSSID(visible[0].profile));
+      Serial.print(" is back at ");
+      Serial.print(visible[0].rssi);
+      Serial.println(" dBm, leaving the fallback AP (restart)");
+      delay(100);
+      ESP.restart();   // rtcApOnce was consumed at boot: this one joins the WiFi
+    }
+    WiFi.enableSTA(false);   // back to the bare AP until the next look
+    return;
+  }
+  if (now - lastScan < AP_RESCAN_EVERY_MS) return;
+  if (WiFi.softAPgetStationNum() > 0 || WiFi.getMode() != WIFI_AP) { lastScan = now; return; }
+  if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) { lastScan = now; WiFi.enableSTA(false); return; }
+  scanning = true;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------------
