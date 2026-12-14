@@ -358,9 +358,6 @@ volatile bool btConnectPending = false;
   // portable and what it silently breaks.
   #include "net_nonblocking.h"
   #include "wifi_link_probe.h"   // gateway probe rules, shared with a host regression test
-  #if !defined(WIFILT_NATIVE)
-  #include "ping/ping_sock.h"
-  #endif
   // #include <ETH.h>
   // int SsidPassSize = (sizeof(SsidPass)/sizeof(char *))/2; //array size
   // int SelectSsidPass = -1;
@@ -382,10 +379,8 @@ volatile bool btConnectPending = false;
   // runs in its own IDF task; its callbacks only bump these counters.
   WifiLinkProbe wifiProbe;
   #if !defined(WIFILT_NATIVE)
-  esp_ping_handle_t wifiPingSession = nullptr;
   #endif
   volatile uint32_t wifiPingReplies = 0, wifiPingTimeouts = 0;
-  volatile bool wifiPingEnded = false;
   uint32_t wifiPingRepliesSeen = 0, wifiPingTimeoutsSeen = 0;
   // Bumped only where a browser demonstrably answered something we SENT: a
   // file transfer that had filled its socket send buffer moving on again,
@@ -8326,9 +8321,9 @@ bool WiFiStationReady() {
 }
 
 //-------------------------------------------------------------------------------------------------------
-// Runs on the WiFi watchdog tick. One endless ping session to the gateway
-// lives in its own IDF task, so loop() stalls cannot fake a missed reply; here
-// we only read its counters and walk the ladder in wifi_link_probe.h.
+// Runs on the WiFi watchdog tick. The gateway echo is sent and timed by the
+// watch task (WifiIcmpPinger::tick), so loop() stalls cannot fake a missed reply;
+// here we only read its counters and walk the ladder in wifi_link_probe.h.
 #if !defined(WIFILT_NATIVE)
 // Fast dead-TX watch. Field log 2026-12-12: page loads froze the station's
 // data path (every send ENOMEM, nothing received, association and RSSI fine)
@@ -8351,8 +8346,77 @@ bool WiFiStationReady() {
 // send buffer. None of them for this long -> same reconnect.
 #define WIFI_RX_DEAD_LAN_MS     5000
 #define WIFI_RX_DEAD_MS         9000
+// The gateway ping lives here too, on its own non-blocking raw socket. It used
+// to be an ESP-IDF ping session, whose receive loop waits for *its* reply and
+// restarts the 2 s timeout on every other ICMP packet that arrives. The port-9
+// datagrams above draw an ICMP port unreachable from the gateway 4x a second,
+// so after one lost echo reply that session never timed out again: field log
+// 2026-12-13/14, the probe stayed blind for 21 h (no reply, no timeout) until
+// the AP itself went away.
+static uint16_t wifiIcmpChecksum(const uint8_t *p, size_t n) {
+  uint32_t sum = 0;
+  for (size_t i = 0; i + 1 < n; i += 2) sum += (uint32_t)p[i] << 8 | p[i + 1];
+  if (n & 1) sum += (uint32_t)p[n - 1] << 8;
+  while (sum >> 16) sum = (sum & 0xffff) + (sum >> 16);
+  return (uint16_t)~sum;
+}
+static const uint16_t WIFI_ICMP_ID = 0x5746;   // "WF"
+struct WifiIcmpPinger {
+  int fd = -1;
+  uint16_t seq = 0;
+  uint32_t target = 0, sentAt = 0;
+  bool waiting = false;
+  // One call per watch tick: drain replies, time out the outstanding echo, send
+  // the next one every WIFI_PROBE_INTERVAL_MS. Same counters as the IDF session
+  // had, so wifi_link_probe.h reads them unchanged.
+  void tick(uint32_t gw, uint32_t now) {
+    WifiIcmpPinger &pg = *this;
+    if (pg.fd < 0) {
+      pg.fd = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+      if (pg.fd < 0) return;
+    }
+    uint8_t buf[64];
+    sockaddr_in from = {};
+    socklen_t fromLen = sizeof(from);
+    int len;
+    while ((len = recvfrom(pg.fd, buf, sizeof(buf), MSG_DONTWAIT, (sockaddr *)&from, &fromLen)) > 0) {
+      fromLen = sizeof(from);
+      int ihl = (buf[0] & 0x0f) * 4;
+      if (len < ihl + 8 || buf[ihl] != 0 /* echo reply */) continue;
+      uint16_t id = (uint16_t)buf[ihl + 4] << 8 | buf[ihl + 5];
+      uint16_t seq = (uint16_t)buf[ihl + 6] << 8 | buf[ihl + 7];
+      if (pg.waiting && id == WIFI_ICMP_ID && seq == pg.seq && from.sin_addr.s_addr == pg.target) {
+        pg.waiting = false;
+        wifiPingReplies++;
+      }
+    }
+    if (pg.waiting && now - pg.sentAt >= WIFI_PROBE_TIMEOUT_MS) {
+      pg.waiting = false;
+      wifiPingTimeouts++;
+    }
+    if (pg.waiting || (pg.sentAt && now - pg.sentAt < WIFI_PROBE_INTERVAL_MS)) return;
+    uint8_t pkt[8 + 32];
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = 8;                                  // echo request
+    pkt[4] = WIFI_ICMP_ID >> 8; pkt[5] = WIFI_ICMP_ID & 0xff;
+    pg.seq++;
+    pkt[6] = pg.seq >> 8; pkt[7] = pg.seq & 0xff;
+    uint16_t ck = wifiIcmpChecksum(pkt, sizeof(pkt));
+    pkt[2] = ck >> 8; pkt[3] = ck & 0xff;
+    sockaddr_in to = {};
+    to.sin_family = AF_INET;
+    to.sin_addr.s_addr = gw;
+    sendto(pg.fd, pkt, sizeof(pkt), MSG_DONTWAIT, (sockaddr *)&to, sizeof(to));
+    // A send that fails is a miss after the timeout, as with the IDF session.
+    pg.target = gw;
+    pg.sentAt = now ? now : 1;
+    pg.waiting = true;
+  }
+};
+
 static void WifiTxWatchTask(void *) {
   int fd = -1;
+  WifiIcmpPinger pinger;
   uint32_t lastKick = 0;
   uint32_t fails = 0;
   uint32_t proofSeen = 0, lastProofMs = 0, timeoutsAtProof = 0;
@@ -8361,8 +8425,10 @@ static void WifiTxWatchTask(void *) {
     IPAddress gw = WiFi.gatewayIP();
     if (WiFi.status() != WL_CONNECTED || (uint32_t)gw == 0 || (uint32_t)WiFi.localIP() == 0) {
       wifiTxFailingSince = 0; fails = 0; lastProofMs = 0;
+      pinger.waiting = false; pinger.sentAt = 0;
       continue;
     }
+    pinger.tick((uint32_t)gw, millis());
     {
       uint32_t now = millis();
       uint32_t proof = wifiPingReplies + lanClient.radioPongCount() + wifiRoundTripCount;
@@ -8450,15 +8516,6 @@ static void WifiTxWatchStart() {
 void WifiLinkProbeService(bool linkUp) {
 #if !defined(WIFILT_NATIVE)
   WifiTxWatchStart();
-  static bool stopping = false;
-  // Deleting a session whose task still waits for a reply is not safe, so a
-  // gateway change stops it first and deletes it once on_ping_end has run.
-  if (stopping) {
-    if (!wifiPingEnded) return;
-    esp_ping_delete_session(wifiPingSession);
-    wifiPingSession = nullptr;
-    stopping = false;
-  }
   uint32_t replies = wifiPingReplies, timeouts = wifiPingTimeouts;
   uint32_t newReplies = replies - wifiPingRepliesSeen, newTimeouts = timeouts - wifiPingTimeoutsSeen;
   wifiPingRepliesSeen = replies;
@@ -8470,31 +8527,9 @@ void WifiLinkProbeService(bool linkUp) {
 
   IPAddress gw = WiFi.gatewayIP();
   if ((uint32_t)gw == 0) return;
-  if (wifiProbeSetGateway(wifiProbe, (uint32_t)gw) && wifiPingSession) {
-    wifiPingEnded = false;
-    esp_ping_stop(wifiPingSession);
-    stopping = true;
-    return;
-  }
-  if (!wifiPingSession) {
-    esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
-    cfg.count = ESP_PING_COUNT_INFINITE;
-    cfg.interval_ms = WIFI_PROBE_INTERVAL_MS;
-    cfg.timeout_ms = WIFI_PROBE_TIMEOUT_MS;
-    cfg.data_size = 32;
-    IP_ADDR4(&cfg.target_addr, gw[0], gw[1], gw[2], gw[3]);
-    esp_ping_callbacks_t cbs = {};
-    cbs.on_ping_success = [](esp_ping_handle_t, void *) { wifiPingReplies++; };
-    cbs.on_ping_timeout = [](esp_ping_handle_t, void *) { wifiPingTimeouts++; };
-    cbs.on_ping_end     = [](esp_ping_handle_t, void *) { wifiPingEnded = true; };
-    wifiPingEnded = false;
-    if (esp_ping_new_session(&cfg, &cbs, &wifiPingSession) != ESP_OK) {
-      wifiPingSession = nullptr;
-      return;
-    }
-    esp_ping_start(wifiPingSession);
-    return;
-  }
+  // The echo itself is sent by the watch task (WifiIcmpPinger::tick), which reads
+  // the gateway every tick; a new gateway only resets the ladder here.
+  if (wifiProbeSetGateway(wifiProbe, (uint32_t)gw)) return;
 
   // A reply anywhere in the window proves the path; order inside it is unknown.
   if (newReplies) {
@@ -11454,7 +11489,7 @@ void ListCommands(){
     // Unused stack (high-water mark, bytes) of the tasks whose stacks come out
     // of that same heap: what could be trimmed without risk.
     static const char* const names[] = {"loopTask", "icom-audio", "wifi-tx-watch", "rkey",
-                                        "arduino_events", "tiT", "ping"};
+                                        "arduino_events", "tiT"};
     Serial.print("  STACK free");
     for (const char* n : names) {
       TaskHandle_t h = xTaskGetHandle(n);
