@@ -18,6 +18,7 @@
 #include <WiFiUdp.h>
 #include "lan_udp_sock.h"   // IcomUdp: heap-free UDP for ctrl/CI-V on ESP32
 #include <new>
+#include <stddef.h>
 #include "icom_lan_wire.h"
 #include "icom_lan_audio_tx.h"
 #include "icom_lan_tx_history.h"
@@ -68,6 +69,41 @@ static const bool Debug = false;
 //                     already gone; during TX this is a hole in the emitted tone
 static uint16_t lanHealthDrops = 0, lanHealthStalls = 0, lanHealthFilled = 0;
 
+// The teardown of the live session, kept where an ESP restart does not wipe it
+// (RTC_NOINIT: survives a reset, garbage after power-on -> magic + checksum).
+// A restart cannot say goodbye, so the radio kept the old session and parked
+// the next one: 34-46 s without CAT on 2026-12-14. begin() of the next boot
+// finds these frames and sends them like any other farewell. Covers restarts
+// the firmware makes (ESP.restart, watchdog, panic). A reset through the EN
+// pin (flashing, the button) or a power cycle clears RTC memory as well, and
+// the frames cannot be rebuilt then: the radio picks its session ids at
+// random (seen 3d154410, not the IP/port-derived 013cc351).
+// One record per radio slot; the IP as a plain number (IPAddress has a vtable
+// pointer, which a new firmware would leave dangling).
+struct IcomLanFarewellRtc {
+  static const uint8_t MAX = 4;
+  uint32_t magic;
+  uint32_t ip;
+  uint16_t ctrlPort, civPort, civLocalPort;
+  uint8_t count;
+  uint8_t len[MAX];
+  bool civ[MAX];
+  uint8_t data[MAX][0x40];
+  uint32_t sum;
+};
+#ifndef RTC_NOINIT_ATTR
+#define RTC_NOINIT_ATTR
+#endif
+static const uint8_t ICOM_FAREWELL_RTC_SLOTS = 4;
+static const uint32_t ICOM_FAREWELL_RTC_MAGIC = 0x1C0FA4E2u;
+static RTC_NOINIT_ATTR IcomLanFarewellRtc icomFarewellRtc[ICOM_FAREWELL_RTC_SLOTS];
+static inline uint32_t icomFarewellRtcSum(const IcomLanFarewellRtc& r) {
+  const uint8_t* p = (const uint8_t*)&r;
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < offsetof(IcomLanFarewellRtc, sum); i++) { h ^= p[i]; h *= 16777619u; }
+  return h;
+}
+
 class IcomLanClient {
 public:
   enum State {
@@ -111,6 +147,7 @@ public:
 
     localIP = WiFi.localIP();
     ctrlUdp.begin(ctrlLocalPort);
+    loadFarewellRtc();
     resendFarewell();
     ctrlMyId = mkId(ctrlLocalPort);
     ctrlRemoteId = 0;
@@ -481,6 +518,7 @@ public:
   void loop() {
     if (state == LAN_IDLE || state == LAN_FAILED) return;
     uint32_t now = millis();
+    if (state == LAN_CONNECTED && ctrlRemoteId) snapshotFarewellRtc(now);
 
     // Loop-stall compensation, applied before any health check runs. Health
     // decisions below measure RX silence in wall-clock, but this client is
@@ -1050,40 +1088,89 @@ private:
   // teardown of the session the radio is actually still holding.
   void rememberFarewell() {
     if (ctrlRemoteId == 0) return;
-    Farewell& f = farewell;
+    // stop() just sent these, so their sequence numbers are spent: step back one.
+    buildFarewell(farewell, 1);
+    saveFarewellRtc(farewell);
+  }
+
+  // The frames stop() sends (civ close + civ disconnect + token release +
+  // control disconnect), built into f without touching buf, which the audio
+  // task may be using. back = 1 rebuilds frames that were just sent; 0 builds
+  // the ones a stop() right now would send.
+  void buildFarewell(Farewell& f, uint16_t back) {
     f.count = 0; f.tries = 0;
     f.ip = radioIP; f.ctrlPort = ctrlPort; f.civPort = civPort; f.civLocalPort = civLocalPort;
-    // Rebuild the same frames stop() just sent (their sequence numbers are
-    // already spent, so step back by one where they were tracked).
-    auto keep = [&](bool onCiv, uint8_t n) {
-      if (f.count >= Farewell::MAX) return;
-      memcpy(f.data[f.count], buf, n); f.len[f.count] = n; f.civ[f.count] = onCiv; f.count++;
+    auto slot = [&](bool onCiv, uint8_t n) -> uint8_t* {
+      if (f.count >= Farewell::MAX) return nullptr;
+      uint8_t* b = f.data[f.count];
+      memset(b, 0, sizeof(f.data[0]));
+      f.len[f.count] = n; f.civ[f.count] = onCiv; f.count++;
+      return b;
     };
-    if (streamOpened && civPort) {
-      memset(buf, 0, 0x16);
-      putLE32(buf+0, 0x16);
-      putLE32(buf+8, civMyId); putLE32(buf+12, civRemoteId);
-      putLE16(buf+0x10, 0x01c0);
-      putBE16(buf+0x13, (uint16_t)(civDataSeq - 1));
-      buf[0x15] = 0x00;
-      putLE16(buf+6, (uint16_t)(civSendSeq - 1));
-      keep(true, 0x16);
+    uint8_t* b;
+    if (streamOpened && civPort && (b = slot(true, 0x16))) {
+      putLE32(b+0, 0x16);
+      putLE32(b+8, civMyId); putLE32(b+12, civRemoteId);
+      putLE16(b+0x10, 0x01c0);
+      putBE16(b+0x13, (uint16_t)(civDataSeq - back));
+      b[0x15] = 0x00;
+      putLE16(b+6, (uint16_t)(civSendSeq - back));
     }
-    if (civGotHere && civPort) { hdr16(civMyId, civRemoteId, 0x05, 0); keep(true, 0x10); }
-    if (token) {
-      memset(buf, 0, 0x40);
-      putLE32(buf+0, 0x40);
-      putLE32(buf+8, ctrlMyId); putLE32(buf+12, ctrlRemoteId);
-      putBE32(buf+0x10, 0x30);
-      buf[0x14] = 0x01; buf[0x15] = 0x01;
-      putBE16(buf+0x16, (uint16_t)(authInnerSeq - 1));
-      putLE16(buf+0x1a, tokRequest);
-      putLE32(buf+0x1c, token);
-      putLE16(buf+6, (uint16_t)(ctrlSendSeq - 1));
-      keep(false, 0x40);
+    if (civGotHere && civPort && (b = slot(true, 0x10))) IcomWire::hdr16(b, civMyId, civRemoteId, 0x05, 0);
+    if (token && (b = slot(false, 0x40))) {
+      putLE32(b+0, 0x40);
+      putLE32(b+8, ctrlMyId); putLE32(b+12, ctrlRemoteId);
+      putBE32(b+0x10, 0x30);
+      b[0x14] = 0x01; b[0x15] = 0x01;
+      putBE16(b+0x16, (uint16_t)(authInnerSeq - back));
+      putLE16(b+0x1a, tokRequest);
+      putLE32(b+0x1c, token);
+      putLE16(b+6, (uint16_t)(ctrlSendSeq - back));
     }
-    hdr16(ctrlMyId, ctrlRemoteId, 0x05, 0); keep(false, 0x10);
+    if ((b = slot(false, 0x10))) IcomWire::hdr16(b, ctrlMyId, ctrlRemoteId, 0x05, 0);
   }
+
+  void saveFarewellRtc(const Farewell& f) {
+    IcomLanFarewellRtc& r = icomFarewellRtc[radioSlot % ICOM_FAREWELL_RTC_SLOTS];
+    r.magic = ICOM_FAREWELL_RTC_MAGIC;
+    r.ip = (uint32_t)f.ip;
+    r.ctrlPort = f.ctrlPort; r.civPort = f.civPort; r.civLocalPort = f.civLocalPort;
+    r.count = f.count;
+    memcpy(r.len, f.len, sizeof(r.len));
+    memcpy(r.civ, f.civ, sizeof(r.civ));
+    memcpy(r.data, f.data, sizeof(r.data));
+    r.sum = icomFarewellRtcSum(r);
+  }
+
+  // Once per boot and slot, from begin(): the session the last restart cut off.
+  void loadFarewellRtc() {
+    static bool looked[ICOM_FAREWELL_RTC_SLOTS] = {};
+    uint8_t i = radioSlot % ICOM_FAREWELL_RTC_SLOTS;
+    if (looked[i]) return;
+    looked[i] = true;
+    IcomLanFarewellRtc& r = icomFarewellRtc[i];
+    bool valid = r.magic == ICOM_FAREWELL_RTC_MAGIC && r.sum == icomFarewellRtcSum(r)
+                 && r.count && r.count <= Farewell::MAX;
+    r.magic = 0;   // used up either way; the live session writes a new one
+    if (!valid || farewell.count || r.ip != (uint32_t)radioIP) return;
+    Farewell& f = farewell;
+    f.count = r.count; f.tries = 0; f.ip = radioIP;
+    f.ctrlPort = r.ctrlPort; f.civPort = r.civPort; f.civLocalPort = r.civLocalPort;
+    memcpy(f.len, r.len, sizeof(f.len));
+    memcpy(f.civ, r.civ, sizeof(f.civ));
+    memcpy(f.data, r.data, sizeof(f.data));
+    Serial.println("LAN | session from before the restart: sending its teardown");
+  }
+
+  // While connected, keep the RTC copy current (sequence numbers move).
+  void snapshotFarewellRtc(uint32_t now) {
+    if (now - farewellRtcMs < 1000) return;
+    farewellRtcMs = now;
+    Farewell tmp;
+    buildFarewell(tmp, 0);
+    saveFarewellRtc(tmp);
+  }
+  uint32_t farewellRtcMs = 0;
 
   // Called from begin() with ctrlUdp already bound to our control port.
   void resendFarewell() {
