@@ -14,7 +14,7 @@ autor popisuje v článku
 
 Co stránka umí: CQ, datagramy a chat bez spojení; **spojení** (CONNECT) se spolehlivým chatem
 a přenosem souborů; **Rapid QSO** na čtyřech 500Hz slotech se zápisem do QRPLogu; mikro-beacony
-a seznam **slyšených** stanic; rámce APRS. Potřebuje rádio na ICOM-LAN v **USB-D** a drží jedinou
+a seznam **slyšených** stanic; rámce APRS; **e-mail Winlink** (PAT) přes spojení. Potřebuje rádio na ICOM-LAN v **USB-D** a drží jedinou
 session rádia. Běží na ESP32 i na PC/RPi.
 
 | Gears | Šířka | Použití |
@@ -37,7 +37,8 @@ session rádia. Běží na ESP32 i na PC/RPi.
 5. **RAPID QSO** — krátká výměna pro závody, POTA a SOTA.
 6. **HEARD** — slyšené stanice.
 7. **FILES** — posílání a příjem souborů přes spojení.
-8. **SETTINGS.**
+8. **PAT MAIL** — pošta Winlink přes spojení ([níže](#pat-mail)).
+9. **SETTINGS.**
 
 ## Lišta rádia
 
@@ -146,6 +147,58 @@ Krátká výměna na 500Hz slotu pro aktivace POTA/SOTA a závody: jeden burst n
    protistanice soubor ověří SHA-256.
 3. **Přijaté soubory** — jméno, velikost, odesílatel, ✓ když kontrolní součet sedí; klikem se
    stáhnou. Zůstávají v záložce, dokud se nezavře.
+
+### PAT MAIL
+
+![PAT MAIL](../img/ohf-pat.png)
+
+**PAT** posílá a stahuje e-maily Winlink přes spojení OHF: stačí telefon, rádio a rozhraní, bez
+PC a bez klientského programu Winlink. Je to JavaScriptový port částí
+[Pat](https://github.com/la5nta/pat) a [wl2k-go](https://github.com/la5nta/wl2k-go) od Martina
+Hebnese Pedersena, LA5NTA (licence MIT): protokol B2F, komprese LZHUF a zabezpečené přihlášení.
+**Není to Pat.** Spolupracuje se sítí Winlink a není s Winlink Development Team ani s Amateur
+Radio Safety Foundation spojen ani jimi schválen. Pošta jde winlinkovým proudem spojení (proud 5)
+stejně jako ve winlinkovém portu samotného open-hf-2800, takže na druhé straně může být jiný
+WIFILT nebo Pat či Winlink Express nad open-hf-2800.
+
+1. **Gateway / station** — volaná značka.
+2. **Connect to:**
+   - **P2P station** — jiná stanice s PAT, Patem nebo Winlink Expressem v režimu P2P.
+   - **Winlink gateway** — brána, která přijímá spojení OHF.
+3. **CONNECT & EXCHANGE** — zavolá s nastavením CONNECT z [LINK](#link). Jakmile protistanice
+   odpoví, PAT se přihlásí, nabídne OUTBOX a převezme, co pro tuto značku čeká. Po výměně se
+   spojení samo zavře. Během jiného spojení výměnu spustit nelze.
+4. **STOP** — zavře spojení hned. Co nedoběhlo, zůstane, kde bylo, a půjde příště.
+5. **Průběh** — každý krok (volání, handshake, přihlášení, odesílání, příjem) s pruhem pro právě
+   přenášenou zprávu; na konci *odesláno / přijato / odloženo / už tam bylo*. Volání, na které
+   nikdo neodpoví, nebo které stránka nesmí odvysílat (rádio není připojené, běží kalibrace TX…),
+   tu skončí s důvodem.
+6. **Složky** — INBOX, OUTBOX, SENT, ARCHIVE s počty. Odeslané zprávy jdou do SENT; zpráva, kterou
+   protistanice už měla, se počítá jako odeslaná.
+7. **COMPOSE** — nová zpráva:
+   - **To** a **Cc** berou značky (`OK4DC`, tedy `OK4DC@winlink.org`) i běžné e-mailové adresy.
+     Předmět nesmí být prázdný, systém Winlink takovou zprávu odmítne.
+   - Přílohy; **Shrink images** (PAT SETTINGS, výchozí zapnuto) přeuloží obrázky jako JPEG
+     s nejvýš 1024 px.
+   - Pod textem velikost **na pásmu** (komprimovaná) a jak dlouho potrvá: rychlostí spojení,
+     pokud je navázané, jinak při G1 (600 b/s) a při 2,6 kb/s.
+   - **P2P only** — nikdy přes bránu, jen přes spojení P2P se stanicí, které je adresovaná.
+   - **SAVE TO OUTBOX** — nic se neodešle, dokud neproběhne výměna.
+8. **Seznam** — klikem se zpráva otevře; lze stáhnout přílohy, odpovědět, přeposlat, archivovat
+   nebo smazat (v OUTBOX upravit nebo smazat).
+9. **PAT SETTINGS:**
+   - **Winlink password** — pro zabezpečené přihlášení na bránách (heslo k účtu winlink.org).
+     Je uložené v rozhraní, takže se jím přihlašuje každý prohlížeč této stanice. Kdokoli v této
+     síti si ho může přečíst, stejně jako token GIT LOG SYNC; na rozdíl od něj **není** v záloze
+     konfigurace. První spojení nové značky založí účet a zpráva „Your New Winlink Account“
+     přinese heslo: PAT ho vyplní, stiskněte **SAVE**.
+   - **Answer P2P mail calls** — dokud je zapnuté **Accept links** (SETTINGS), stanice, která se
+     s touto spojí, dostane výměnu pošty místo chatu a souborů. Pro chat z klávesnice nechte
+     vypnuté.
+
+**Pošta** zůstává v tomto prohlížeči (IndexedDB) jako závodní deník; jiný prohlížeč má vlastní
+schránku. PAT nemá telnet, funguje jen přes rádio. Zatím chybí: seznam bran, formuláře, hlášení
+polohy, katalog INQUIRY.
 
 ### SETTINGS
 

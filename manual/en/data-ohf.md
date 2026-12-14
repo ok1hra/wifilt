@@ -13,7 +13,7 @@ station running the upstream daemon work each other. The author explains the des
 
 What the page does: CQ, datagrams and chat without a link; a **link** (CONNECT) with reliable chat
 and file transfer; **Rapid QSO** on the four 500 Hz slots, logged to QRPLog; micro-beacons and a
-**heard** list; APRS frames. It needs a radio on ICOM-LAN in **USB-D** and holds the single radio
+**heard** list; APRS frames; **Winlink e-mail** (PAT) over a link. It needs a radio on ICOM-LAN in **USB-D** and holds the single radio
 session. It runs on the ESP32 and on a PC/RPi alike.
 
 | Gears | Width | Use |
@@ -35,7 +35,8 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 5. **RAPID QSO** — short contest/POTA/SOTA exchanges.
 6. **HEARD** — stations heard.
 7. **FILES** — send and receive files over a link.
-8. **SETTINGS.**
+8. **PAT MAIL** — Winlink e-mail over a link ([below](#pat-mail)).
+9. **SETTINGS.**
 
 ## The radio bar
 
@@ -143,6 +144,59 @@ Short exchanges on a 500 Hz slot, for POTA/SOTA activations and contests: one bu
    other end checks it with SHA-256.
 3. **Received files** — name, size, sender, ✓ when the checksum matches; click to download. They
    stay in the tab until it is closed.
+
+### PAT MAIL
+
+![PAT MAIL](../img/ohf-pat.png)
+
+**PAT** sends and fetches Winlink e-mail over an OHF link: a phone, the radio and the interface
+are enough, with no PC and no Winlink client program. It is a JavaScript port of parts of
+[Pat](https://github.com/la5nta/pat) and [wl2k-go](https://github.com/la5nta/wl2k-go) by Martin
+Hebnes Pedersen, LA5NTA (MIT licence): the B2F protocol, the LZHUF compression and the secure
+login. It is **not Pat**. It works with the Winlink network and is not affiliated with or endorsed
+by the Winlink Development Team or the Amateur Radio Safety Foundation. The mail travels on the
+link's Winlink stream (stream 5), as in open-hf-2800's own Winlink port, so the other end can be
+another WIFILT, or Pat or Winlink Express on top of open-hf-2800.
+
+1. **Gateway / station** — the callsign to call.
+2. **Connect to:**
+   - **P2P station** — another station running PAT, Pat or Winlink Express in P2P mode.
+   - **Winlink gateway** — a gateway that takes OHF links.
+3. **CONNECT & EXCHANGE** — calls with the CONNECT settings of [LINK](#link). Once the other end
+   answers, PAT logs in, offers the outbox and takes whatever waits for this callsign. The link
+   closes by itself after the exchange. It cannot start while another link is up.
+4. **STOP** — closes the link at once. Whatever did not finish stays where it was and goes next
+   time.
+5. **Progress** — each step (calling, handshake, login, sending, receiving) with a bar for the
+   message in transfer; at the end *sent / received / deferred / already there*. A call nobody
+   answers, or one the page may not transmit (no radio, a TX calibration running…), ends here
+   with the reason.
+6. **Folders** — INBOX, OUTBOX, SENT, ARCHIVE, with counts. Sent messages move to SENT; a message
+   the other side already had counts as sent too.
+7. **COMPOSE** — a new message:
+   - **To** and **Cc** take callsigns (`OK4DC`, which is `OK4DC@winlink.org`) or ordinary e-mail
+     addresses. The subject cannot be empty; the Winlink system refuses that.
+   - Attachments; **Shrink images** (PAT SETTINGS, on by default) re-saves pictures as JPEG of at
+     most 1024 px.
+   - Below the text, the size **on the air** (compressed) and how long that takes: at the link's
+     speed while a link is up, otherwise at G1 (600 b/s) and at 2.6 kb/s.
+   - **P2P only** — never through a gateway, only over a P2P link to the station it is addressed
+     to.
+   - **SAVE TO OUTBOX** — nothing is sent until an exchange.
+8. **The list** — click a message to read it, download its attachments, reply, forward, archive
+   or delete it (in OUTBOX: edit or delete).
+9. **PAT SETTINGS:**
+   - **Winlink password** — for the secure login at gateways (your winlink.org password). It is
+     kept on the interface, so every browser at this station logs in with it. Anyone on this
+     network can read it back, as with the GIT LOG SYNC token; unlike that token it is **not** in
+     the configuration backup. The first connection of a new callsign opens the account, and the
+     message "Your New Winlink Account" brings the password: PAT fills it in, press **SAVE**.
+   - **Answer P2P mail calls** — while **Accept links** (SETTINGS) is on, a station that links to
+     this one gets a mail exchange instead of chat and files. Leave it off for keyboard chat.
+
+**Mail** stays in this browser (IndexedDB), like the contest log; another browser has its own
+mailbox. PAT has no telnet: it works over the radio only. Not there yet: a gateway list, forms,
+position reports, the INQUIRY catalogue.
 
 ### SETTINGS
 

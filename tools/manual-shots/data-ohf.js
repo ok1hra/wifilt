@@ -58,7 +58,7 @@ module.exports = [
     name: 'ohf-main', reuse: true, keep: true, viewport: V, fullPage: true, prepare: only('spectrum', 'link', 'chat'),
     marks: [
       { n: 1, sel: '.radio-bar', at: 'l', dx: 4, out: 0, box: false },
-      sum('spectrum', 2), sum('link', 3), sum('chat', 4), sum('qso', 5), sum('heard', 6), sum('files', 7), sum('settings', 8),
+      sum('spectrum', 2), sum('link', 3), sum('chat', 4), sum('qso', 5), sum('heard', 6), sum('files', 7), sum('pat', 8), sum('settings', 9),
     ],
   },
   {
@@ -128,6 +128,50 @@ module.exports = [
     { n: 2, sel: '#ohfFileSend', at: 'tl' },
     { n: 3, sel: '#ohfInbox', at: 'tl' },
   ]),
+  // PAT MAIL: a real exchange with NT7S over the fixture's link (NT7S answers as
+  // a P2P mail station, /fixture/pat-arm), then one more message in the outbox.
+  sec('ohf-pat', 'pat', [
+    { n: 1, sel: '#patTarget', at: 'tl' },
+    { n: 2, sel: '#patKind', at: 'tl' },
+    { n: 3, sel: '#patConnect', at: 'tl' },
+    { n: 4, sel: '#patStop', at: 't' },
+    { n: 5, sel: '#patProgress', at: 'tr', dx: -24, out: 0, box: false },
+    { n: 6, sel: '#patFolders', at: 'tl' },
+    { n: 7, sel: '#patComposeButton', at: 't' },
+    { n: 8, sel: '#patList', at: 'b', dy: -12, out: 0, box: false },
+    { n: 9, sel: '.pat-settings > summary', at: 'l', dx: 4, out: 0, box: false },
+  ], {
+    prepare: async (p, h) => {
+      await only('pat')(p, h);
+      await p.evaluate(async () => {   // the headless profile is kept between runs: start with an empty mailbox
+        for (const f of ['inbox', 'outbox', 'sent', 'archive']) for (const m of await PatStore.list(f)) await PatStore.remove(m.mid);
+      });
+      if (await p.evaluate(() => OhfPage.engine().state !== 'IDLE')) {
+        await inject(h, 'disconnect');
+        await until(p, h, () => OhfPage.engine().state === 'IDLE', null, 30000);
+      }
+      const compose = (to, subject, body) => p.evaluate(async (to, subject, body) => {
+        document.getElementById('patComposeButton').click();
+        document.getElementById('patTo').value = to;
+        document.getElementById('patSubject').value = subject;
+        document.getElementById('patBody').value = body;
+        document.getElementById('patComposeForm').requestSubmit();
+      }, to, subject, body);
+      await compose('NT7S', 'Hello over OHF', 'First PAT message over open-hf-2800.\n73 de OK1HRA');
+      await h.sleep(1500);
+      await fetch(h.BASE + '/fixture/pat-arm');
+      await p.evaluate(() => {
+        const t = document.getElementById('patTarget'); t.value = 'NT7S'; t.dispatchEvent(new Event('input'));
+        document.getElementById('patConnect').click();
+      });
+      await until(p, h, () => /NT7S: done/.test(document.getElementById('patProgress').textContent), null, 180000);
+      await until(p, h, () => OhfPage.engine().state === 'IDLE', null, 40000);
+      await compose('OK4DC', 'Field day logistics', 'Antenna masts arrive Friday.\n73');
+      await h.sleep(1500);
+      await p.evaluate(() => document.querySelector('#patFolders [data-folder="inbox"]').click());
+      await h.sleep(800);
+    },
+  }),
   sec('ohf-settings', 'settings', [
     { n: 1, sel: '#ohfRfPowerField', at: 'tl' },
     { n: 2, sel: '#ohfNarrowOnly', at: 'l', dx: -6 },
