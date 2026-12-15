@@ -35,6 +35,7 @@
   const SETTINGS_URL = "/pat-settings.json";
   const UA = {name: "WIFILT", version: "PAT1"};   // SID [WIFILT-PAT1-B2FHM$]; no dash allowed in either part
   const DEFAULTS = {password: "", shrinkImages: true, p2pAnswer: false};
+  const FLUSH_MAX_MS = 90000;   // how long a finished session waits for its last bytes to be acknowledged
   const FOLDER_LABEL = {inbox: "INBOX", outbox: "OUTBOX", sent: "SENT", archive: "ARCHIVE"};
   const KIND_LABEL = {gateway: "Winlink gateway", "radio-only": "Radio-only gateway", p2p: "P2P station"};
   const dom = {};
@@ -420,9 +421,20 @@
       sent: ex.results.sent, received: ex.results.recv}).catch(() => {});
     // The modem closes the link itself after an FQ; if it has not, or the
     // session failed, PAT asks for it. Its bytes stay PAT's until DISCONNECTED.
+    // A disconnect drops whatever the peer has not acknowledged yet, and the
+    // last line of a session is often ours (the FQ): wait for it to be
+    // acknowledged first (on air 2026-12-15 a lost FQ left the caller waiting
+    // for good), then give the peer a moment to close the link itself.
     if (l.linked()) {
       ex.phase = "closing";
-      releaseTimer = setTimeout(() => { if (link().linked()) link().disconnect(); }, err ? 3000 : 12000);
+      const flushUntil = Date.now() + (err ? 0 : FLUSH_MAX_MS);
+      const release = () => {
+        if (!link().linked()) return;
+        const st = link().status();
+        if (st && st.buffered > 0 && Date.now() < flushUntil) { releaseTimer = setTimeout(release, 1000); return; }
+        releaseTimer = setTimeout(() => { if (link().linked()) link().disconnect(); }, err ? 3000 : 12000);
+      };
+      release();
     } else releaseLink();
     renderProgress(); renderControls(); refresh();
   }
