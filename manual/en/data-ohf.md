@@ -34,6 +34,10 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 Short recipes for the usual situations. Every control is described in the
 [sections](#sections) below.
 
+The pictures were taken on the air: a WIFILT box (ESP32) with an **IC-705** as OK1HRA and a WIFILT
+on a PC with an **IC-7610** as OK4DC, both into dummy loads on 20 m. The numbers in a picture are
+explained just below it.
+
 **Before you start (once):** call sign and locator in SETUP → Identity; the radio in USB-D as in
 [Setting up the radio](#setting-up-the-radio); **CAL PLAN** for the band and power, then
 **TEST BURST** in SETTINGS: ALC must stay at zero.
@@ -46,12 +50,23 @@ Short recipes for the usual situations. Every control is described in the
    **CHAT**.
 3. A red frequency is outside the chosen band plan; its tooltip says why.
 
+![The calling-frequency menu](../img/ohf-guide-tune.png)
+
+**1** The frequency opens the menu. · **2** The band plan: *Auto* picks it from your call. ·
+**3** The preset you are on. · **4** An **N** preset: 500 Hz.
+
 ### Call CQ and answer without a link
 
 1. **CQ** in CHAT sends `CQ CQ DE <call> <locator>`.
 2. To answer: click the call in CHAT or HEARD, which puts it in **To**. Type and press **Enter**.
 3. Tick **ACK** to know it arrived: an acknowledgement with the SNR comes back.
 4. Without a link every line goes as one datagram; it suits short messages.
+
+![CQ and an acknowledged answer](../img/ohf-guide-cq.png)
+
+**1** OK4DC's bursts in the waterfall, labelled with its call and SNR. · **2** Its CQ. ·
+**3** A click on the call put it in *To*. · **4** The answer was acknowledged; the SNR is how the
+other station heard you. · **5** OK4DC in HEARD.
 
 ### Chat over a link
 
@@ -61,12 +76,23 @@ Short recipes for the usual situations. Every control is described in the
    by itself.
 4. At the end **DISCONNECT** (ABORT only when the other station no longer answers).
 
+![A link and its chat](../img/ohf-guide-link.png)
+
+**1** The call; a click in HEARD put it here. · **2** Once the link is up, CONNECT turns into
+DISCONNECT. · **3** CONNECTED. · **4** *To* is now the other station. · **5** A line that came over
+the link (*link* at the end of the line).
+
 ### When someone calls you
 
 1. Leave **Accept links** on in SETTINGS.
 2. An incoming CONNECT is accepted by itself: LINK shows CONNECTED and *To* in CHAT is the
    caller. Type away.
 3. Either side ends the link (DISCONNECT).
+
+![The same link at the station that was called](../img/ohf-guide-incoming.png)
+
+The same link at OK4DC, the station that was called: **1** CONNECTED, with the caller as PEER. ·
+**2** The link came up by itself. · **3** *To* is the caller.
 
 ### Send a file
 
@@ -75,6 +101,16 @@ Short recipes for the usual situations. Every control is described in the
 3. The other station sees the file in FILES with a ✓ when the SHA-256 matches; a click downloads
    it.
 4. Big files want a good signal: G1 is 600 b/s, G4–G5 around 2–2.6 kb/s.
+
+![Sending a file](../img/ohf-guide-file.png)
+
+**1** The file chosen. · **2** SEND FILE. · **3** How much of it the other station has
+acknowledged. · **4** The gear the link has climbed to.
+
+![The file at the other station](../img/ohf-guide-file-rx.png)
+
+At OK4DC: **1** The data bursts coming in. · **2** The file arrived; ✓ means its SHA-256 matches.
+A click downloads it.
 
 ### Rapid QSO as the activator (POTA, SOTA, contest)
 
@@ -87,6 +123,16 @@ Short recipes for the usual situations. Every control is described in the
 5. Did not get through? **RPT** sends the same again and the other end combines both copies.
 6. QSOs are in QRPLog's **OHF** log (**VIEW LOG**), and in **ADIF** for POTA/SOTA uploads.
 
+![A caller in Calling you](../img/ohf-guide-qso-calling.png)
+
+**1** Profile, My ref and Exchange. · **2** Your CQ. · **3** OK4DC calls you: its SNR, slot and
+what it said. · **4** ANSWER.
+
+![The QSO logged](../img/ohf-guide-qso-logged.png)
+
+**1** The QSO went to the log. · **2** What this session has logged. · **3** VIEW LOG opens
+QRPLog's OHF log.
+
 ### Rapid QSO as the hunter
 
 1. Tune to the activator and set your **Exchange** (e.g. `599`).
@@ -94,6 +140,11 @@ Short recipes for the usual situations. Every control is described in the
    datagram addressed to it lands in its *Calling you*.
 3. Its reply with the exchange shows in CHAT, and it appears in your *Calling you*. Click it →
    **TU + LOG** (sends TU 73 and logs the QSO).
+
+![The hunter's side](../img/ohf-guide-qso-hunter.png)
+
+At OK4DC, the hunter: **1** The activator's CQ. · **2** Your 599 to it. · **3** Its exchange. ·
+**4** After the click in *Calling you* it is the station you are working. · **5** TU + LOG.
 
 ### Winlink mail (PAT)
 
@@ -103,11 +154,21 @@ Short recipes for the usual situations. Every control is described in the
    and closes the link itself.
 4. A gateway needs the **Winlink password** in PAT SETTINGS.
 
+![A P2P mail exchange](../img/ohf-guide-pat.png)
+
+**1** The station or gateway. · **2** What it is. · **3** CONNECT & EXCHANGE. · **4** The result:
+one message sent, one received. · **5** The folders: the new message waits in INBOX.
+
 ### Be seen (beacon)
 
 1. SETTINGS → **Beacon**: pick an interval, and **Beacon width** to suit the band. A beacon goes
    only on a clear channel and never during a link.
 2. **BEACON** in LINK sends one now.
+
+![A beacon heard](../img/ohf-guide-beacon.png)
+
+OK4DC's beacon as you hear it: **1** a short 500 Hz burst. · **2** In the transmit log, with the
+locator and power. · **3** In HEARD. · **4** BEACON sends your own one now.
 
 ### When it does not work
 

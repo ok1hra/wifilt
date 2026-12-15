@@ -133,14 +133,25 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
       // a page served from data/ by request interception has no address of its
       // own; Chrome then treats its fetches to the interface's LAN address as
       // public -> private and blocks them (OFFLINE). --local-data needs them.
-      '--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,LocalNetworkAccessChecks'],
+      '--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,LocalNetworkAccessChecks',
+      // an on-air spec keeps the other station's page open beside the
+      // photographed one: neither may be throttled as a background tab
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
+  });
+  // A page left behind keeps its audio socket, and an on-air page keeps
+  // transmitting: on a signal, kill Chrome outright before exiting.
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+    try { const pr = browser.process(); if (pr) pr.kill('SIGKILL'); } catch (e) { /* already gone */ }
+    process.exit(sig === 'SIGINT' ? 130 : 143);
   });
   let failed = 0;
   let held = null;   // a page kept open for the next shot(s) with reuse:true
   try {
     for (const s of specs) {
       const spec = require(s.includes('/') ? path.resolve(s) : path.join(specDir, s + '.js'));
-      for (const shot of spec) {
+      // spec.teardown(page, helpers) runs after the spec's last shot even when
+      // a shot failed: an on-air spec puts the stations back there
+      try { for (const shot of spec) {
         if (ONLY.length && !ONLY.includes(shot.name) && !shot.session) continue;
         // reuse:true continues on the page the previous shot left open (a DATA
         // page that has been decoding for minutes), instead of loading it again
@@ -208,15 +219,19 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
           if (shot.css) await page.addStyleTag({ content: shot.css });
           if (shot.prepare) await shot.prepare(page, helpers);
           if (shot.noShot) { console.log('ok', shot.name, '(no picture)'); if (shot.keep) held = page; else if (!process.env.KEEP) await page.close(); continue; }
-          await redact(page, shot.redact);
-          if (shot.marks) await annotate(page, shot.marks);
+          // target: the picture is of another page the spec opened itself (the
+          // other station of an on-air spec); markers, redaction, clip go there
+          const tp = shot.target ? await shot.target(page) : page;
+          if (tp !== page) await tp.evaluate(() => document.querySelectorAll('.__mshot').forEach(e => e.remove()));
+          await redact(tp, shot.redact);
+          if (shot.marks) await annotate(tp, shot.marks);
           await sleep(300);
           const file = path.join(OUT, shot.name + '.png');
           if (shot.clip) {
             let clip = shot.clip;
             if (typeof clip === 'string' || Array.isArray(clip)) {
               // one selector, or several: the picture is their union (+ markers)
-              clip = await page.evaluate((sels, pad) => {
+              clip = await tp.evaluate((sels, pad) => {
                 let L = 1e9, T = 1e9, R = -1e9, B = -1e9, any = false;
                 for (const sel of sels) {
                   const el = [...document.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width > 0);
@@ -232,15 +247,17 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
             }
             if (!clip) throw new Error('clip element not found: ' + shot.clip);
             const fits = clip.y + clip.height <= vp.height && clip.x + clip.width <= vp.width;
-            await page.screenshot({ path: file, clip, captureBeyondViewport: !fits });
+            await tp.screenshot({ path: file, clip, captureBeyondViewport: !fits });
           } else {
-            await page.screenshot({ path: file, fullPage: !!shot.fullPage });
+            await tp.screenshot({ path: file, fullPage: !!shot.fullPage });
           }
           if (shot.after) await shot.after(page, helpers);
           console.log('ok', shot.name);
         } catch (e) { failed++; console.log('ERR', shot.name, e.message); }
         if (shot.keep) held = page;
         else { held = null; if (!process.env.KEEP) await page.close(); }
+      } } finally {
+        if (spec.teardown) { try { await spec.teardown(held, helpers); } catch (e) { console.warn('   teardown:', e.message); } }
       }
     }
     if (held) await held.close();

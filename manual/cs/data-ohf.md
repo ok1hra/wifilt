@@ -34,6 +34,10 @@ session rádia. Běží na ESP32 i na PC/RPi.
 
 Krátké postupy pro běžné situace. Podrobnosti ke každému prvku jsou v [sekcích](#sekce) níže.
 
+Obrázky jsou z vysílání: krabička WIFILT (ESP32) s **IC-705** jako OK1HRA a WIFILT na PC
+s **IC-7610** jako OK4DC, obě rádia do umělé zátěže na 20 m. Čísla v obrázku vysvětluje řádek pod
+ním.
+
 **Než začnete (jednou):** značka a lokátor v SETUP → Identity; rádio v USB-D podle
 [nastavení rádia](#nastavení-rádia); **CAL PLAN** pro pásmo a výkon a pak **TEST BURST**
 v SETTINGS: ALC musí zůstat na nule.
@@ -45,12 +49,23 @@ v SETTINGS: ALC musí zůstat na nule.
 2. Kdo vysílá, se objeví ve **vodopádu** a v **HEARD**. CQ a datagramy jsou v **CHAT**.
 3. Zčervenalý kmitočet znamená, že je mimo zvolený pásmový plán; důvod ukáže titulek.
 
+![Menu volacích kmitočtů](../img/ohf-guide-tune.png)
+
+**1** Kmitočet otevře menu. · **2** Pásmový plán: *Auto* ho vybere podle značky. · **3** Preset,
+na kterém jste. · **4** Preset **N**: 500 Hz.
+
 ### Zavolat CQ a odpovědět bez spojení
 
 1. **CQ** v CHAT pošle `CQ CQ DE <značka> <lokátor>`.
 2. Na odpověď: klik na značku v CHAT nebo v HEARD ji dá do **To**. Napište text a **Enter**.
 3. Chcete-li vědět, že to došlo, zaškrtněte **ACK**: vrátí se potvrzení se SNR.
 4. Bez spojení jde každý řádek jako jeden datagram; hodí se pro krátké zprávy.
+
+![CQ a potvrzená odpověď](../img/ohf-guide-cq.png)
+
+**1** Bursty OK4DC ve vodopádu, popsané značkou a SNR. · **2** Jeho CQ. · **3** Klik na značku ji
+dal do *To*. · **4** Odpověď byla potvrzena; SNR říká, jak vás slyšela protistanice. · **5** OK4DC
+v HEARD.
 
 ### Chat přes spojení
 
@@ -59,11 +74,22 @@ v SETTINGS: ALC musí zůstat na nule.
 3. Pište a **Enter**. Text se potvrzuje a opakuje, dokud nedojde; rychlost se přizpůsobuje sama.
 4. Na konci **DISCONNECT** (ABORT jen když protistanice neodpovídá).
 
+![Spojení a chat](../img/ohf-guide-link.png)
+
+**1** Značka; klik v HEARD ji sem dal. · **2** Po navázání se z CONNECT stane DISCONNECT. ·
+**3** CONNECTED. · **4** *To* je teď protistanice. · **5** Řádek, který přišel přes spojení (na
+konci *link*).
+
 ### Když volají vás
 
 1. V SETTINGS nechte zapnuté **Accept links**.
 2. Příchozí CONNECT se přijme sám: LINK ukáže CONNECTED a *To* v CHAT je volající. Pište.
 3. Spojení ukončí kterákoli strana (DISCONNECT).
+
+![Totéž spojení u volané stanice](../img/ohf-guide-incoming.png)
+
+Totéž spojení u OK4DC, tedy u volané stanice: **1** CONNECTED, volající jako PEER. · **2** Spojení
+se navázalo samo. · **3** *To* je volající.
 
 ### Poslat soubor
 
@@ -71,6 +97,16 @@ v SETTINGS: ALC musí zůstat na nule.
 2. **FILES → Choose file → SEND FILE.** Průběh je ve výpisu vysílání a v CHAT.
 3. Protistanice uvidí soubor v FILES se ✓, když sedí SHA-256; kliknutím ho stáhne.
 4. Velké soubory chtějí dobrý signál: při G1 je to 600 b/s, při G4–G5 kolem 2–2,6 kb/s.
+
+![Odesílání souboru](../img/ohf-guide-file.png)
+
+**1** Vybraný soubor. · **2** SEND FILE. · **3** Kolik z něj protistanice potvrdila. · **4** Stupeň,
+na který se spojení vyšplhalo.
+
+![Soubor u protistanice](../img/ohf-guide-file-rx.png)
+
+U OK4DC: **1** Přicházející datové bursty. · **2** Soubor dorazil; ✓ znamená, že sedí SHA-256.
+Kliknutím se stáhne.
 
 ### Rapid QSO jako aktivátor (POTA, SOTA, závod)
 
@@ -83,6 +119,16 @@ v SETTINGS: ALC musí zůstat na nule.
 5. Nepřišlo to? **RPT** pošle totéž znovu a protistanice obě kopie sloučí.
 6. QSO jsou v QRPLogu v deníku **OHF** (**VIEW LOG**), pro POTA/SOTA i **ADIF**.
 
+![Volající v Calling you](../img/ohf-guide-qso-calling.png)
+
+**1** Profile, My ref a Exchange. · **2** Vaše CQ. · **3** Volá vás OK4DC: jeho SNR, slot a co
+řekl. · **4** ANSWER.
+
+![Zapsané QSO](../img/ohf-guide-qso-logged.png)
+
+**1** QSO šlo do deníku. · **2** Co tato relace zapsala. · **3** VIEW LOG otevře deník OHF
+v QRPLogu.
+
 ### Rapid QSO jako lovec
 
 1. Naladěte kmitočet aktivátora a nastavte **Exchange** (např. `599`).
@@ -90,6 +136,11 @@ v SETTINGS: ALC musí zůstat na nule.
    adresovaný jemu se mu zařadí do *Calling you*.
 3. Jeho odpověď s výměnou se objeví v CHAT a on ve vašem *Calling you*. Klik na něj →
    **TU + LOG** (pošle TU 73 a zapíše QSO).
+
+![Strana lovce](../img/ohf-guide-qso-hunter.png)
+
+U OK4DC, tedy u lovce: **1** CQ aktivátora. · **2** Vaše 599 jemu. · **3** Jeho výměna. · **4** Po
+kliknutí v *Calling you* je to stanice, se kterou pracujete. · **5** TU + LOG.
 
 ### Pošta Winlink (PAT)
 
@@ -99,11 +150,21 @@ v SETTINGS: ALC musí zůstat na nule.
    sám zavře.
 4. Pro bránu je třeba **Winlink password** v PAT SETTINGS.
 
+![Výměna pošty P2P](../img/ohf-guide-pat.png)
+
+**1** Stanice nebo brána. · **2** Co to je. · **3** CONNECT & EXCHANGE. · **4** Výsledek: jedna
+zpráva odeslaná, jedna přijatá. · **5** Složky: nová zpráva čeká v INBOX.
+
 ### Být vidět (beacon)
 
 1. SETTINGS → **Beacon**: zvolte interval, **Beacon width** podle pásma. Beacon jde jen při
    volném kanálu a ne během spojení.
 2. **BEACON** v LINK pošle jeden hned.
+
+![Slyšený beacon](../img/ohf-guide-beacon.png)
+
+Beacon OK4DC, jak ho slyšíte: **1** krátký burst 500 Hz. · **2** Ve výpisu vysílání, s lokátorem
+a výkonem. · **3** V HEARD. · **4** BEACON pošle hned váš vlastní.
 
 ### Když to nejde
 
