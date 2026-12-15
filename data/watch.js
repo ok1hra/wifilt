@@ -10,10 +10,11 @@
 (function () {
   "use strict";
 
-  const ROLES = ["js8", "wspr", "rtty", "jtty", "mercury"];
-  const ROLE_NAMES = {js8: "JS8", wspr: "WSPR", rtty: "RTTY", jtty: "JTTY", mercury: "Mercury"};
+  const ROLES = ["js8", "wspr", "rtty", "jtty", "mercury", "ohf"];
+  const ROLE_NAMES = {js8: "JS8", wspr: "WSPR", rtty: "RTTY", jtty: "JTTY", mercury: "Mercury", ohf: "OHF"};
   // Waterfall window per mode, in audio Hz.
-  const RANGES = {js8: [500, 2700], wspr: [1350, 1650], rtty: [300, 2700], jtty: [300, 2700], mercury: [300, 2700]};
+  const RANGES = {js8: [500, 2700], wspr: [1350, 1650], rtty: [300, 2700], jtty: [300, 2700], mercury: [300, 2700],
+    ohf: [200, 3000]};
   const TAPE_MAX_CHARS = 12000;
   const JTTY_MAX_MESSAGES = 200;
   // The binary sends a status line every 5 s; three missed means the link is dead
@@ -355,7 +356,8 @@
     renderHeader();
     renderTabs();
     renderStamp();
-    const view = {js8: renderJs8, wspr: renderWspr, rtty: renderRtty, jtty: renderJtty, mercury: renderMercury}[tab];
+    const view = {js8: renderJs8, wspr: renderWspr, rtty: renderRtty, jtty: renderJtty, mercury: renderMercury,
+      ohf: renderOhf}[tab];
     const scroll = rememberScroll();
     dom.view.innerHTML = view();
     restoreScroll(scroll);
@@ -499,6 +501,63 @@
       (transfer.text || progress ? `<h2>Transfer</h2>${progress}${lines([transfer.text].filter(Boolean))}` : "") +
       (data.arq && data.arq.length ? `<h2>Status</h2>${lines(data.arq)}` : "") +
       (data.heard ? `<h2>CQ heard</h2>${lines([data.heard])}` : "") + received;
+  }
+
+  // OHF (ohf-watch.js reads the operator's panels back): the chat in the order the
+  // operator sees it (newest at the bottom), the link's figures, the stations
+  // heard with a map from their grids, Rapid QSO callers and files. No mail: PAT
+  // MAIL is not published.
+  function renderOhf() {
+    const snapshot = state.snapshots.ohf;
+    if (!snapshot) return empty(NOTHING);
+    const data = snapshot.data || {};
+    const link = data.link || {}, qso = data.qso || {}, files = data.files || {};
+    const list = value => Array.isArray(value) ? value : [];
+    const chat = list(data.chat), heard = list(data.heard), callers = list(qso.callers), fileLines = list(files.lines);
+    const facts = `<p class="watch-facts"><span><b>${esc(data.myCall || "—")}</b> ${esc(data.grid || "")}</span>` +
+      `<span>${esc(data.dial || "—")} MHz ${esc(data.mode || "")}</span><span>${esc(data.width || "")}</span>` +
+      `<span>${esc(data.busy || "")}</span><span>${esc(data.rx || "")}</span>` +
+      `${data.hold ? '<span class="badge">TX HOLD</span>' : ""}${data.tx ? '<span class="badge">TX</span>' : ""}</p>`;
+    const feed = chat.length ? chat.map(item => {
+      const meta = [item.t, item.meta, item.status].filter(Boolean).map(part => `<span>${esc(part)}</span>`).join("");
+      if (item.kind === "sys") return `<article class="sys"><span class="meta">${meta}</span><strong>·</strong>` +
+        `<span class="text">${esc(item.text)}</span></article>`;
+      if (item.kind === "tx") return `<article class="tx${item.failed ? " unsent" : ""}"><span class="meta">${meta}</span>` +
+        `<strong>TX ${esc(item.who)}</strong><span class="text">${esc(item.text)}</span></article>`;
+      return `<article class="${item.toMe ? "for-me" : ""}"><span class="meta">${meta}</span><strong>${esc(item.who || "OHF")}</strong>` +
+        `<span class="text">${item.toMe ? '<span class="badge">TO YOU</span> ' : ""}${esc(item.text)}</span></article>`;
+    }).join("") : empty("Nothing received or sent yet.");
+    const linkRows = [["State", link.state], ["Peer", link.peer], ["TX gear", link.gear], ["RX SNR", link.snr], ["EVM", link.evm],
+      ["CFO", link.cfo], ["Delay", link.delay], ["TX check", link.txCheck], ["Queue", link.queue]]
+      .filter(([, value]) => value && value !== "—").map(([name, value]) => `<tr><th>${esc(name)}</th><td>${esc(value)}</td></tr>`).join("");
+    const home = locatorToLatLon(data.grid);
+    const placed = [];
+    const heardRows = heard.map(item => {
+      const there = home && locatorToLatLon(item.grid);
+      const direction = there ? qrbAzimuth(home, there) : null;
+      if (direction) placed.push({call: item.call, km: direction.km, az: direction.az, snr: Number(item.snr)});
+      return `<tr><td class="call">${esc(item.call)}</td>${[item.age, item.snr, item.gear, item.rec, item.grid, item.power, item.slot, item.caps]
+        .map(value => `<td>${esc(value || "—")}</td>`).join("")}<td>${direction ? `${direction.km} km` : "—"}</td></tr>`;
+    }).join("");
+    const heardTable = heard.length
+      ? `<div class="table-wrap" data-scroll="ohf-heard"><table><thead><tr><th>Call</th><th>Age</th><th>SNR</th><th>Gear</th><th>Rec</th><th>Grid</th><th>Power</th><th>Slot</th><th>Flags</th><th>Distance</th></tr></thead><tbody>${heardRows}</tbody></table></div>`
+      : empty("Nobody heard yet.");
+    const working = qso.working && qso.working !== "—" ? qso.working : "";
+    const logged = /logged this session/.test(qso.logged || "") ? qso.logged : "";
+    const qsoBlock = working || callers.length || logged
+      ? `<h2>Rapid QSO</h2>${working ? `<p class="watch-facts"><span>working <b>${esc(working)}</b></span><span>${esc(qso.said || "")}</span></p>` : ""}` +
+        (callers.length ? `<div class="table-wrap" data-scroll="ohf-callers"><table><thead><tr><th>Calling</th><th>SNR</th><th>Hz</th><th>Said</th><th>Age</th></tr></thead><tbody>${
+          callers.map(item => `<tr><td class="call">${esc(item.call)}</td><td>${esc(item.snr)}</td><td>${esc(item.hz)}</td>` +
+            `<td>${esc(item.said)}</td><td>${esc(item.age)}</td></tr>`).join("")}</tbody></table></div>` : "") +
+        (logged ? `<div class="lines"><p>${esc(logged)}</p></div>` : "")
+      : "";
+    const progress = files.progress;
+    const filesBlock = files.sending || fileLines.length
+      ? `<h2>Files</h2>${progress ? `<progress max="${Number(progress.max) || 1}" value="${Number(progress.value) || 0}"></progress>` : ""}` +
+        `<div class="feed lines">${[files.sending, ...fileLines].filter(Boolean).map(line => `<p>${esc(line)}</p>`).join("")}</div>` : "";
+    return `${facts}<div class="watch-grid"><div><h2>Chat</h2><div class="feed" data-scroll="ohf-chat" data-follow="bottom">${feed}</div></div>` +
+      `<div><h2>Link</h2>${linkRows ? `<div class="table-wrap"><table class="kv"><tbody>${linkRows}</tbody></table></div>` : empty("Idle.")}` +
+      `${qsoBlock}${filesBlock}<h2>Heard · ${heard.length}</h2>${heardTable}${stationMap(placed, [], data.myCall)}</div></div>`;
   }
 
   // ── Start ──────────────────────────────────────────────────────────────────

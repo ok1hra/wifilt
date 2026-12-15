@@ -459,5 +459,19 @@
 <script src="/pat-store.js?v=c3e27743"></script>
 <script src="/ohf-pat-link.js?v=092cbb01"></script>
 <script src="/pat.js?v=4283cae9"></script>
+<!-- WATCH (PC build only): what this page shows, for /watch.html. Loaded only when
+     /health.json says the binary has WATCH; the box's flash does not carry it. -->
+<template id="ohfWatchScripts"><script src="/watch-publish.js?v=036bd568"></script><script src="/ohf-watch.js?v=b3079dab"></script></template>
+<script>
+fetch("/health.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(health => {
+  if (!health || !health.watch) return;
+  for (const tag of document.getElementById("ohfWatchScripts").content.querySelectorAll("script")) {
+    const script = document.createElement("script");
+    script.src = tag.getAttribute("src");
+    script.async = false;
+    document.body.append(script);
+  }
+}).catch(() => {});
+</script>
 </body>
 </html>

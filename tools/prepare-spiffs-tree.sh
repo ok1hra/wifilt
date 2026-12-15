@@ -54,6 +54,7 @@ while IFS= read -r -d '' file; do
   relative="${file#${SOURCE_DIR}/}"
   # The WATCH viewer page (watch_hub.h) talks to /watchws, which only the PC
   # build has; on the box it would only cost flash. native/Makefile asks for it.
+  # ohf-watch.js publishes the OHF page to it (ohf.html loads it on the PC only).
   # Same for the update wizard: the box has no OTA (native/update/).
   case "$(basename "$file")" in
     # Remote access (vpn-setup.js) is native Linux only as well (CAP_VPN).
@@ -64,7 +65,7 @@ while IFS= read -r -d '' file; do
     # QRPlog's CW palette (log-cw-panel.js) runs DeepCW (deepcw-net.js,
     # -worker.js and the 800 KB weights deepcw-net.bin): PC/RPi/Windows only
     # (CAP_DEEP_CW).
-    watch.html*|watch.js*|watch.css*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*)
+    watch.html*|watch.js*|watch.css*|ohf-watch.js*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*)
       [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || continue ;;
   esac
   case "$file" in

@@ -7,7 +7,8 @@
 // page's TX packets (48 kHz PCM16) are decoded here, the station's bursts are
 // mixed into the 8 kHz RX stream the page listens to. Covered: boot, the
 // receiver Worker on the page's own URLs, CQ datagram RX -> chat + heard,
-// DGRAM with 1-shot ACK, CONNECT / chat over the link / file / DISCONNECT.
+// DGRAM with 1-shot ACK, CONNECT / chat over the link / file / DISCONNECT,
+// and the WATCH snapshots the page publishes for /watch.html.
 // No radio, no sound card; headless Chrome is killed hard at the end.
 //
 //   node tools/ohf-page-smoke.js
@@ -35,7 +36,7 @@ const B2F = require(path.join(data, "pat-b2f.js"));
 
 const RX_RATE = 8000, PACKET = 160;
 let finished = false, chrome = null, timer = null;
-const sessionClaims = [], profilePosts = [];
+const sessionClaims = [], profilePosts = [], watchPosts = [];
 const cmds = [];
 const log = [];
 
@@ -160,6 +161,16 @@ const server = http.createServer((request, response) => {
     return json({held: true, role: "ohf"});
   }
   if (url.pathname === "/session-claims") return json(sessionClaims);
+  // WATCH is on (the PC build's answer); the page publishes its screen as role "ohf".
+  if (url.pathname === "/health.json") return json({platform: "linux", watch: {on: true, audio: false, viewers: 1}});
+  if (url.pathname === "/watch/snapshot" && request.method === "POST")
+    return readBody(body => { watchPosts.push({role: url.searchParams.get("role"), token: url.searchParams.get("token"), body}); json({ok: true, viewers: 1}); });
+  if (url.pathname === "/fixture/watch") {
+    const last = watchPosts[watchPosts.length - 1];
+    return json({count: watchPosts.length, roles: [...new Set(watchPosts.map(p => p.role))], tokens: watchPosts.every(p => p.token),
+      maxBytes: Math.max(0, ...watchPosts.map(p => p.body.length)), last: last ? JSON.parse(last.body) : null,
+      mail: watchPosts.some(p => /Hello over OHF|First PAT message|From NT7S/.test(p.body))});
+  }
   if (url.pathname === "/fixture/prepares") return json(prepares.map(p => ({txId: p.txId, samples: p.samples, mode: p.mode, peak: p.peak})));
   if (url.pathname === "/cmd" && request.method === "POST") return readBody(body => { try { cmds.push(JSON.parse(body)); } catch (_e) {} json({ok: true}); });
   if (url.pathname === "/fixture/cmds") return json(cmds);
@@ -427,6 +438,16 @@ const PAGE_SCRIPT = `
     send("ping one");
     await waitFor(() => /pong ping one/.test(chatText()), 40000);
     check("chat over the link: sent and answered", /pong ping one/.test(chatText()) && (await station()).chat.includes("ping one"), chatText().slice(-200));
+    // WATCH: what /watch.html will show, published as role ohf by the session holder.
+    const watched = async () => (await fetch("/fixture/watch")).json();
+    await waitFor(async () => { const w = await watched(); return w.last && w.last.link.state === "CONNECTED" && w.last.chat.some(m => /pong ping one/.test(m.text)); }, 8000);
+    const w1 = await watched();
+    check("WATCH: the page publishes its screen as role ohf, with the session token", w1.count > 0 && JSON.stringify(w1.roles) === '["ohf"]' && w1.tokens, JSON.stringify({count: w1.count, roles: w1.roles}));
+    check("WATCH: the snapshot carries the link, the chat and the stations heard",
+      w1.last && w1.last.myCall === "OK1HRA" && w1.last.link.state === "CONNECTED" && w1.last.link.peer === "NT7S" &&
+      w1.last.chat.some(m => m.kind === "tx" && m.text === "ping one") && w1.last.chat.some(m => m.kind === "rx" && /pong ping one/.test(m.text)) &&
+      w1.last.heard.some(h => h.call === "NT7S"), JSON.stringify(w1.last).slice(0, 600));
+    $("ohfChatText").value = "draft not sent";   // typed, never sent: must not reach WATCH (checked after PAT)
     const bytes = new Uint8Array(3000); for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 7 + (i >> 5)) & 255;
     const dt = new DataTransfer(); dt.items.add(new File([bytes], "test.bin"));
     $("ohfFileInput").files = dt.files; $("ohfFileInput").dispatchEvent(new Event("change"));
@@ -461,6 +482,11 @@ const PAGE_SCRIPT = `
     check("the exchange shows as done", /NT7S: done/.test($("patProgress").textContent), $("patProgress").textContent);
     await waitFor(async () => OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", 40000);
     check("PAT closes the link after the exchange", OhfPage.engine().state === "IDLE", OhfPage.engine().state);
+    await sleep(2500);
+    const w2 = await (await fetch("/fixture/watch")).json();
+    check("WATCH: nothing of PAT MAIL and no draft is published", !w2.mail && !JSON.stringify(w2.last).includes("draft not sent"), JSON.stringify(w2.last).slice(0, 400));
+    check("WATCH: every snapshot stays under the 60 kB limit", w2.maxBytes > 0 && w2.maxBytes < 60 * 1024, String(w2.maxBytes));
+    $("ohfChatText").value = "";
 
     // ---- 5. Rapid QSO ----
     await fetch("/inject/qso");

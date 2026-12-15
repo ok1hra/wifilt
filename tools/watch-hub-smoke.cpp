@@ -26,6 +26,7 @@ static void headerTests() {
   CHECK(big.size() == 10 && uint8_t(big[1]) == 127);
   CHECK(uint8_t(big[7]) == 0x01 && uint8_t(big[8]) == 0x11 && uint8_t(big[9]) == 0x70);
   CHECK(watchRoleIndex("mercury") == WATCH_MERCURY);
+  CHECK(watchRoleIndex("ohf") == WATCH_OHF && strcmp(watchRoleName(WATCH_OHF), "ohf") == 0);
   CHECK(watchRoleIndex("cw") == -1 && watchRoleIndex(nullptr) == -1);
 }
 

@@ -17,7 +17,7 @@ offers **WATCH WITHOUT TAKING OVER**.
 1. **Holder** — which mode is running and from which address it is operated
    (`JS8 · operated from 192.168.1.30`); `LIVE` while data arrive.
 2. **Viewers** — how many browsers are watching.
-3. **Mode tabs** — JS8, WSPR, RTTY, JTTY, Mercury; the running one carries a dot. A tab of a
+3. **Mode tabs** — JS8, WSPR, RTTY, JTTY, Mercury, OHF; the running one carries a dot. A tab of a
    mode that is not running shows its last state.
 4. **Waterfall** — show the waterfall. It is computed in this browser from a copy of the radio's
    receive audio, so it costs the operator nothing and runs even when nobody operates.
@@ -26,7 +26,9 @@ offers **WATCH WITHOUT TAKING OVER**.
 6. **The waterfall** with its frequency scale.
 7. **The view** — the operator's screen as of the time shown: dial frequency and speed, traffic
    and stations (JS8), spots (WSPR), decoded text DEC 1 / DEC 2 with transmitted text in red
-   (RTTY, JTTY), connection and transfer state (Mercury).
+   (RTTY, JTTY), connection and transfer state (Mercury); chat, link, stations heard with a map,
+   Rapid QSO callers and files (OHF).
 
-A message being typed in the operator's composer is never published; blocked DXCC stations are
+A message being typed in the operator's composer is never published, nor anything of OHF's PAT
+MAIL; blocked DXCC stations are
 filtered out as on the operator's screen.

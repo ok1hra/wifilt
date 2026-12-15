@@ -63,13 +63,22 @@ function staticChecks() {
   // The way in for a second visitor: every "driven from somewhere else" card
   // offers WATCH (shown by watch-link.js only when the binary has it on).
   // Tested live against the native binary in docs/watch-implementace.md.
-  for (const page of ["data.html", "wspr.html", "rtty.html", "jtty.html", "mercury.html"]) {
+  for (const page of ["data.html", "wspr.html", "rtty.html", "jtty.html", "mercury.html", "ohf.html"]) {
     const text = fs.readFileSync(path.join(data, page), "utf8");
     const cards = [...text.matchAll(/<section id="\w+" class="gate-card session-busy"[\s\S]*?<\/section>/g)].map(m => m[0]);
     out.push([`${page}: its busy card offers WATCH, hidden until watch-link.js shows it`,
       cards.length === 1 && /<a class="gate-card-action watch-link" href="\/watch\.html" data-watch-link hidden/.test(cards[0]) &&
       /<script src="\/watch-link\.js\?v=[0-9a-f]+"><\/script>/.test(text)]);
   }
+  // The OHF publisher is PC-only: ohf.html pulls it in through its template once
+  // /health.json has WATCH, never as a plain tag the box would answer with 404.
+  const ohf = fs.readFileSync(path.join(data, "ohf.html"), "utf8");
+  const template = (ohf.match(/<template id="ohfWatchScripts">([\s\S]*?)<\/template>/) || [])[1] || "";
+  out.push(["ohf.html loads ohf-watch.js only through its WATCH template",
+    /src="\/ohf-watch\.js\?v=[0-9a-f]+"/.test(template) && /src="\/watch-publish\.js\?v=[0-9a-f]+"/.test(template) &&
+    !/src="\/ohf-watch\.js/.test(ohf.replace(template, ""))]);
+  const tree = fs.readFileSync(path.join(root, "tools", "prepare-spiffs-tree.sh"), "utf8");
+  out.push(["the box image leaves ohf-watch.js out", /\|ohf-watch\.js\*\|/.test(tree)]);
   return out;
 }
 
@@ -101,6 +110,22 @@ const WSPR = {myCall: "OK1HRA", grid: "JO70FD", dialHz: 14095600, lastCycleMs: D
 const MERCURY = {aud1: "AUD1 connected", peer: "OK2XYZ", connection: ["Connected with OK2XYZ · SNR RX +6 dB / TX +4 dB"],
   transfer: {text: "sending -- 12 kB / 40 kB", percent: 30}, arq: ["Mode: 3 (peer 3)"], heard: "", received: ["photo.jpg"]};
 
+const OHF = {myCall: "OK1HRA", grid: "JO70FD", dial: "14.105.000", mode: "USB-D", width: "2.8 kHz", tx: false, hold: true,
+  busy: "CLEAR", rx: "RX 12/10/9",
+  link: {state: "CONNECTED", peer: "OK4DC", gear: "G4 5.4k", snr: "30.0 dB", evm: "-19.0 dB", cfo: "+18.0 Hz",
+    delay: "0.28 ms", txCheck: "best -21 dB", queue: "2 queued"},
+  chat: [
+    {t: "12:00", kind: "rx", who: "OK4DC", text: "CQ CQ DE OK4DC JO60", meta: "G1 22 dB", status: "", toMe: false, failed: false},
+    {t: "12:01", kind: "tx", who: "→ OK4DC", text: "GM, file follows", meta: "link", status: "", toMe: false, failed: false},
+    {t: "12:02", kind: "rx", who: "OK4DC", text: "<b id=ohfpwned>hi</b>", meta: "link", status: "", toMe: true, failed: false},
+    {t: "12:03", kind: "sys", who: "", text: "File test.txt (8768 B) from OK4DC: SHA-256 OK", meta: "", status: "", toMe: false, failed: false},
+  ],
+  heard: [{call: "OK4DC", age: "30s", snr: "30.0", gear: "G4", rec: "G5/N3", grid: "JO60", power: "44 dBm", slot: "wide", caps: "QRP"}],
+  qso: {working: "OK2ABC", said: "12 dB · 599 CZ-0001", logged: "1 logged this session · last OK2ABC",
+    callers: [{call: "DL1ABC", snr: "5", hz: "1150", said: "599", age: "5s"}]},
+  files: {sending: "photo.jpg: 40 % acknowledged", progress: null,
+    lines: ["12:03 test.txt 8768 B from OK4DC ✓"]}};
+
 function onWatchSocket(socket, url) {
   sockets.push(socket);
   const audio = url.includes("audio=1");
@@ -108,6 +133,7 @@ function onWatchSocket(socket, url) {
   sendText(socket, {type: "snapshot", role: "js8", seq: 1, ageMs: 4000, data: JS8});
   sendText(socket, {type: "snapshot", role: "wspr", seq: 2, ageMs: 60000, data: WSPR});
   sendText(socket, {type: "snapshot", role: "mercury", seq: 3, ageMs: 1000, data: MERCURY});
+  sendText(socket, {type: "snapshot", role: "ohf", seq: 8, ageMs: 2000, data: OHF});
   sendText(socket, {type: "event", role: "rtty", seq: 4, data: {type: "rtty.stream", r1: "CQ CQ DE DL1ABC ", r2: "CQ CQ DE DL1ABG "}});
   sendText(socket, {type: "event", role: "rtty", seq: 5, data: {type: "rtty.tx", text: "DL1ABC DE OK1HRA 599"}});
   sendText(socket, {type: "event", role: "jtty", seq: 6, data: {type: "jtty.stream", id: 7, hz: 1500, snr: -5, eom: 0, text: "CQ OK1"}});
@@ -246,10 +272,33 @@ const PAGE_SCRIPT = `
       $("view").textContent.includes("Connected with OK2XYZ") && Number($("view").querySelector("progress")?.value) === 30);
     check("Mercury lists the received file", $("view").textContent.includes("photo.jpg"));
 
+    // ---- OHF -----------------------------------------------------------------
+    check("there is an OHF tab", tab("ohf") !== null);
+    tab("ohf").click(); await sleep(50);
+    const ohfChat = [...$("view").querySelectorAll('.feed[data-scroll="ohf-chat"] article')];
+    check("OHF shows the chat in order", ohfChat.length === 4 && ohfChat[0].textContent.includes("CQ CQ DE OK4DC") &&
+      ohfChat[3].classList.contains("sys"), ohfChat.map(a => a.textContent).join(" | "));
+    check("OHF own TX is a TX row", /TX → OK4DC/.test(ohfChat[1]?.querySelector("strong")?.textContent || ""));
+    check("OHF a line to me carries TO YOU", ohfChat[2]?.querySelector(".badge")?.textContent === "TO YOU");
+    check("OHF text from the air is shown, not run", !document.getElementById("ohfpwned") &&
+      $("view").textContent.includes("<b id=ohfpwned>"));
+    check("OHF shows the link", /CONNECTED/.test($("view").textContent) && /G4 5\.4k/.test($("view").textContent));
+    check("OHF shows TX HOLD", [...$("view").querySelectorAll(".badge")].some(b => b.textContent === "TX HOLD"));
+    check("OHF lists the station heard, with its distance", [...$("view").querySelectorAll("td.call")].some(td => td.textContent === "OK4DC") &&
+      /\\d+ km/.test($("view").textContent));
+    check("OHF lists the Rapid QSO caller", [...$("view").querySelectorAll("td.call")].some(td => td.textContent === "DL1ABC") &&
+      $("view").textContent.includes("working OK2ABC"));
+    check("OHF lists the received file", $("view").textContent.includes("test.txt 8768 B from OK4DC ✓"));
+    check("OHF draws the map of the stations heard", $("view").querySelector(".station-map-svg") !== null);
+
     // ---- the tab follows the holder ------------------------------------------
     await fetch("/fixture/holder?role=wspr");
     await waitFor(() => tab("wspr").classList.contains("active"), 2000);
     check("a new holder role takes over a clicked tab", tab("wspr").classList.contains("active") && tab("wspr").classList.contains("held"));
+    await fetch("/fixture/holder?role=ohf");
+    await waitFor(() => tab("ohf").classList.contains("active"), 2000);
+    check("an OHF holder opens the OHF tab", tab("ohf").classList.contains("active") && tab("ohf").classList.contains("held") &&
+      /OHF · operated from/.test($("holder").textContent), $("holder").textContent);
 
     // ---- waterfall from relayed audio ----------------------------------------
     check("no audio asked for until the waterfall is on", !(await (await fetch("/fixture/sockets")).json()).some(u => u.includes("audio=1")));

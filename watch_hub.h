@@ -44,10 +44,10 @@ static const size_t  WATCH_EVENT_RING_BYTES = 64 * 1024;
 static const size_t  WATCH_AUDIO_FRAME_BYTES = 512;
 static const uint32_t WATCH_AUDIO_FLUSH_MS = 100;
 
-enum WatchRole : uint8_t { WATCH_JS8 = 0, WATCH_WSPR, WATCH_RTTY, WATCH_JTTY, WATCH_MERCURY, WATCH_ROLES };
+enum WatchRole : uint8_t { WATCH_JS8 = 0, WATCH_WSPR, WATCH_RTTY, WATCH_JTTY, WATCH_MERCURY, WATCH_OHF, WATCH_ROLES };
 
 inline const char *watchRoleName(int role) {
-  static const char *const names[WATCH_ROLES] = {"js8", "wspr", "rtty", "jtty", "mercury"};
+  static const char *const names[WATCH_ROLES] = {"js8", "wspr", "rtty", "jtty", "mercury", "ohf"};
   return role >= 0 && role < WATCH_ROLES ? names[role] : "";
 }
 

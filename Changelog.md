@@ -11,6 +11,22 @@ published.
 
 ## Working tree — not committed
 
+**WATCH: OHF.**
+
+* WATCH (PC, Raspberry Pi, Windows): an **OHF** tab. Until now the OHF page offered *WATCH
+  WITHOUT TAKING OVER*, but a viewer saw nothing of it. `data/ohf-watch.js` reads the OHF page's
+  panels back, as mercury.js does, and publishes them as role `ohf`: the chat (own TX in red,
+  lines to you marked), the link's state, gear, SNR, EVM and TX CHECK, TX HOLD, the stations heard
+  with their distance and a map from their grids, Rapid QSO callers and the station worked, files
+  sent and received. Nothing of PAT MAIL and never the line being typed.
+* The publisher is PC-only: ohf.html loads it from a template only when `/health.json` has
+  WATCH, and `tools/prepare-spiffs-tree.sh` leaves it off the box. ohf.js is unchanged, so the
+  ESP32 image keeps its room (public 100 kB, add-ons 8 kB, measured with mklittlefs).
+* Tests: `tools/watch-page-smoke.js` 52/52, `tools/ohf-page-smoke.js` 72/72 (the page publishes
+  as role `ohf` with its token; no mail, no draft; under 60 kB), `tools/watch-hub-smoke.cpp`
+  52/52. Checked live against the native build with `tools/icom-lan-fake-radio.py`: the real OHF
+  page held the session as `ohf` and /watchws relayed its screen.
+
 **DXC: a data mode's Mode cell in its colour; OHF spots.**
 
 * DXC: the Mode cell of a data mode is tinted in its colour, as IonoSpotter's DX cluster shows
