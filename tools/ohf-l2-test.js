@@ -66,5 +66,18 @@ check("short payload stays raw", L.compressPayload(te.encode("73")).comp === L.C
 // Python zlib.compress(b"hello hello hello hello hello", 6)
 const py = C.fromHex("789ccb48cdc9c957c8c04e0200a3100ae5");
 check("inflates Python zlib", new TextDecoder().decode(L.decompressPayload(py, L.COMP.ZLIB)) === "hello hello hello hello hello");
+// v0.5: decompression cap (cbor_codec.MAX_DECOMPRESSED_PAYLOAD_BYTES)
+{
+  const Z = require(path.join(__dirname, "../data/ohf-zlib.js"));
+  const big = new Uint8Array(20000), small = new Uint8Array(16384).fill(7);
+  let threw = false;
+  try { L.decompressPayload(Z.deflateSync(big), L.COMP.ZLIB); } catch (_e) { threw = true; }
+  check("decompress: a zlib bomb past 16 KiB is refused", threw && L.MAX_DECOMPRESSED_PAYLOAD_BYTES === 16384);
+  check("decompress: exactly 16 KiB still passes", L.decompressPayload(Z.deflateSync(small), L.COMP.ZLIB).length === 16384);
+  threw = false;
+  try { L.decompressPayload(big, L.COMP.NONE); } catch (_e) { threw = true; }
+  check("decompress: raw payload past 16 KiB is refused", threw);
+}
+
 console.log(pass + "/" + (pass + fail) + " checks passed");
 process.exit(fail ? 1 : 0);

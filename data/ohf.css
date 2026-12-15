@@ -95,3 +95,17 @@
 .ohf-qso-log { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 @media (max-width: 720px) { .ohf-qso-main { flex-direction: column; } .ohf-qso-queue-wrap, .ohf-qso-side { width: 100%; } }
 .ohf-test-field { margin-top: 10px; }
+
+/* Dial menu: open-hf-2800 bandplan profile, calling presets, free entry. */
+.ohf-bandplan-pick { display: flex; gap: 6px; align-items: center; margin: 0 2px 8px; color: var(--muted); font-size: 11px; }
+.ohf-bandplan-pick select {
+  flex: 1 1 auto; min-width: 0; font: 12px system-ui, sans-serif;
+  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px;
+}
+.frequency-preset.narrow strong { color: var(--amber); }
+.ohf-dial-form { display: flex; gap: 6px; align-items: center; margin: 8px 2px 0; color: var(--muted); font-size: 11px; }
+.ohf-dial-form input {
+  width: 11ch; font: 13px ui-monospace, Menlo, Consolas, monospace;
+  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px;
+}
+.frequency-menu footer.off-dial { color: var(--red); }

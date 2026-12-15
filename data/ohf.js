@@ -232,23 +232,34 @@
     return `${s.slice(0, -6)}.${s.slice(-6, -3)}.${s.slice(-3)}`;
   };
 
-  // ── dial frequency: open-hf-2800 has no channel plan yet, so a free entry ──
+  // ── dial frequency: calling presets of open-hf-2800's bandplan profiles ──
+  // (data/ohf-bandplan.js). The profile is the operator's choice in this menu,
+  // or else the one upstream suggests for the callsign. Choosing a preset tunes
+  // the TRX and, like upstream's GUI (auto_narrow_on_preset), sets the width:
+  // a "N" preset turns 500 Hz on, a wide one turns it off.
 
-  function renderFrequencyMenu() {
-    const mhz = state.radio.frequency ? (state.radio.frequency / 1e6).toFixed(4) : "";
-    dom.frequencyMenu.innerHTML =
-      `<header><strong>Dial frequency</strong><small>USB-D; the 2.8 kHz signal spans dial +0.2 … +2.8 kHz</small>` +
-      `<span class="tt-actions"><button class="tt-clear" type="button" data-menu-close title="Close">CLOSE</button></span></header>` +
-      `<form class="ohf-dial-form" data-dial-form><input name="mhz" type="text" inputmode="decimal" value="${mhz}" size="11" aria-label="Dial in MHz"> MHz ` +
-      `<button type="submit">SET</button></form>` +
-      `<footer>Choose a data segment of your band plan. Where 2.8 kHz data is not allowed, use 500 Hz only (SETTINGS).</footer>`;
+  const bandplanProfile = () => OhfBandplan.resolve(settings.bandplan, state.myCall);
+  function bandplanAdvisory() {
+    if (!state.radio.connected || !state.radio.frequency) return null;
+    return OhfBandplan.advisory(bandplanProfile(), state.radio.frequency, {narrow: settings.narrowOnly});
   }
+  function renderFrequencyMenu() {
+    dom.frequencyMenu.innerHTML = OhfBandplan.menuHtml({selected: settings.bandplan, call: state.myCall,
+      dialHz: state.radio.connected ? state.radio.frequency : 0, narrow: settings.narrowOnly});
+    frequencyMenuKey = menuKey();
+  }
+  let frequencyMenuKey = "";
+  const menuKey = () => `${state.radio.frequency || 0}|${settings.bandplan}|${settings.narrowOnly}|${state.myCall}`;
   function closeFrequencyMenu() {
     dom.frequencyMenu.hidden = true;
     dom.trxFrequency.setAttribute("aria-expanded", "false");
   }
-  async function requestFrequency(hz) {
+  async function requestFrequency(hz, narrow) {
     closeFrequencyMenu();
+    if (narrow != null && Boolean(narrow) !== settings.narrowOnly) {
+      if (engine && engine.state !== "IDLE") chatSys("Width unchanged: close the link before changing it.");
+      else changeSettings(s => { s.narrowOnly = Boolean(narrow); }, {receiver: true});
+    }
     try { await command({type: "setFrequency", frequency: String(hz)}); }
     catch (_error) { /* pollState shows what the radio did */ }
   }
@@ -412,6 +423,9 @@
     clearPeerEntries: call => receiver.clearHarq(call),
     abortTx: () => ohfTx.abort("TX hold"),
     isTxActive: () => ohfTx.busy(),
+    // upstream's sound-card backend values (rig_io): the peer's radio needs time to fall back to RX
+    rxTurnaroundGuardSec: () => 0.38,
+    postSackYieldSec: () => 1.8,
   };
 
   // Call a station with this page's connect gear and slot. Returns "" or why not.
@@ -421,7 +435,8 @@
     try { OhfL2.parseAddress(peer); } catch (error) { return `Bad call: ${error.message || error}`; }
     const gear = settings.connectGear === "auto" ? null : settings.connectGear;
     const narrow = settings.narrowOnly || (gear && OhfLink.isNarrowGear(gear));
-    engine.connect(peer, gear && !(settings.narrowOnly && !OhfLink.isNarrowGear(gear)) ? gear : null, narrow ? settings.slotHz : 1500);
+    try { engine.connect(peer, gear && !(settings.narrowOnly && !OhfLink.isNarrowGear(gear)) ? gear : null, narrow ? settings.slotHz : 1500); }
+    catch (error) { return error.message || String(error); }
     dom.ohfChatTo.value = peer;
     render();
     return "";
@@ -736,7 +751,7 @@
     let status = null, heard = [];
     try { if (engine) { status = engine.getStatus(); heard = engine.getHeard(3600); } } catch (_e) { /* report what there is */ }
     return {
-      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "5ae4fb74898c8bf1ef182fb4c71feef60c900533",
+      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "915d5743621726341113b814d5b69e89ad726d41",
       page: location.pathname, userAgent: navigator.userAgent,
       station: {call: state.myCall, grid: state.myGrid},
       radio: {model: liveRadioModel() || null, frequencyHz: state.radio.frequency || null, mode: state.radio.mode || null,
@@ -1187,6 +1202,10 @@
     const slot = LanGate.slot ? LanGate.slot() : 0;
     dom.trxSlotLabel.textContent = slot ? `TRX${slot}` : "TRX";
     dom.trxFrequencyValue.textContent = state.radio.frequency ? formatFrequency(state.radio.frequency) : "--.---.---";
+    const adv = bandplanAdvisory();
+    if (!dom.frequencyMenu.hidden && frequencyMenuKey !== menuKey() && !dom.frequencyMenu.contains(document.activeElement)) renderFrequencyMenu();
+    dom.trxFrequency.classList.toggle("off-dial", Boolean(adv));
+    dom.trxFrequency.title = adv ? `${adv.band} · ${bandplanProfile().name}: ${adv.message}` : "";
     dom.trxMode.textContent = state.radio.mode || "---";
     dom.trxMode.classList.toggle("off-dial", Boolean(state.radio.mode) && !/^(USB|LSB)-D$|^USB$/.test(state.radio.mode));
     dom.trxMode.title = /-D$/.test(state.radio.mode) ? "" : "OHF is sent as audio: use USB-D (data mode)";
@@ -1250,7 +1269,16 @@
       dom.frequencyMenu.hidden = !opening;
       dom.trxFrequency.setAttribute("aria-expanded", String(opening));
     });
-    dom.frequencyMenu.addEventListener("click", event => { if (event.target.closest("[data-menu-close]")) closeFrequencyMenu(); });
+    dom.frequencyMenu.addEventListener("click", event => {
+      if (event.target.closest("[data-menu-close]")) return closeFrequencyMenu();
+      const preset = event.target.closest("[data-frequency]");
+      if (preset) requestFrequency(Number(preset.dataset.frequency), preset.dataset.narrow === "1");
+    });
+    dom.frequencyMenu.addEventListener("change", event => {
+      if (!event.target.matches("[data-bandplan]")) return;
+      changeSettings(s => { s.bandplan = event.target.value; });
+      renderFrequencyMenu();
+    });
     dom.frequencyMenu.addEventListener("submit", event => {
       event.preventDefault();
       const mhz = Number(String(event.target.elements.mhz.value).replace(",", "."));

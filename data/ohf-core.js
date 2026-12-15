@@ -403,6 +403,13 @@
     if (!this[slot]) this[slot] = llrs.map(a => Float64Array.from(a));
     else this[slot].forEach((acc, i) => { for (let j = 0; j < acc.length; j++) acc[j] += llrs[i][j]; });
   };
+  // A copy to combine a candidate stream into without touching this entry (copy.deepcopy upstream).
+  HarqSoftEntry.prototype.clone = function () {
+    const e = new HarqSoftEntry(this.seq, this.gearId, this.payloadLen, this.codeRate, this.nCw);
+    for (const k of ["l0", "l1", "l2"]) e[k] = this[k] ? this[k].map(a => Float64Array.from(a)) : null;
+    e.rvCount = this.rvCount; e.receivedRvs = this.receivedRvs.slice();
+    return e;
+  };
   HarqSoftEntry.prototype.nextRequestedRv = function () {
     if (!this.l0) return 0;
     if (!this.l1) return 1;

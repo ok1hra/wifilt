@@ -1,5 +1,5 @@
 // OHF layer 2: L2 Wire v2 (0x32) frames of open-hf-2800 (NT7S, MIT), ported
-// from upstream commit 5ae4fb7 modem/open_hf_l2/{frames,callsign,cbor_codec}.py.
+// from upstream v0.5.2-beta.3 (915d574) modem/open_hf_l2/{frames,callsign,cbor_codec}.py.
 // 8-byte base-38 station addresses, the minimal CBOR codec, frame pack/unpack
 // (including the partial DATA_BURST parse that keeps every subframe whose own
 // CRC-32 passed), and zlib payload compression (ohf-zlib.js, synchronous so
@@ -16,7 +16,9 @@
   const MAX_BURST_SUBFRAMES = 16;
   const FT = {CONNECT: 1, CONN_ACK: 2, DATA: 3, SACK: 4, STREAM_RESUME: 5, DGRAM: 6, ID_FRAME: 7, DISCONNECT: 8, CONN_BUSY: 9, DATA_BURST: 10};
   const FT_NAME = Object.fromEntries(Object.entries(FT).map(([k, v]) => [v, k]));
-  const STREAM = {RAW_CQ: 0, CHAT: 1, FILE: 2, BBS: 3, IMAGE: 4, WINLINK: 5, VOICE: 6, TELEMETRY: 7, IP_GATEWAY: 8, DTN: 9, QSO: 10, APRS: 11, KISS: 12, EXTENDED: 255};
+  // 13/14 (bulletins, #TALKGROUP relay) and frame types 0x0B/0x0C (QSY) exist only in upstream's Rust ohf-modemd.
+  const STREAM = {RAW_CQ: 0, CHAT: 1, FILE: 2, BBS: 3, IMAGE: 4, WINLINK: 5, VOICE: 6, TELEMETRY: 7, IP_GATEWAY: 8, DTN: 9, QSO: 10, APRS: 11, KISS: 12,
+    BULLETIN: 13, RELAY: 14, EXTENDED: 255};
   const FLAG = {COMP_MASK: 0x03, FIN: 0x04, ACK_REQ: 0x04, EOT_ID: 0x08, URGENT: 0x10, RV_SHIFT: 5, RV_MASK: 0x03, NARROW: 0x80, TX_EPOCH: 0x80};
   const COMP = {NONE: 0, ZSTD: 1, ZLIB: 2};
 
@@ -298,9 +300,15 @@
     const c = Z.deflateSync(data);
     return c.length + minGain <= data.length ? {bytes: c, comp: COMP.ZLIB} : {bytes: data, comp: COMP.NONE};
   }
-  function decompressPayload(data, comp) {
-    if (comp === COMP.NONE) return data;
-    if (comp === COMP.ZLIB) return Z.inflateSync(data);
+  // Largest legal G7 subframe is 1080 B: 16 KiB of headroom still stops decompression bombs (v0.5, shared with Rust).
+  const MAX_DECOMPRESSED_PAYLOAD_BYTES = 16384;
+  function decompressPayload(data, comp, maxBytes) {
+    const cap = maxBytes == null ? MAX_DECOMPRESSED_PAYLOAD_BYTES : maxBytes;
+    if (comp === COMP.NONE) {
+      if (data.length > cap) throw new Error(`payload exceeds the ${cap}-byte safety cap`);
+      return data;
+    }
+    if (comp === COMP.ZLIB) return Z.inflateSync(data, cap);
     if (comp === COMP.ZSTD) throw new Error("payload needs zstd, which this station does not offer");
     throw new Error("unknown compression tag " + comp);
   }
@@ -318,6 +326,6 @@
     address, parseAddress, formatAddress, packAddress, unpackAddress,
     cborEncode, cborDecode, cborFloat, CborFloat,
     makeFlags, flagView, crc16, packFrame, unpackFrame, unpackPartialBurst,
-    compressPayload, decompressPayload, describe,
+    compressPayload, decompressPayload, MAX_DECOMPRESSED_PAYLOAD_BYTES, describe,
   };
 }));

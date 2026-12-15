@@ -34,13 +34,18 @@
     return {count, symbol};
   }
 
-  function inflateRaw(src, pos) {
-    let bitbuf = 0, bitcnt = 0, out = new Uint8Array(Math.max(1024, src.length * 4)), n = 0;
+  function inflateRaw(src, pos, maxBytes) {
+    const cap = maxBytes == null ? Infinity : maxBytes;
+    let bitbuf = 0, bitcnt = 0, out = new Uint8Array(Math.min(Math.max(1024, src.length * 4), cap + 1)), n = 0;
     const need = k => {
       while (bitcnt < k) { if (pos >= src.length) throw new Error("inflate: truncated"); bitbuf |= src[pos++] << bitcnt; bitcnt += 8; }
     };
     const bits = k => { need(k); const v = bitbuf & ((1 << k) - 1); bitbuf >>>= k; bitcnt -= k; return v; };
-    const put = b => { if (n === out.length) { const o = new Uint8Array(out.length * 2); o.set(out); out = o; } out[n++] = b; };
+    const put = b => {
+      if (n >= cap) throw new Error(`inflate: output exceeds the ${cap}-byte cap`);
+      if (n === out.length) { const o = new Uint8Array(Math.min(out.length * 2, cap + 1)); o.set(out); out = o; }
+      out[n++] = b;
+    };
     const decode = h => {
       let code = 0, first = 0, index = 0;
       for (let len = 1; len < 16; len++) {
@@ -107,13 +112,14 @@
     return {data: out.slice(0, n), pos};
   }
 
-  function inflateSync(src) {
+  // maxBytes: refuse output beyond it (decompression bombs), as upstream's decompress_payload.
+  function inflateSync(src, maxBytes) {
     src = src instanceof Uint8Array ? src : Uint8Array.from(src);
     if (src.length < 6) throw new Error("zlib: too short");
     const cmf = src[0], flg = src[1];
     if ((cmf & 15) !== 8 || ((cmf << 8) | flg) % 31) throw new Error("zlib: bad header");
     if (flg & 0x20) throw new Error("zlib: preset dictionary");
-    const r = inflateRaw(src, 2);
+    const r = inflateRaw(src, 2, maxBytes);
     const p = r.pos;
     if (p + 4 > src.length) throw new Error("zlib: missing checksum");
     const want = ((src[p] << 24) | (src[p + 1] << 16) | (src[p + 2] << 8) | src[p + 3]) >>> 0;

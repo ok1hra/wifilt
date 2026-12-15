@@ -7,8 +7,9 @@ do prohlížeče: otevřený datový modem pro KV kanál SSB šířky 2,8 kHz. B
 s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se slučují (inkrementální
 redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
-hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 ve verzi
-`5ae4fb7`, takže stanice WIFILT a stanice s původním daemonem spolu navážou spojení. Návrh
+hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.2-beta.3
+(commit `915d574`) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
 
@@ -24,9 +25,94 @@ session rádia. Běží na ESP32 i na PC/RPi.
 
 > **Kmitočtový plán:** mnoho datových úseků dovoluje nejvýš 2,7 kHz a některé ani to ne (30 m).
 > Kde široká data nejsou dovolena, zaškrtněte v SETTINGS **500 Hz only** — stránka pak nikdy
-> nepřejde na širokou.
+> nepřejde na širokou. Kmitočet mimo zvolený profil pásmového plánu v liště zčervená (viz níže);
+> je to jen upozornění, plán zůstává na operátorovi.
 
 ![OHF](../img/ohf-main.png)
+
+## Rychlý návod
+
+Krátké postupy pro běžné situace. Podrobnosti ke každému prvku jsou v [sekcích](#sekce) níže.
+
+**Než začnete (jednou):** značka a lokátor v SETUP → Identity; rádio v USB-D podle
+[nastavení rádia](#nastavení-rádia); **CAL PLAN** pro pásmo a výkon a pak **TEST BURST**
+v SETTINGS: ALC musí zůstat na nule.
+
+### Naladit a poslouchat
+
+1. Klik na **kmitočet** v liště, zvolte volací kmitočet pásma. Preset **N** přepne na 500 Hz,
+   ostatní na 2,8 kHz.
+2. Kdo vysílá, se objeví ve **vodopádu** a v **HEARD**. CQ a datagramy jsou v **CHAT**.
+3. Zčervenalý kmitočet znamená, že je mimo zvolený pásmový plán; důvod ukáže titulek.
+
+### Zavolat CQ a odpovědět bez spojení
+
+1. **CQ** v CHAT pošle `CQ CQ DE <značka> <lokátor>`.
+2. Na odpověď: klik na značku v CHAT nebo v HEARD ji dá do **To**. Napište text a **Enter**.
+3. Chcete-li vědět, že to došlo, zaškrtněte **ACK**: vrátí se potvrzení se SNR.
+4. Bez spojení jde každý řádek jako jeden datagram; hodí se pro krátké zprávy.
+
+### Chat přes spojení
+
+1. Značka v **Call** (LINK) — klik v HEARD ji tam dá. **CONNECT.**
+2. Počkejte na **CONNECTED**: *To* v CHAT se přepne na protistanici.
+3. Pište a **Enter**. Text se potvrzuje a opakuje, dokud nedojde; rychlost se přizpůsobuje sama.
+4. Na konci **DISCONNECT** (ABORT jen když protistanice neodpovídá).
+
+### Když volají vás
+
+1. V SETTINGS nechte zapnuté **Accept links**.
+2. Příchozí CONNECT se přijme sám: LINK ukáže CONNECTED a *To* v CHAT je volající. Pište.
+3. Spojení ukončí kterákoli strana (DISCONNECT).
+
+### Poslat soubor
+
+1. Navažte spojení (výše).
+2. **FILES → Choose file → SEND FILE.** Průběh je ve výpisu vysílání a v CHAT.
+3. Protistanice uvidí soubor v FILES se ✓, když sedí SHA-256; kliknutím ho stáhne.
+4. Velké soubory chtějí dobrý signál: při G1 je to 600 b/s, při G4–G5 kolem 2–2,6 kb/s.
+
+### Rapid QSO jako aktivátor (POTA, SOTA, závod)
+
+1. Preset **N** v menu kmitočtů (500 Hz). V RAPID QSO zvolte **Profile**, vyplňte **My ref**
+   (POTA/SOTA) a **Exchange** (např. `599`, v závodě i číslo nebo lokátor).
+2. **CQ.** Kdo zavolá, objeví se v **Calling you**.
+3. Klik na volajícího → **ANSWER** (pošle mu vaši výměnu).
+4. Když potvrdí: **TU + LOG**, nebo **TU + NEXT**, když čeká další (TU, zápis a výměna dalšímu
+   v jednom burstu).
+5. Nepřišlo to? **RPT** pošle totéž znovu a protistanice obě kopie sloučí.
+6. QSO jsou v QRPLogu v deníku **OHF** (**VIEW LOG**), pro POTA/SOTA i **ADIF**.
+
+### Rapid QSO jako lovec
+
+1. Naladěte kmitočet aktivátora a nastavte **Exchange** (např. `599`).
+2. Klik na jeho značku v CHAT nebo HEARD, napište výměnu (např. `599`) a **Enter**: datagram
+   adresovaný jemu se mu zařadí do *Calling you*.
+3. Jeho odpověď s výměnou se objeví v CHAT a on ve vašem *Calling you*. Klik na něj →
+   **TU + LOG** (pošle TU 73 a zapíše QSO).
+
+### Pošta Winlink (PAT)
+
+1. **PAT MAIL → COMPOSE**, adresát, předmět, text → **SAVE TO OUTBOX**.
+2. **Gateway / station**: značka brány nebo stanice, *Connect to* podle toho, co to je.
+3. Naladěte její kmitočet → **CONNECT & EXCHANGE.** PAT pošle OUTBOX, převezme poštu a spojení
+   sám zavře.
+4. Pro bránu je třeba **Winlink password** v PAT SETTINGS.
+
+### Být vidět (beacon)
+
+1. SETTINGS → **Beacon**: zvolte interval, **Beacon width** podle pásma. Beacon jde jen při
+   volném kanálu a ne během spojení.
+2. **BEACON** v LINK pošle jeden hned.
+
+### Když to nejde
+
+- **Nic se nevysílá:** podívejte se na **TX HOLD**, **BUSY** (kanál obsazený, klikem přebít) a
+  výpis vysílání; datagramy po době fronty propadnou.
+- **Protistanice vás neslyší / hlásí špatný TX CHECK:** zkontrolujte ALC (TEST BURST) a snižte
+  výkon nebo **Highest gear**.
+- **Spojení vázne:** uložte **REPORT** a **RX WAV 30 s** v té chvíli a podívejte se do
+  [tabulky níže](#když-spojení-vázne).
 
 ## Ovládací prvky
 
@@ -44,8 +130,14 @@ session rádia. Běží na ESP32 i na PC/RPi.
 
 ![Lišta rádia](../img/ohf-radiobar.png)
 
-1. **TRX · kmitočet** — klikem se zadá kmitočet (USB-D). open-hf-2800 zatím nemá plán kanálů:
-   zvolte datový úsek podle svého kmitočtového plánu.
+1. **TRX · kmitočet** — klik otevře **volací kmitočty OHF** podle profilu pásmového plánu
+   open-hf-2800 (US FCC, UK RSGB, IARU Region 1/2/3, Unrestricted). **Auto** vybere profil podle
+   značky (OK1… → IARU Region 1); jiný lze zvolit v menu a uloží se i do station profile. Preset
+   přeladí TRX (dial v USB-D) a nastaví šířku jako upstream: presety **N** přepnou na 500 Hz,
+   ostatní na 2,8 kHz (ne během spojení). Po najetí myší ukáže poznámku upstreamu. Jiný kmitočet
+   lze zadat pod presety. Když je dial mimo profil (chráněný kmitočet, např. majáky, úsek bez dat,
+   šířka nad limit úseku, kanál 60 m), kmitočet zčervená; důvod je v jeho titulku a v patičce
+   menu.
 2. **CAL PLAN** — sdílená kalibrace TX zisku (jako u RTTY, JTTY, JS8 a WSPR).
 3. **Druh provozu**, 4. **Výkon**, 5. **Model**, 6. **AUD1**, 7. **Spojení** — jako na stránce
    RTTY.

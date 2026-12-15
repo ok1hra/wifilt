@@ -24,7 +24,10 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
   {
     const acm = new K.Acm({initialGear: "G4"});
     check("acm rec 15 dB", acm.recommendGearForSnr(15) === "G3");
-    check("acm rec EVM-limited", acm.recommendGearForSnr(30, -14) === "G3");
+    // v0.5: EVM margin 4.0 dB (7.5 dB at >= 0.15 ms delay spread), Doppler caps G2/G3 at >= 8 dB
+    check("acm rec EVM-limited", acm.recommendGearForSnr(30, -14) === "G4");
+    check("acm rec EVM-limited, multipath margin", acm.recommendGearForSnr(30, -14, 0.5) === "G5");
+    check("acm rec Doppler cap", acm.recommendGearForSnr(30, null, 0, 0.8) === "G2" && acm.recommendGearForSnr(30, null, 0, 0.9) === "G3");
     acm.updateFromFeedback({acked: false});
     check("acm first failure drops 2 from G4", acm.currentGear.gearId === "G2");
     acm.updateFromFeedback({acked: false});
@@ -34,7 +37,7 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     acm.updateFromFeedback({peerRecommendedGear: "G5", acked: true});
     check("acm one clean ack holds", acm.currentGear.gearId === "G0");
     acm.updateFromFeedback({peerRecommendedGear: "G5", acked: true});
-    check("acm two clean acks step up", acm.currentGear.gearId === "G1");
+    check("acm two clean acks step up (to the N1 bridge)", acm.currentGear.gearId === "N1");
     acm.updateFromFeedback({peerRecommendedGear: "G0", acked: true});
     check("acm obeys downshift at once", acm.currentGear.gearId === "G0");
     const n = new K.Acm({narrowOnly: true});
@@ -366,6 +369,43 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     a.engine.sendStreamData(L.STREAM.CHAT, te.encode("after cross"), {urgent: true});
     await sim.run(30, () => streamBytes(b, L.STREAM.CHAT).bytes.length > 0);
     check("crossed connect: data flows", td.decode(streamBytes(b, L.STREAM.CHAT).bytes) === "after cross");
+  }
+
+  // ── v0.5: N1 bridge handshake, busy connect, IDs only on a link, stale DISCONNECT ──
+  {
+    const sim = new Sim();
+    const a = sim.add("OK1HRA"), b = sim.add("NT7S");
+    await connectPair(sim, a, b);
+    const con = sim.log.find(r => r.ftype === "CONNECT"), ack = sim.log.find(r => r.ftype === "CONN_ACK");
+    check("v0.5: CONNECT and CONN_ACK carry FLAG_WIDE_N1_BRIDGE", con && ack && (con.frame.flags & L.FLAG.FIN) && (ack.frame.flags & L.FLAG.FIN));
+    check("v0.5: both ends know the peer has the bridge", a.engine.peerWideN1Bridge && b.engine.peerWideN1Bridge);
+    a.engine.peerWideN1Bridge = false;
+    check("v0.5: rec_gear N1 to a peer without the bridge is G0", a.engine.recGearForPeer("N1", false) === "G0" && a.engine.recGearForPeer("N1", true) === "N1");
+    a.engine.peerWideN1Bridge = true;
+    let threw = false;
+    try { a.engine.connect("OK2XYZ"); } catch (_e) { threw = true; }
+    check("v0.5: connect() refused while CONNECTED, session kept", threw && a.engine.state === "CONNECTED" && K.Engine && a.engine.peerAddr && a.engine.peerAddr.callsign === "NT7S");
+    // NT7S's DISCONNECT never reaches OK1HRA, which goes on sending DATA: NT7S answers it with DISCONNECT.
+    sim.fate = (rec, to) => rec.from === "NT7S" && rec.ftype === "DISCONNECT" && to.call === "OK1HRA" && !sim.staleTried ? (sim.staleTried = true, "lost") : "ok";
+    b.engine.disconnect();
+    await sim.run(60, () => b.engine.state === "IDLE");
+    check("stale: the side that disconnected is IDLE", b.engine.state === "IDLE" && a.engine.state === "CONNECTED", [a.engine.state, b.engine.state]);
+    a.engine.sendStreamData(L.STREAM.CHAT, te.encode("still there?"), {urgent: true});
+    await sim.run(120, () => a.engine.state === "IDLE");
+    const reDisc = sim.log.filter(r => r.from === "NT7S" && r.ftype === "DISCONNECT").length;
+    check("stale: DATA after DISCONNECT gets the DISCONNECT again, link closes", a.engine.state === "IDLE" && reDisc >= 2 && a.engine.lastDisconnectReason === "peer_disconnect",
+      [a.engine.state, reDisc, a.engine.lastDisconnectReason]);
+  }
+  {
+    const sim = new Sim();
+    const a = sim.add("OK1HRA", {idIntervalSec: 30});
+    sim.add("NT7S");
+    a.engine.sendDatagram("NT7S", te.encode("x"), {streamId: L.STREAM.CHAT});
+    await sim.run(10);
+    a.engine.idTracker.lastId = sim.t - 1000; a.engine.idTracker.txSinceLastId = true;   // an ID would be due
+    const before = sim.log.filter(r => r.ftype === "ID_FRAME").length;
+    await sim.run(60);
+    check("v0.5: no periodic ID while IDLE", sim.log.filter(r => r.ftype === "ID_FRAME").length === before);
   }
 
   console.log(pass + "/" + (pass + fail) + " checks passed");

@@ -1,5 +1,5 @@
 // OHF link engine: the half-duplex layer 2 of open-hf-2800 (NT7S, MIT), ported
-// from upstream commit 5ae4fb7 modem/open_hf_l2/{link_engine,acm,tx_quality}.py
+// from upstream v0.5.2-beta.3 (915d574) modem/open_hf_l2/{link_engine,acm,tx_quality}.py
 // and callsign.StationIDTracker. 1-RTT CONNECT/CONN_ACK, CONN_BUSY, IR-HARQ
 // repair (RV0 -> RV1 -> RV2 -> RV3), ACM over the wide and narrow ladders,
 // multiplexed reliable streams (URGENT preempts bulk) with DATA_BURST
@@ -23,11 +23,15 @@
 //   dialHz()         VFO in Hz or null
 //   notifyPeerFrameDecoded(), clearHarqEntry(call, seq), clearPeerEntries(call),
 //   abortTx(), isTxActive(), resetBusyBaseline()  (all optional)
+//   rxTurnaroundGuardSec()  min. time from the end of a received burst to keying
+//   postSackYieldSec()      how long to stay quiet after SACKing a mid-transfer burst
+//                    (both optional, 0 by default: upstream's sim/UDP values;
+//                    0.38 s / 1.8 s on a real radio)
 //
 // Regulatory: wifilt stations are attended (an operator on the page), so of
 // upstream's Part 97 policy only what applies everywhere is kept: the narrow
 // ceiling, and no VOICE stream on HF data. Band-plan segments differ per
-// region and stay the operator's call.
+// region: the page only warns (ohf-bandplan.js), the operator decides.
 (function (root, factory) {
   "use strict";
   if (typeof module === "object" && module.exports) module.exports = factory(require("./ohf-l2.js"));
@@ -39,10 +43,12 @@
 
   // ── ACM (acm.py) ──
   const gp = (id, narrow, bps, minSnr, upSnr, chunk, subs) => ({gearId: id, narrow, netBps: bps, minSnrDb: minSnr, upshiftSnrDb: upSnr, maxChunkBytes: chunk, maxSubframes: subs});
+  // v0.5.2: the 500 Hz N1 (240 b/s) bridges the 9x weak-skywave cliff between G0 and G1 on the
+  // wide ladder, at the narrow ladder's N1 thresholds (+5.0/+6.5 dB) less 7.8 dB.
   const GEAR_LADDER = [
-    gp("G0", true, 80, -10.0, -99.0, 48, 1), gp("G1", false, 600, -2.0, 0.0, 128, 2), gp("G2", false, 1800, 4.5, 6.5, 256, 4),
-    gp("G3", false, 3600, 10.0, 12.0, 448, 4), gp("G4", false, 5400, 14.5, 16.5, 640, 5), gp("G5", false, 7500, 18.5, 20.5, 832, 5),
-    gp("G6", false, 9000, 21.5, 23.0, 960, 5), gp("G7", false, 10500, 24.0, 25.5, 1080, 6),
+    gp("G0", true, 80, -10.0, -99.0, 48, 1), gp("N1", true, 240, -2.8, -1.3, 96, 1), gp("G1", false, 600, -2.0, 0.0, 128, 2),
+    gp("G2", false, 1800, 4.5, 6.5, 256, 4), gp("G3", false, 3600, 10.0, 12.0, 448, 4), gp("G4", false, 5400, 14.5, 16.5, 640, 5),
+    gp("G5", false, 7500, 18.5, 20.5, 832, 5), gp("G6", false, 9000, 21.5, 23.0, 960, 5), gp("G7", false, 10500, 24.0, 25.5, 1080, 6),
   ];
   const NARROW_GEAR_LADDER = [gp("G0", true, 80, 0.0, -99.0, 48, 1), gp("N1", true, 240, 5.0, 6.5, 96, 1), gp("N2", true, 480, 10.0, 11.5, 160, 2), gp("N3", true, 720, 14.0, 15.5, 224, 2)];
   const indexOf = ladder => Object.fromEntries(ladder.map((g, i) => [g.gearId, i]));
@@ -50,10 +56,16 @@
   const ALL_GEARS = Object.fromEntries([...GEAR_LADDER, ...NARROW_GEAR_LADDER].map(g => [g.gearId, g]));
   const NARROW_GEARS = new Set(["G0", "N1", "N2", "N3"]);
   const isNarrowGear = g => NARROW_GEARS.has(String(g).trim().toUpperCase());
+  const VALID_GEAR_IDS = new Set(["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "N1", "N2", "N3"]);
 
-  function recommendNarrowGearForSnr(snr, evm) {
+  // Effective SNR: the UW SNR capped by a fading-aware post-EQ EVM guard (_effective_acm_snr).
+  function effectiveAcmSnr(snr, evm, delaySpreadMs) {
     let eff = Number(snr);
-    if (evm != null && evm < -1.0) eff = Math.min(eff, -evm + 1.5);
+    if (evm != null && evm < -1.0) eff = Math.min(eff, -evm + ((Number(delaySpreadMs) || 0) >= 0.15 ? 7.5 : 4.0));
+    return eff;
+  }
+  function recommendNarrowGearForSnr(snr, evm, delaySpreadMs) {
+    const eff = effectiveAcmSnr(snr, evm, delaySpreadMs);
     let best = NARROW_GEAR_LADDER[0].gearId;
     for (const g of NARROW_GEAR_LADDER) if (eff >= g.upshiftSnrDb) best = g.gearId;
     return best;
@@ -71,7 +83,7 @@
       this.currentIdx = Math.max(this.minIdx, Math.min(this.maxIdx, this.indexMap[initial in this.indexMap ? initial : "N1"]));
     } else {
       const allowNarrowFallback = o.allowNarrowFallback !== false;
-      this.minIdx = allowNarrowFallback ? this.indexMap[min] : Math.max(1, this.indexMap[min]);
+      this.minIdx = allowNarrowFallback ? this.indexMap[min] : Math.max(this.indexMap.G1, this.indexMap[min]);
       this.maxIdx = this.indexMap[max];
       this.currentIdx = Math.max(this.minIdx, Math.min(this.maxIdx, this.indexMap[initial]));
     }
@@ -79,23 +91,54 @@
     this.snrEwma = null; this.evmEwma = null; this.consecutiveRv0Acks = 0; this.consecutiveFailures = 0;
   }
   Object.defineProperty(Acm.prototype, "currentGear", {get() { return this.ladder[this.currentIdx]; }});
-  Acm.prototype.recommendGearForSnr = function (snr, evm) {
-    let eff = Number(snr);
-    if (evm != null && evm < -1.0) eff = Math.min(eff, -evm + 1.5);
+  Acm.prototype.resetTo = function (gearId) {
+    if (gearId in this.indexMap) this.currentIdx = Math.max(this.minIdx, Math.min(this.maxIdx, this.indexMap[gearId]));
+    this.snrEwma = null; this.evmEwma = null; this.consecutiveRv0Acks = 0; this.consecutiveFailures = 0;
+  };
+  // Receiver side: the TX gear to recommend for a measured SNR, EVM, delay spread and Doppler coherence.
+  Acm.prototype.recommendGearForSnr = function (snr, evm, delaySpreadMs, dopplerCoherence) {
+    const eff = effectiveAcmSnr(snr, evm, delaySpreadMs);
     let best = this.minIdx;
     for (let i = this.minIdx; i <= this.maxIdx; i++) if (eff >= this.ladder[i].upshiftSnrDb) best = i;
+    const coh = dopplerCoherence == null ? 1.0 : Number(dopplerCoherence);
+    if (!this.narrowOnly && Number(snr) >= 8.0 && coh > 0.0) {
+      const cap = coh < 0.85 ? (this.indexMap.G2 != null ? this.indexMap.G2 : this.maxIdx)
+        : coh < 0.935 ? (this.indexMap.G3 != null ? this.indexMap.G3 : this.maxIdx) : this.maxIdx;
+      best = Math.min(best, Math.max(this.minIdx, Math.min(this.maxIdx, cap)));
+    }
     return this.ladder[best].gearId;
+  };
+  // Ladder indices a run of lost bursts steps down through (the wide ladder skips the N1 bridge).
+  Acm.prototype.lossRungs = function () {
+    const out = [], hi = Math.max(this.maxIdx, this.minIdx);
+    for (let i = this.minIdx; i <= hi; i++) if (this.narrowOnly || this.ladder[i].gearId !== "N1" || i === this.minIdx) out.push(i);
+    return out;
   };
   Acm.prototype.updateFromFeedback = function (o) {
     o = o || {};
     const acked = o.acked !== false, rvUsed = o.rvUsed | 0;
-    if (o.rxSnrDb != null) this.snrEwma = this.snrEwma == null ? Number(o.rxSnrDb) : (1 - this.ewmaAlpha) * this.snrEwma + this.ewmaAlpha * Number(o.rxSnrDb);
+    const initial = this.snrEwma == null;
+    if (o.rxSnrDb != null) {
+      const snr = Number(o.rxSnrDb);
+      if (this.snrEwma == null) this.snrEwma = snr;
+      else {
+        const alpha = acked && rvUsed === 0 && snr >= this.snrEwma + 6.0 ? 0.65 : this.ewmaAlpha;
+        this.snrEwma = (1 - alpha) * this.snrEwma + alpha * snr;
+      }
+    }
     if (o.rxEvmDb != null && o.rxEvmDb < 0) this.evmEwma = this.evmEwma == null ? Number(o.rxEvmDb) : (1 - this.ewmaAlpha) * this.evmEwma + this.ewmaAlpha * Number(o.rxEvmDb);
     if (!acked) {
+      // 1st loss one rung (two from 3+ above the floor), 2nd to the survival rung above the floor, 3rd to the floor.
       this.consecutiveRv0Acks = 0; this.consecutiveFailures++;
-      if (this.consecutiveFailures === 1) { const step = (this.currentIdx - this.minIdx) >= 3 ? 2 : 1; this.currentIdx = Math.max(this.minIdx, this.currentIdx - step); }
-      else if (this.consecutiveFailures === 2 && (this.currentIdx - this.minIdx) > 1) this.currentIdx = Math.min(this.currentIdx - 1, this.minIdx + 1);
-      else this.currentIdx = this.minIdx;
+      const rungs = this.lossRungs();
+      let k = 0;
+      rungs.forEach((idx, j) => { if (idx <= this.currentIdx) k = j; });
+      let nk;
+      if (rungs[k] !== this.currentIdx) nk = k;   // between rungs (wide-ladder N1): the next rung down
+      else if (this.consecutiveFailures === 1) nk = Math.max(0, k - (k >= 3 ? 2 : 1));
+      else if (this.consecutiveFailures === 2 && k > 1) nk = Math.min(k - 1, 1);
+      else nk = 0;
+      this.currentIdx = rungs[nk];
       return this.currentGear.gearId;
     }
     this.consecutiveFailures = 0;
@@ -107,11 +150,24 @@
     if (rec != null && rec in this.indexMap) target = this.indexMap[rec];
     else if (this.snrEwma != null) target = this.indexMap[this.recommendGearForSnr(this.snrEwma, this.evmEwma)];
     target = Math.max(this.minIdx, Math.min(this.maxIdx, target));
-    if (target < this.currentIdx) { this.currentIdx = target; this.consecutiveRv0Acks = 0; }
-    else if (target > this.currentIdx && this.consecutiveRv0Acks >= 2) {
-      const step = (target - this.currentIdx >= 3 && this.snrEwma != null && this.snrEwma >= this.ladder[this.currentIdx + 2].upshiftSnrDb + 2.0) ? 2 : 1;
-      this.currentIdx = Math.min(target, this.currentIdx + step);
+    if (target < this.currentIdx) {
+      // Obey the first report (unproven start gear), a drop of 2+ gears, or a smoothed SNR below
+      // this gear's floor; a 1-gear dip inside [min, upshift) on a later clean ACK holds.
+      const deepDrop = this.currentIdx - target >= 2;
+      const belowFloor = this.snrEwma == null || this.snrEwma < this.ladder[this.currentIdx].minSnrDb;
+      if (initial || deepDrop || belowFloor) this.currentIdx = target;
       this.consecutiveRv0Acks = 0;
+    } else if (target > this.currentIdx) {
+      const survivalFloor = this.narrowOnly ? this.currentIdx === 0 : ["G0", "N1", "G1"].includes(this.ladder[this.currentIdx].gearId);
+      const fastEscape = survivalFloor && this.consecutiveRv0Acks === 1 && target - this.currentIdx >= 2 && o.rxSnrDb != null &&
+        this.currentIdx + 1 < this.ladder.length && Number(o.rxSnrDb) >= this.ladder[this.currentIdx + 1].upshiftSnrDb + 3.0;
+      if (fastEscape) { this.currentIdx = Math.min(target, this.currentIdx + 1); this.consecutiveRv0Acks = 0; }
+      else if (this.consecutiveRv0Acks >= 2) {
+        const step = (target - this.currentIdx >= 2 && this.snrEwma != null && this.currentIdx + 2 < this.ladder.length &&
+          this.snrEwma >= this.ladder[this.currentIdx + 2].upshiftSnrDb + 2.0) ? 2 : 1;
+        this.currentIdx = Math.min(target, this.currentIdx + step);
+        this.consecutiveRv0Acks = 0;
+      }
     }
     return this.currentGear.gearId;
   };
@@ -129,6 +185,8 @@
   };
   IdTracker.prototype.idDuePeriodic = function () { return this.txSinceLastId && this.lastId != null && (this.now() - this.lastId) >= this.maxIntervalSec; };
   IdTracker.prototype.idDueEot = function () { return this.txSinceLastId; };
+  // Clear the periodic/EOT ID debt without claiming an ID was sent (the session ended).
+  IdTracker.prototype.clearPendingId = function () { this.txSinceLastId = false; };
   IdTracker.prototype.secondsUntilDue = function () { return !this.txSinceLastId || this.lastId == null ? this.maxIntervalSec : Math.max(0, this.maxIntervalSec - (this.now() - this.lastId)); };
 
   // ── transmitter check (tx_quality.py) ──
@@ -161,6 +219,13 @@
   const NARROW_SNR_OFFSET_DB = 7.8, NARROW_EST_SNR_FOR_G1_DB = 10.0, NARROW_EST_SNR_FOR_N1_DB = 6.0;
   const PEER_SILENT_PROBE_SEC = 30.0, PEER_PROBE_ATTEMPTS = 3, CONN_BUSY_COOLDOWN_SEC = 4.0, ID_DROP_RETRY_SEC = 15.0;
   const DISCONNECT_MAX_HOLD_SEC = 30.0, BUSY_RELEARN_QSY_HZ = 100.0;
+  // v0.5.x: our outbound-path SNR (the peer's reports on our bursts) is trusted for the asymmetric
+  // SACK upgrade only this long; zero-response timeout cycles retry RV0+RV3 only.
+  const SACK_UPGRADE_MAX_REPORT_AGE_SEC = 120.0, SILENT_CYCLE_HARQ_ATTEMPTS = 2;
+  // CONNECT / CONN_ACK flag: this station's wide ladder has the N1 bridge, so it acts on a rec_gear
+  // of N1 in a wide session. Reuses the FIN bit, meaningless on those frames.
+  const FLAG_WIDE_N1_BRIDGE = L.FLAG.FIN;
+  const MAX_HEARD_STATIONS = 256, HEARD_TTL_SEC = 86400.0, MAX_RX_OOO_BYTES_PER_STREAM = 1048576;
   const SOLO_STREAMS = new Set([STREAM.VOICE, STREAM.IMAGE]);
   const PROTO = "ohf2800-l2-v3.2";
 
@@ -202,6 +267,15 @@
 
     this.state = "IDLE"; this.peerAddr = null; this.sessionId = 0; this.lastDisconnectReason = ""; this.connectOriginator = "";
     this.sessionCarrierHz = CARRIER; this.lastConnectSeq = null; this.acceptInboundConnects = opts.acceptInboundConnects !== false;
+    this.peerWideN1Bridge = false;      // the peer set FLAG_WIDE_N1_BRIDGE on its CONNECT / CONN_ACK
+    this.lastSentSack = null;           // {sackSeq, frame, carrierHz, sessBound, gearId, retried}
+    this.outboundReportT = null;        // when the peer last reported SNR on one of our bursts
+    this.sackUpgradeBlockedT = null;    // an upgraded SACK was lost: no upgrade until a newer report
+    this.lastDataAckSeq = null;
+    this.lastDisconnected = null;       // {peer, sid, t}: re-send DISCONNECT to stale DATA (#39)
+    this.staleDiscReplyT = -1e9;
+    this.lastRxBurstT = 0;              // end of the last received burst (RX->TX turnaround guard)
+    this.sackYieldUntil = 0;            // half-duplex yield after SACKing a mid-transfer burst
     this.nextSeq = randInt(1, 0xFFFF); this.beaconSeq = 0; this.inFlight = null; this.retrySubframes = [];
     this.busyReplySent = new Map(); this.consecutiveLinkTimeouts = 0; this.streams = new Map(); this.rxDeliveredSeqs = new Map();
     this.pendingControl = []; this.pendingDgrams = []; this.pendingBeacons = [];
@@ -259,8 +333,9 @@
   E.resetSessionState = function (keepQueued) {
     const oldPeer = this.peerAddr;
     this.inFlight = null; this.retrySubframes = []; this.rxDeliveredSeqs.clear(); this.consecutiveLinkTimeouts = 0; this.busyTxWaitSince = 0;
-    this.sessionId = 0; this.peerCapabilities = []; this.lastConnectSeq = null;
-    if (oldPeer) this.b("clearPeerEntries", oldPeer.callsign);
+    this.sessionId = 0; this.peerCapabilities = []; this.lastConnectSeq = null; this.peerWideN1Bridge = false;
+    this.lastSentSack = null; this.outboundReportT = null; this.sackUpgradeBlockedT = null; this.lastDataAckSeq = null; this.sackYieldUntil = 0;
+    if (oldPeer) this.b("clearPeerEntries", fmt(oldPeer));
     for (const st of this.streams.values()) {
       st.txOffset = 0; st.txAckedOffset = 0; st.rxOffset = 0; st.rxClosed = false; st.rxFinOffset = null; st.rxEpoch = 0; st.txEpoch = 0;
       st.rxOoo.clear();
@@ -269,11 +344,32 @@
     }
   };
   E.goIdle = function (reason) {
-    this.resetSessionState();
+    this.finishDisconnectToIdle();
     if (reason != null) this.lastDisconnectReason = reason;
-    this.state = "IDLE"; this.peerAddr = null; this.connectOriginator = ""; this.sessionCarrierHz = CARRIER;
-    this.restoreBaseNarrowMode();
     this.emitState();
+  };
+  // Control frames that belong to the session that just ended never go out after it.
+  E.purgeSessionControl = function () {
+    this.pendingControl = this.pendingControl.filter(c => !c.sessionBound && !c.endsDisconnect && !c.isPeriodicId);
+  };
+  E.finishDisconnectToIdle = function () {
+    this.resetSessionState();
+    this.purgeSessionControl();
+    this.state = "IDLE"; this.peerAddr = null; this.activeCalledAddr = null; this.connectOriginator = ""; this.sessionCarrierHz = CARRIER;
+    this.restoreBaseNarrowMode();
+    this.idTracker.clearPendingId();
+    this.idRetryAfter = 0;
+  };
+  // End the session; when the end-of-communication ID (§ 97.119(a)) is still owed, stay
+  // DISCONNECTING (peer cleared) until it is sent, dropped or expires, so whoever shares the
+  // radio never sees IDLE while PTT is about to key (upstream #62). Caller emits the state.
+  E.endSessionAfterEot = function () {
+    this.purgeSessionControl();
+    if (!this.txHold && this.idTracker.idDueEot()) {
+      this.sendStationId(`DE ${fmt(this.localAddr)} 73`, {endsDisconnect: true, isInterrogationReply: this.connectOriginator === "remote"});
+      this.resetSessionState();
+      this.state = "DISCONNECTING"; this.peerAddr = null; this.activeCalledAddr = null; this.connectOriginator = ""; this.sessionCarrierHz = CARRIER;
+    } else this.finishDisconnectToIdle();
   };
   E.forceNarrowSession = function () {
     this.sessionForcedNarrow = true; this.narrowOnly = true;
@@ -282,6 +378,11 @@
   };
 
   E.connect = function (peer, initialGear, carrierHz) {
+    // Never take over a live session silently: the old peer would keep repeating DATA (upstream #62).
+    if (this.state === "CONNECTING" || this.state === "CONNECTED")
+      throw new Error(`link busy: ${this.state} with ${this.peerAddr ? fmt(this.peerAddr) : ""}; disconnect first`);
+    this.pendingControl = this.pendingControl.filter(c => !c.endsDisconnect);
+    this.lastDisconnected = null;
     this.restoreBaseNarrowMode();
     this.resetSessionState(this.peerAddr == null);
     this.peerAddr = L.parseAddress(peer);
@@ -295,7 +396,7 @@
     if (initialGear && !(initialGear in this.acm.indexMap)) initialGear = null;
     if (initialGear) this.acm = new Acm({initialGear, minGear: this.acm.ladder[this.acm.minIdx].gearId, maxGear: this.acm.ladder[this.acm.maxIdx].gearId, narrowOnly: this.narrowOnly});
     const frame = {ftype: FT.CONNECT, src: this.localAddr, dst: this.peerAddr, seq: this.allocSeq(), sessionId: this.sessionId,
-      flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}),
+      flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}) | FLAG_WIDE_N1_BRIDGE,
       meta: {gear: this.acm.currentGear.gearId, proto: PROTO, comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
     this.setInFlight(frame, this.controlGear);
     this.emitState();
@@ -303,10 +404,12 @@
 
   E.abort = function () {
     if (this.b("isTxActive")) this.b("abortTx");
-    this.pendingControl = [];
-    this.resetSessionState();
-    this.state = "IDLE"; this.peerAddr = null; this.activeCalledAddr = null; this.connectOriginator = ""; this.sessionCarrierHz = CARRIER;
-    this.restoreBaseNarrowMode();
+    this.pendingControl = []; this.pendingDgrams = []; this.pendingBeacons = [];
+    this.lastDisconnected = null;
+    this.finishDisconnectToIdle();
+    this.lastDisconnectReason = "aborted";
+    this.txEventSeq++;
+    this.trace("[L2] Operator ABORT — cleared active session/TX queue and returned to IDLE");
     this.emitState();
   };
 
@@ -342,11 +445,17 @@
   };
 
   E.disconnect = function () {
-    if (!this.peerAddr) { this.state = "IDLE"; return; }
+    if (this.state === "DISCONNECTING") return;
+    if (!this.peerAddr) {
+      if (this.state !== "IDLE") { this.finishDisconnectToIdle(); this.emitState(); }
+      return;
+    }
+    this.purgeSessionControl();
     this.state = "DISCONNECTING";
+    if (this.sessionId !== 0) this.lastDisconnected = {peer: fmt(this.peerAddr), sid: this.sessionId, t: this.now()};
     const frame = {ftype: FT.DISCONNECT, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), sessionId: this.sessionId,
       flags: L.makeFlags({eotId: true}), meta: {id: `DE ${fmt(this.localAddr)} SK`}};
-    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, false);
+    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, false, {endsDisconnect: true});
     this.inFlight = null;
   };
 
@@ -477,10 +586,14 @@
   };
   E.txContext = function () { return {dial: this.dial(), ignore: this.ignoreBusy, narrow: this.narrowOnly}; };
 
-  E.queueControl = function (frame, gearId, carrierHz, sessionBound) {
+  // o: {isInterrogationReply, expectPeerFollowup, endsDisconnect, isPeriodicId}
+  E.queueControl = function (frame, gearId, carrierHz, sessionBound, o) {
+    o = o || {};
     const ctx = this.txContext();
     this.pendingControl.push({frame, gearId, carrierHz: Number(carrierHz), sessionBound: Boolean(sessionBound), heldSince: null,
-      ctxDialHz: ctx.dial, ctxIgnoreBusy: ctx.ignore, ctxNarrow: ctx.narrow, isControl: true});
+      ctxDialHz: ctx.dial, ctxIgnoreBusy: ctx.ignore, ctxNarrow: ctx.narrow, isControl: true,
+      isInterrogationReply: Boolean(o.isInterrogationReply), expectPeerFollowup: Boolean(o.expectPeerFollowup),
+      endsDisconnect: Boolean(o.endsDisconnect), isPeriodicId: Boolean(o.isPeriodicId)});
     this.txEventSeq++;
   };
 
@@ -502,8 +615,8 @@
     const held = item.heldSince != null ? now - item.heldSince : 0;
     const d = this.itemDesc(item);
     if (item.isControl) {
-      if (item.frame.ftype === FT.ID_FRAME) this.idRetryAfter = Math.max(this.idRetryAfter, now + ID_DROP_RETRY_SEC);
-      else if (item.frame.ftype === FT.DISCONNECT && this.state === "DISCONNECTING") this.goIdle();
+      if ((item.frame.ftype === FT.DISCONNECT || item.endsDisconnect) && this.state === "DISCONNECTING") this.goIdle();
+      else if (item.frame.ftype === FT.ID_FRAME) this.idRetryAfter = Math.max(this.idRetryAfter, now + ID_DROP_RETRY_SEC);
     }
     this.trace(`[TX QUEUE] ${state.toUpperCase()}: ${d.kind} seq=${d.seq} — ${reason}`);
     this.recordTxItem(state, Object.assign(d, {reason, heldSec: held}));
@@ -531,7 +644,7 @@
         if (item.heldSince != null) {
           const held = now - item.heldSince, timeout = this.txExpireSec;
           if (timeout > 0 && held >= timeout) { state = "expired"; reason = this.txHold ? `TX Hold / busy for ${timeout.toFixed(0)} s` : `channel stayed busy ${timeout.toFixed(0)} s`; }
-          else if (isCtrl && item.frame.ftype === FT.DISCONNECT && held >= DISCONNECT_MAX_HOLD_SEC) { state = "expired"; reason = `DISCONNECT held ${DISCONNECT_MAX_HOLD_SEC} s; session closed locally`; }
+          else if (isCtrl && (item.frame.ftype === FT.DISCONNECT || item.endsDisconnect) && held >= DISCONNECT_MAX_HOLD_SEC) { state = "expired"; reason = `DISCONNECT held ${DISCONNECT_MAX_HOLD_SEC} s; session closed locally`; }
         }
         if (!state) {
           if (item.ctxDialHz != null && ctx.dial != null && Math.abs(ctx.dial - item.ctxDialHz) >= 100) { state = "canceled"; reason = `frequency changed (${(item.ctxDialHz / 1e6).toFixed(4)} -> ${(ctx.dial / 1e6).toFixed(4)} MHz)`; }
@@ -635,11 +748,12 @@
     items.sort((a, b) => b.lastSeen - a.lastSeen);
     return items.map(h => Object.assign({}, h, {ageSec: r1(Math.max(0, now - h.lastSeen))}));
   };
-  E.sendStationId = function (text) {
+  // o: {endsDisconnect, isInterrogationReply, isPeriodicId}
+  E.sendStationId = function (text, o) {
     const dst = this.peerAddr || L.parseAddress("CQ");
     const frame = {ftype: FT.ID_FRAME, src: this.localAddr, dst, seq: this.allocSeq(), sessionId: this.state === "CONNECTED" ? this.sessionId : 0,
       flags: L.makeFlags({eotId: true}), meta: {id: text || `DE ${fmt(this.localAddr)} OPEN-HF-2800`}};
-    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, false);
+    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, false, o);
   };
   E.recordTxQuality = function (peerEvm, gearId, peer) {
     if (this.txQuality.record(peerEvm, gearId, peer)) {
@@ -695,7 +809,15 @@
       finF = subs.length === 1 ? subs[subs.length - 1].wasFin : subs.some(s => s.wasFin);
     } else { subs = []; totalRaw = extra.rawPayloadLen || 0; rawD = new Uint8Array(0); finF = false; }
     this.inFlight = {seq: frame.seq, frame, wire, gearId, rv: 0, attempts: 0, lastTxTime: 0, rawPayloadLen: totalRaw, rawData: rawD, wasFin: finF,
-      subframes: subs, nackReady: false, peerHasRv0: false, hadHarqNack: false, createdTime: now, blockedUntil: 0, blockedSince: 0, isProbe: false};
+      subframes: subs, nackReady: false, peerHasRv0: false, hadHarqNack: false, createdTime: now, blockedUntil: 0, blockedSince: 0, isProbe: false,
+      retryTimeoutSec: this.ackTimeoutSec};
+  };
+  // The ACK wait before retrying: on a link the responder waits 30 % longer plus up to 20 %
+  // random, so two stations that collided once never stay in lock-step (upstream 9b8c724).
+  E.retryTimeout = function (dataLike, isProbe) {
+    const base = this.ackTimeoutSec;
+    if (!dataLike || isProbe || this.state !== "CONNECTED" || this.connectOriginator === "local") return base;
+    return base + 0.30 * base + Math.random() * 0.20 * base;
   };
 
   // Policy: the narrow ceiling and no VOICE on HF data (see header).
@@ -707,6 +829,20 @@
     return true;
   };
 
+  // Real radios: wait out the RX->TX turnaround guard after the last received burst
+  // (backend.rxTurnaroundGuardSec, 0.38 s on upstream's sound-card backends, 0 on sim/UDP).
+  E.waitTurnaroundGuard = async function () {
+    const guard = Number(this.b("rxTurnaroundGuardSec")) || 0;
+    if (guard <= 0 || this.lastRxBurstT <= 0) return !(this.txHold || this.stopping);
+    const sleep = this.backend.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+    for (;;) {
+      if (this.txHold || this.stopping) return false;
+      const rem = this.lastRxBurstT + guard - this.now();
+      if (rem <= 0) return true;
+      await sleep(Math.min(20, rem * 1000));
+    }
+  };
+
   // -> Promise<boolean sent>
   E.transmitWire = async function (wire, gearId, seqNum, rv, explicitId, label, carrierHz, streamId, gate) {
     if (!isNarrowGear(gearId)) carrierHz = CARRIER;
@@ -715,6 +851,7 @@
     if (sid == null && wire.length >= 4 && (lbl === "DATA" || lbl === "DATA_BURST" || lbl === "DGRAM")) sid = wire[3];
     if (!this.checkTxAllowed(gearId, sid)) return false;
     if (this.txHold || this.stopping) return false;
+    if (!(await this.waitTurnaroundGuard())) return false;
     const slot = Math.abs(carrierHz - CARRIER) > 1 ? ` @${carrierHz.toFixed(0)}Hz` : "";
     let res;
     this.activeTx = {label: lbl, seq: seqNum, gearId};
@@ -722,6 +859,8 @@
       if (this.txHold || this.stopping) return false;
       if (gate && !gate()) return false;
       if (this.txHold || this.stopping) return false;
+      // LBT-cleared sending starts: close any BUSY hold now, so its "held" time excludes the air time.
+      if (gate || lbl === "DATA" || lbl === "DATA_BURST" || lbl === "CONNECT") this.trackBusyHold(this.now(), false);
       this.trace(`[TX] ${label} seq=${seqNum} gear=${gearId} rv=${rv}${slot} (${wire.length} B)`);
       this.emit("ptt", true);
       return true;
@@ -745,12 +884,14 @@
     const gear = bcn.narrow ? "G0" : "G1", carrier = bcn.narrow ? bcn.carrierHz : CARRIER;
     if (!this.checkTxAllowed(gear, null)) return false;
     if (this.txHold || this.stopping) return false;
+    if (!(await this.waitTurnaroundGuard())) return false;
     let res;
     this.activeTx = {label: "BEACON", seq: bcn.seqNum, gearId: gear};
     const fullGate = () => {
       if (this.txHold || this.stopping) return false;
       if (gate && !gate()) return false;
       if (this.txHold || this.stopping) return false;
+      if (gate) this.trackBusyHold(this.now(), false);
       this.trace(`[TX] BEACON seq=${bcn.seqNum} ${bcn.narrow ? "G0/500Hz" : "G1/Wide"} @${carrier.toFixed(0)}Hz grid=${bcn.grid || "-"} pwr=${bcn.pwrDbm}dBm`);
       this.emit("ptt", true);
       return true;
@@ -875,7 +1016,9 @@
 
     // 2. periodic ID
     let now = this.now();
-    if (this.idTracker.idDuePeriodic() && now >= this.idRetryAfter && !this.pendingControl.some(c => c.frame.ftype === FT.ID_FRAME)) this.sendStationId();
+    // (active links only -- never key up for an ID while IDLE)
+    if ((this.state === "CONNECTING" || this.state === "CONNECTED") && this.idTracker.idDuePeriodic() && now >= this.idRetryAfter &&
+        !this.pendingControl.some(c => c.frame.ftype === FT.ID_FRAME)) this.sendStationId("", {isPeriodicId: true});
 
     // 3. control frames
     const ctrl = this.pendingControl.find(c => c.sessionBound || !this.isTxHeld());
@@ -895,8 +1038,12 @@
       const heldMid = !sent && !gone && (this.txHold || this.stopping);
       if (heldMid && passed && !this.stopping) { if (!this.pendingControl.includes(ctrl)) { this.pendingControl.unshift(ctrl); this.txEventSeq++; } }
       else if (!passed && !gone && !heldMid) { const i = this.pendingControl.indexOf(ctrl); if (i >= 0) { this.pendingControl.splice(i, 1); this.txEventSeq++; } }
+      if (sent && frm.ftype === FT.SACK && ctrl.expectPeerFollowup) {
+        const y = Number(this.b("postSackYieldSec")) || 0;
+        if (y > 0) this.sackYieldUntil = this.now() + y;
+      }
       if (!sent && frm.ftype === FT.ID_FRAME && !this.txHold) this.idRetryAfter = this.now() + 5.0;
-      if (frm.ftype === FT.DISCONNECT && !heldMid && (passed || !gone) && this.state === "DISCONNECTING") this.goIdle();
+      if ((frm.ftype === FT.DISCONNECT || ctrl.endsDisconnect) && !heldMid && (passed || !gone) && this.state === "DISCONNECTING") this.goIdle();
       return;
     }
 
@@ -909,7 +1056,9 @@
       const deadSec = Math.max(this.maxLinkTimeouts * this.ackTimeoutSec * 2.0, this.ackTimeoutSec * 3.0);
       if (now - this.busyTxWaitSince >= deadSec) {
         this.trace(`[WATCHDOG] Peer ${this.peerAddr ? fmt(this.peerAddr) : "peer"} unreachable while channel busy for ${(now - this.busyTxWaitSince).toFixed(1)}s — auto-disconnecting to IDLE`);
-        this.goIdle();
+        this.endSessionAfterEot();
+        this.lastDisconnectReason = "timeout";
+        this.emitState();
         return;
       }
     } else this.busyTxWaitSince = 0;
@@ -958,7 +1107,7 @@
     // 4b. beacons
     let bcn = null, queued = false;
     if (!this.inFlight && this.pendingBeacons.length) { bcn = this.pendingBeacons[0]; queued = true; }
-    else if (this.state === "IDLE" && !this.inFlight && this.beaconCfg.enabled && now >= this.beaconCfg.nextTx && !this.b("isRxActive")) {
+    else if (this.state === "IDLE" && this.acceptInboundConnects && !this.inFlight && this.beaconCfg.enabled && now >= this.beaconCfg.nextTx && !this.b("isRxActive")) {
       this.beaconCfg.nextTx = now + this.beaconCfg.intervalSec * (0.9 + 0.2 * Math.random());
       this.beaconSeq = (this.beaconSeq + 1) & 0xFF;
       bcn = {isBeacon: true, grid: this.beaconCfg.grid, pwrDbm: this.beaconCfg.pwrDbm, caps: this.beaconCfg.caps, seqNum: this.beaconSeq,
@@ -1004,27 +1153,39 @@
 
     // 5. reliable DATA / DATA_BURST, retransmit or time out the frame in flight
     let toTx = null;
-    if (!this.inFlight) {
+    // After SACKing a mid-transfer burst the peer goes on sending: yield (postSackYieldSec).
+    const yielding = this.sackYieldUntil > 0 && now < this.sackYieldUntil;
+    if (!yielding && !this.inFlight) {
       const nxt = this.pickNextDataFrame();
       if (nxt) this.setInFlight(nxt.frame, nxt.gearId, {subframes: nxt.chosen});
     }
     if (this.inFlight) {
       let inf = this.inFlight;
-      if (inf.blockedUntil > 0 && now < inf.blockedUntil) { /* back-off after a blocked TX */ }
-      else if (inf.attempts === 0 || inf.nackReady || (now - inf.lastTxTime) >= this.ackTimeoutSec) {
+      const isData = inf.frame.ftype === FT.DATA || inf.frame.ftype === FT.DATA_BURST;
+      if ((inf.blockedUntil > 0 && now < inf.blockedUntil) || (yielding && isData)) { /* back-off after a blocked TX, or yielding */ }
+      else if (inf.attempts === 0 || inf.nackReady || (now - inf.lastTxTime) >= inf.retryTimeoutSec) {
         const probeLimit = Math.min(PEER_PROBE_ATTEMPTS, this.maxHarqAttempts);
         const probeFailed = inf.isProbe && inf.attempts >= probeLimit;
-        const dataLike = inf.frame.ftype === FT.DATA || inf.frame.ftype === FT.DATA_BURST;
-        if (probeFailed || inf.attempts >= this.maxHarqAttempts) {
+        const dataLike = isData;
+        // A cycle with no answer at all (no NACK, no RV0 heard) retries RV0+RV3 only.
+        const attemptLimit = dataLike && !inf.isProbe && this.consecutiveLinkTimeouts > 0 && !inf.hadHarqNack && !inf.peerHasRv0
+          ? Math.min(this.maxHarqAttempts, SILENT_CYCLE_HARQ_ATTEMPTS) : this.maxHarqAttempts;
+        if (probeFailed || inf.attempts >= attemptLimit) {
           this.consecutiveLinkTimeouts++;
           const minGear = this.acm.ladder[this.acm.minIdx].gearId;
+          // DATA gives up only after a cycle at the survival floor (#4); the final cycle jumps there.
           const atFloor = !dataLike || inf.gearId === minGear;
           if (probeFailed || (atFloor && this.consecutiveLinkTimeouts >= this.maxLinkTimeouts)) {
             this.trace(`[WATCHDOG] Peer ${this.peerAddr ? fmt(this.peerAddr) : "peer"} unresponsive after ${this.consecutiveLinkTimeouts} cycles (tried ${inf.gearId}) — auto-disconnecting to IDLE`);
-            this.goIdle("timeout");
+            this.endSessionAfterEot();
+            this.lastDisconnectReason = "timeout";
+            this.emitState();
             return;
           }
-          const newGear = this.acm.updateFromFeedback({acked: false});
+          const finalCycle = this.consecutiveLinkTimeouts >= Math.max(0, this.maxLinkTimeouts - 1);
+          let newGear;
+          if (finalCycle) { this.acm.resetTo(minGear); newGear = minGear; }
+          else newGear = this.acm.updateFromFeedback({acked: false});
           const freshSeq = () => { inf.rv = 0; inf.attempts = 0; inf.nackReady = false; inf.peerHasRv0 = false; inf.hadHarqNack = false;
             inf.frame.seq = this.allocSeq(); inf.seq = inf.frame.seq; inf.wire = L.packFrame(inf.frame); };
           if (dataLike) {
@@ -1032,7 +1193,7 @@
             if (re) inf = re;
             else { inf.gearId = newGear; freshSeq(); }
           } else {
-            inf.gearId = this.consecutiveLinkTimeouts >= (this.maxLinkTimeouts - 1) ? minGear : this.controlGear;
+            inf.gearId = finalCycle ? minGear : this.controlGear;
             freshSeq();
           }
         } else if (inf.nackReady) inf.nackReady = false;
@@ -1043,6 +1204,7 @@
         if (inf.isProbe && inf.attempts === probeLimit - 1) { inf.gearId = this.acm.ladder[this.acm.minIdx].gearId; inf.rv = 0; }
         inf.attempts++;
         inf.lastTxTime = now;
+        inf.retryTimeoutSec = this.retryTimeout(dataLike, inf.isProbe);
         const isId = [FT.CONNECT, FT.DISCONNECT, FT.ID_FRAME].includes(inf.frame.ftype);
         toTx = [inf.wire, inf.gearId, inf.seq, inf.rv, isId, L.FT_NAME[inf.frame.ftype], this.sessionCarrierHz];
       }
@@ -1052,7 +1214,7 @@
       const inf = this.inFlight;
       if (!sent && inf && inf.seq === toTx[2]) {
         if (this.txHold || this.stopping) inf.attempts = Math.max(0, inf.attempts - 1);
-        else if (inf.frame.ftype === FT.CONNECT) this.goIdle();
+        else if (inf.frame.ftype === FT.CONNECT) this.goIdle();   // CONNECT not allowed: back to IDLE cleanly
         else {
           const nb = this.now();
           inf.attempts = Math.max(0, inf.attempts - 1);
@@ -1060,7 +1222,7 @@
           inf.blockedUntil = nb + 0.5;
           if (nb - inf.blockedSince >= Math.max(this.maxLinkTimeouts * this.ackTimeoutSec * 2.0, 15.0)) {
             this.trace(`[REGULATORY] Session with ${this.peerAddr ? fmt(this.peerAddr) : "peer"} aborted: TX remained blocked for ${(nb - inf.blockedSince).toFixed(1)}s`);
-            this.goIdle();
+            this.goIdle("regulatory_abort");
           }
         }
       } else if (inf && inf.seq === toTx[2]) {
@@ -1073,28 +1235,87 @@
   // ── replies ──
   E.replyAndRecGear = function (rx, useNarrow, wideReply) {
     let est = rx.snrDb, evm = rx.evmDb;
+    const tau = Number(rx.delaySpreadMs) || 0, coh = rx.dopplerCoherence == null ? 1.0 : Number(rx.dopplerCoherence);
     const heardNarrow = Boolean(rx.header && rx.header.narrow);
     if (useNarrow) {
       if (!heardNarrow) { est += NARROW_SNR_OFFSET_DB; evm -= NARROW_SNR_OFFSET_DB; }
       if (est < NARROW_EST_SNR_FOR_N1_DB) return ["G0", "G0"];
-      return ["N1", recommendNarrowGearForSnr(est, evm)];
+      return ["N1", recommendNarrowGearForSnr(est, evm, tau)];
     }
     if (heardNarrow) {
-      if (est < NARROW_EST_SNR_FOR_G1_DB) return ["G0", "G0"];
+      // A 400-baud burst inside a wide session: below the N1 threshold hold G0; up to +10 dB narrow
+      // SNR (or a delay spread past the wide equaliser's reach) bridge with 500 Hz N1; above it, wide.
+      if (est < NARROW_EST_SNR_FOR_G1_DB || tau >= 2.25) {
+        const n1 = this.acm.indexMap.N1;
+        if (n1 != null && this.acm.minIdx <= n1 && n1 <= this.acm.maxIdx) {
+          const heardN1 = Boolean(rx.header && rx.header.gearId === "N1");
+          const nRec = recommendNarrowGearForSnr(est, evm, tau);
+          if ((est >= NARROW_EST_SNR_FOR_N1_DB && nRec !== "G0") || (heardN1 && rx.payloadOk && est >= 5.0)) return ["N1", "N1"];
+        }
+        return ["G0", "G0"];
+      }
       est -= NARROW_SNR_OFFSET_DB; evm += NARROW_SNR_OFFSET_DB;
     }
-    return [wideReply, this.acm.recommendGearForSnr(est, evm)];
+    return [wideReply, this.acm.recommendGearForSnr(est, evm, tau, coh)];
   };
+  // A wide-session rec_gear of N1 means nothing to a peer without the N1 bridge: recommend G0.
+  E.recGearForPeer = function (rec, useNarrow) {
+    return rec === "N1" && !useNarrow && !this.narrowOnly && !this.peerWideN1Bridge ? "G0" : rec;
+  };
+  // o: {ackSeq, ok, nextRv, rx, replyNarrow, carrierHz, sessionId, ackBitmap, subCount, forceRobust, expectPeerFollowup}
   E.sendSack = function (dst, o) {
     const rx = o.rx, useNarrow = o.replyNarrow == null ? this.narrowOnly : Boolean(o.replyNarrow);
-    const fastOk = rx.snrDb >= 8.0 && this.acm.maxIdx >= 2 && !(rx.header && rx.header.narrow);
-    const [ackGear, recGear] = this.replyAndRecGear(rx, useNarrow, fastOk ? "G2" : this.controlGear);
+    const heardNarrow = Boolean(rx.header && rx.header.narrow), g2 = this.acm.indexMap.G2;
+    // The 0.56 s G2 SACK only when it is a positive ACK heard wide at +8 dB and our own TX toward
+    // this peer is at G2+ (#39: never NACK at G2 over an asymmetric path).
+    const fastOk = Boolean(o.ok) && !o.forceRobust && rx.snrDb >= 8.0 && g2 != null && this.acm.maxIdx >= g2 && this.acm.currentIdx >= g2 && !heardNarrow;
+    let [ackGear, recGear] = this.replyAndRecGear(rx, useNarrow, fastOk ? "G2" : this.controlGear);
+    recGear = this.recGearForPeer(recGear, useNarrow);
+    const sessionId = (o.sessionId | 0) & 0xFFFF;
+    const bound = sessionId !== 0 || (this.state === "CONNECTED" && addrEq(this.peerAddr, dst));
+    const now = this.now();
+    const freshOutbound = this.outboundReportT != null && now - this.outboundReportT <= SACK_UPGRADE_MAX_REPORT_AGE_SEC &&
+      (this.sackUpgradeBlockedT == null || this.outboundReportT > this.sackUpgradeBlockedT);
+    if (bound && o.ok && !o.forceRobust && !useNarrow && freshOutbound) {
+      // Asymmetric path: the burst came in weak (G0/N1), but the peer's reports say our own
+      // outbound path holds G1+ (or N1): SACK at G1 (1.09 s) or N1 (2.7 s), not G0 (7.94 s).
+      const outSnr = this.acm.snrEwma;
+      if (outSnr != null && (ackGear === "G0" || ackGear === "N1")) {
+        const outGear = this.acm.currentGear.gearId, outWide = !isNarrowGear(outGear);
+        if ((Number(rx.delaySpreadMs) || 0) < 2.25 && outWide && outSnr >= 3.0) ackGear = this.controlGear;
+        else if (ackGear === "G0" && outGear === "N1" && outSnr >= -1.5) ackGear = "N1";
+      }
+    } else if (o.forceRobust && heardNarrow && this.lastSentSack) {
+      // Our previous SACK was lost: step strictly down and stop upgrading until a new report.
+      const prev = String(this.lastSentSack.gearId || "");
+      if (prev !== "G0") this.sackUpgradeBlockedT = now;
+      const prevWide = prev !== "" && !isNarrowGear(prev), ackWide = !isNarrowGear(ackGear);
+      if (prevWide && ackWide) ackGear = rx.snrDb >= NARROW_EST_SNR_FOR_N1_DB ? "N1" : "G0";
+      else if (prev === "N1" && ackGear === "N1") ackGear = "G0";
+    }
     const meta = {ackSeq: o.ackSeq | 0, ok: Boolean(o.ok), nextRv: o.nextRv | 0, subCount: o.subCount | 0, snr: r1(rx.snrDb), evm: r1(rx.evmDb), recGear};
     if (o.ackBitmap != null) meta.ackBitmap = o.ackBitmap & 0xFFFF;
-    const sessionId = (o.sessionId | 0) & 0xFFFF;
-    const sack = {ftype: FT.SACK, src: this.sessionLocalAddr(), dst, seq: this.allocSeq(), sessionId, flags: L.makeFlags({narrow: useNarrow}), meta};
-    const bound = sessionId !== 0 || (this.state === "CONNECTED" && addrEq(this.peerAddr, dst));
-    this.queueControl(sack, ackGear, o.carrierHz == null ? CARRIER : Number(o.carrierHz), bound);
+    const sackSeq = this.allocSeq();
+    const sack = {ftype: FT.SACK, src: this.sessionLocalAddr(), dst, seq: sackSeq, sessionId, flags: L.makeFlags({narrow: useNarrow}), meta};
+    const carrierHz = o.carrierHz == null ? CARRIER : Number(o.carrierHz);
+    if (bound) this.lastSentSack = {sackSeq, frame: sack, carrierHz, sessBound: bound, gearId: ackGear, retried: false};
+    this.queueControl(sack, ackGear, carrierHz, bound, {expectPeerFollowup: bound && (!o.ok || Boolean(o.expectPeerFollowup))});
+  };
+  // DATA from a peer we disconnected from within 2 min (our DISCONNECT collided in half duplex,
+  // #39): answer with one rate-limited DISCONNECT so it stops retrying.
+  E.maybeReplyStaleDisconnect = function (frame, rx) {
+    if (this.state !== "IDLE" || this.txHold || !this.acceptInboundConnects || frame.sessionId === 0 || !this.lastDisconnected) return;
+    const last = this.lastDisconnected, now = this.now();
+    if (now - last.t > 120.0) { this.lastDisconnected = null; return; }
+    if (fmt(frame.src) !== last.peer || frame.sessionId !== last.sid || now - this.staleDiscReplyT < 6.0) return;
+    this.staleDiscReplyT = now;
+    const narrow = Boolean((rx.header && rx.header.narrow) || this.narrowOnly || this.narrowLocked);
+    const [gear] = this.replyAndRecGear(rx, narrow, this.controlGear);
+    const slot = rx.header && rx.header.narrow ? Number(rx.carrierHz) : CARRIER;
+    const disc = {ftype: FT.DISCONNECT, src: this.localAddr, dst: frame.src, seq: this.allocSeq(), sessionId: last.sid,
+      flags: L.makeFlags({eotId: true, narrow}), meta: {id: `DE ${fmt(this.localAddr)} SK`}};
+    this.trace(`[L2] Stale DATA from recently disconnected ${last.peer} (sid=0x${last.sid.toString(16).padStart(4, "0")}) — re-sending DISCONNECT (${gear})`);
+    this.queueControl(disc, gear, slot, false, {isInterrogationReply: true});
   };
 
   // _deliver_stream_subframe_locked -> [[sid, off, chunk, fin]]
@@ -1116,7 +1337,13 @@
     const skip = st.rxOffset - off;
     if ((skip > 0 && skip < raw.length) || (skip === raw.length && raw.length > 0 && o.fin && !st.rxClosed)) { raw = raw.slice(skip); off = st.rxOffset; }
     if (off >= st.rxOffset && (raw.length || o.fin)) {
-      if (!st.rxOoo.has(off) || raw.length > st.rxOoo.get(off).length) st.rxOoo.set(off, raw);
+      if (!st.rxOoo.has(off) || raw.length > st.rxOoo.get(off).length) {
+        const prevLen = st.rxOoo.has(off) ? st.rxOoo.get(off).length : 0;
+        let total = 0; for (const v of st.rxOoo.values()) total += v.length;
+        if (off === st.rxOffset || total - prevLen + raw.length <= MAX_RX_OOO_BYTES_PER_STREAM) st.rxOoo.set(off, raw);
+        // already SACKed, so the sender will not resend it: make the loss visible
+        else this.trace(`[L2] Stream #${o.streamId} out-of-order buffer full (${total} B, cap ${MAX_RX_OOO_BYTES_PER_STREAM} B): dropped ${raw.length} B at offset ${off} (expecting ${st.rxOffset})`);
+      }
     }
     const delivered = [];
     while (st.rxOoo.has(st.rxOffset)) {
@@ -1141,7 +1368,8 @@
     const heardNarrow = Boolean(rx.header && rx.header.narrow);
     const wideEst = heardNarrow ? rx.snrDb - NARROW_SNR_OFFSET_DB : rx.snrDb, wideEvm = heardNarrow ? rx.evmDb + NARROW_SNR_OFFSET_DB : rx.evmDb;
     const nEst = heardNarrow ? rx.snrDb : rx.snrDb + NARROW_SNR_OFFSET_DB, nEvm = heardNarrow ? rx.evmDb : rx.evmDb - NARROW_SNR_OFFSET_DB;
-    const recWide = this.narrowOnly ? "G2" : this.acm.recommendGearForSnr(wideEst, wideEvm), recNarrow = recommendNarrowGearForSnr(nEst, nEvm);
+    const recWide = this.narrowOnly ? "G2" : this.acm.recommendGearForSnr(wideEst, wideEvm, rx.delaySpreadMs, rx.dopplerCoherence);
+    const recNarrow = recommendNarrowGearForSnr(nEst, nEvm, rx.delaySpreadMs);
     const gearId = rx.header ? rx.header.gearId : "G0", key = String(srcCall).trim().toUpperCase();
     const prev = this.heard.get(key);
     this.heard.set(key, {callsign: key, lastSeenUtc: nowUtc, lastSeen: this.now(), snrDb: r2(rx.snrDb), evmDb: r2(rx.evmDb), cfoHz: r2(rx.cfoHz),
@@ -1149,6 +1377,13 @@
       delaySpreadMs: r3(rx.delaySpreadMs), coherence: r3(rx.dopplerCoherence), grid: o.grid || (prev ? prev.grid : ""),
       pwrDbm: o.pwrDbm != null ? o.pwrDbm : (prev ? prev.pwrDbm : null), caps: o.caps || (prev ? prev.caps : 0), lastFtype: ftypeName,
       lastDst: o.dst || "", rxCount: prev ? prev.rxCount + 1 : 1, narrow: heardNarrow});
+    const nowM = this.now();
+    for (const [k, h] of this.heard) if (h.lastSeen < nowM - HEARD_TTL_SEC) this.heard.delete(k);
+    while (this.heard.size > MAX_HEARD_STATIONS) {
+      let oldest = null;
+      for (const [k, h] of this.heard) if (!oldest || h.lastSeen < oldest[1]) oldest = [k, h.lastSeen];
+      this.heard.delete(oldest[0]);
+    }
     const spot = {tsUtc: nowUtc, rxCall: fmt(this.localAddr), src: key, dst: o.dst || "", ftype: ftypeName, streamId: o.streamId == null ? null : o.streamId,
       gear: gearId, mode: heardNarrow ? "OHF500" : "OHF2800", rfFreqHz: rf != null ? r1(rf) : null, dialFreqHz: dial != null ? r1(dial) : null,
       carrierHz: r1(carrier), cfoHz: r2(rx.cfoHz), snrDb: r2(rx.snrDb), evmDb: r2(rx.evmDb), delaySpreadMs: r3(rx.delaySpreadMs),
@@ -1159,6 +1394,7 @@
 
   // One decoded burst (an OhfModem "burst" event). Synchronous.
   E.handleRx = function (rx) {
+    if (rx.detected) this.lastRxBurstT = this.now();
     if (!rx.detected || !rx.headerOk || !rx.header) {
       if (rx.detected) this.trace(`[RX] Hdr=FAIL | CFO=${rx.cfoHz >= 0 ? "+" : ""}${(rx.cfoHz || 0).toFixed(1)}Hz SNR=${(rx.snrDb || 0).toFixed(1)}dB`);
       return;
@@ -1210,7 +1446,7 @@
       this.recordHeardAndSpot(h.callsign, rx, "HDR_ONLY", {emitSpot: false});
       this.trace(`[RX] Hdr=OK (${h.callsign} ${h.gearId} seq=${h.seqNum} rv=${rx.rv}) | Pay=CRC_FAIL -> NACK next_rv=${rx.nextRvNeeded} | SNR=${rx.snrDb.toFixed(1)}dB`);
       const peer = this.state === "CONNECTED" ? this.peerAddr : null;
-      if (peer && h.callsign === peer.callsign)
+      if (peer && String(h.callsign).toUpperCase() === fmt(peer).toUpperCase())
         this.sendSack(peer, {ackSeq: h.seqNum, ok: false, nextRv: rx.nextRvNeeded, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId, ackBitmap: 0, subCount: 0});
       return;
     }
@@ -1235,7 +1471,7 @@
       const prevT = this.rxDgramDedup.get(key), dup = prevT != null && now - prevT <= this.dgramDedupTtlSec;
       this.rxDgramDedup.set(key, now);
       const ackReq = Boolean(frame.flags & L.FLAG.ACK_REQ);
-      if (ackReq && !this.txHold && (toUs || (frame.dst.broadcast && this.autoAckAnycastDgrams))) {
+      if (ackReq && !this.txHold && this.acceptInboundConnects && (toUs || (frame.dst.broadcast && this.autoAckAnycastDgrams))) {
         this.lastInterrogation = this.now();
         const forceN = h.narrow || this.narrowOnly || this.narrowLocked;
         this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, replyNarrow: forceN, carrierHz: rx.carrierHz});
@@ -1297,11 +1533,13 @@
       this.peerAddr = frame.src; this.activeCalledAddr = frame.dst; this.connectOriginator = "remote";
       this.sessionCarrierHz = rxSlot; this.lastConnectSeq = frame.seq; this.state = "CONNECTED";
       this.peerCapabilities = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+      this.peerWideN1Bridge = Boolean(frame.flags & FLAG_WIDE_N1_BRIDGE);
       const [replyGear, recGear] = this.replyAndRecGear(rx, this.narrowOnly, this.controlGear);
       this.acm.updateFromFeedback({peerRecommendedGear: recGear, acked: true, rvUsed: 0});
       const reply = {ftype: FT.CONN_ACK, src: this.sessionLocalAddr(), dst: frame.src, seq: this.allocSeq(), sessionId: this.sessionId,
-        flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}),
-        meta: {ack_seq: frame.seq, snr: pyRoundInt(rx.snrDb), evm: pyRoundInt(rx.evmDb), rec_gear: recGear, comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
+        flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}) | FLAG_WIDE_N1_BRIDGE,
+        meta: {ack_seq: frame.seq, snr: pyRoundInt(rx.snrDb), evm: pyRoundInt(rx.evmDb), rec_gear: this.recGearForPeer(recGear, this.narrowOnly),
+          comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
       this.queueControl(reply, replyGear, this.sessionCarrierHz, true);
       this.emitState();
       return;
@@ -1329,6 +1567,7 @@
         this.inFlight = null; this.state = "CONNECTED";
         if ((frame.flags & L.FLAG.NARROW) && !this.narrowOnly) this.forceNarrowSession();
         this.peerCapabilities = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+        this.peerWideN1Bridge = Boolean(frame.flags & FLAG_WIDE_N1_BRIDGE);
         this.acm.updateFromFeedback({rxSnrDb: meta.snr, rxEvmDb: meta.evm, peerRecommendedGear: meta.rec_gear, acked: true, rvUsed: 0});
         if (meta.rec_gear) this.acm.updateFromFeedback({peerRecommendedGear: meta.rec_gear, acked: true, rvUsed: 0});
         this.emitState();
@@ -1343,8 +1582,9 @@
         this.trace(`[L2] Ignored DISCONNECT from ${fmt(frame.src)} (sid=0x${frame.sessionId.toString(16)}, active=0x${this.sessionId.toString(16)})`);
         return;
       }
-      if (this.idTracker.idDueEot()) this.sendStationId(`DE ${fmt(this.localAddr)} 73`);
-      this.goIdle("peer_disconnect");
+      this.endSessionAfterEot();
+      this.lastDisconnectReason = "peer_disconnect";
+      this.emitState();
       return;
     }
 
@@ -1365,16 +1605,28 @@
       if (!toUs) return;
       const m = frame.meta || {};
       const ackSeq = m.ackSeq == null ? -1 : m.ackSeq | 0, ok = Boolean(m.ok), nextRv = m.nextRv | 0, bm = m.ackBitmap | 0, subCount = m.subCount | 0;
+      let recGear = m.recGear;
+      if (typeof recGear === "string" && recGear && !VALID_GEAR_IDS.has(recGear.toUpperCase())) {
+        this.trace(`[L2] Ignoring unparseable SACK rec_gear=${JSON.stringify(recGear)} from ${fmt(frame.src)}`);
+        recGear = null;
+      }
+      // A report on a 500 Hz burst, put on the wide ladder's scale.
+      const onWideScale = gear => !this.narrowOnly && isNarrowGear(gear)
+        ? [m.snr == null ? null : Number(m.snr) - NARROW_SNR_OFFSET_DB, m.evm == null ? null : Number(m.evm) + NARROW_SNR_OFFSET_DB] : [m.snr, m.evm];
       let dgramAck = null, checkGear = null;
       const inf = this.inFlight, sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
-      if (inf && inf.seq === ackSeq && this.peerAddr && addrEq(frame.src, this.peerAddr) && sessOk) {
+      const fromPeer = Boolean(this.peerAddr && addrEq(frame.src, this.peerAddr) && sessOk);
+      if (inf && inf.seq === ackSeq && fromPeer) {
+        const [snr, evm] = onWideScale(inf.gearId);
+        if (snr != null) this.outboundReportT = this.now();
         const ackOffsets = list => { for (const sf of list) { const st = this.streams.get(sf.streamId); if (st) st.txAckedOffset = Math.max(st.txAckedOffset, sf.streamOffset + sf.rawData.length); } };
         if (ok) {
+          // A lone RV3 retry after a lost burst/SACK (no NACK) holds the gear like RV1 (#1).
           const rvUsed = inf.attempts > 1 && !inf.hadHarqNack && inf.rv === 3 ? 1 : inf.rv;
           if (inf.subframes.length) ackOffsets(inf.subframes);
           else if (inf.frame.ftype === FT.DATA) { const st = this.streams.get(inf.frame.streamId); if (st) st.txAckedOffset = Math.max(st.txAckedOffset, inf.frame.streamOffset + inf.rawPayloadLen); }
           this.inFlight = null; checkGear = inf.gearId;
-          this.acm.updateFromFeedback({rxSnrDb: m.snr, rxEvmDb: m.evm, peerRecommendedGear: m.recGear, acked: true, rvUsed});
+          this.acm.updateFromFeedback({rxSnrDb: snr, rxEvmDb: evm, peerRecommendedGear: recGear, acked: true, rvUsed});
         } else if (inf.frame.ftype === FT.DATA_BURST && subCount === inf.subframes.length && bm !== 0) {
           const missing = [];
           let n = 0;
@@ -1382,16 +1634,29 @@
           if (missing.length) this.retrySubframes = missing.concat(this.retrySubframes);
           this.inFlight = null; checkGear = inf.gearId;
           this.trace(`[L2] Partial SACK seq=${ackSeq}: ${n}/${subCount} subframes ACKed, retrying ${missing.length} selectively`);
-          this.acm.updateFromFeedback({rxSnrDb: m.snr, rxEvmDb: m.evm, peerRecommendedGear: m.recGear, acked: true, rvUsed: 1});
+          this.acm.updateFromFeedback({rxSnrDb: snr, rxEvmDb: evm, peerRecommendedGear: recGear, acked: true, rvUsed: 1});
         } else {
+          // IR-HARQ repair: send exactly the RV asked for (#1: a next_rv of 0 is not clamped to 1).
           inf.rv = Math.max(0, Math.min(3, nextRv));
           inf.peerHasRv0 = inf.rv >= 1; inf.hadHarqNack = true; inf.nackReady = true;
-          if (m.snr != null) this.acm.updateFromFeedback({rxSnrDb: m.snr, rxEvmDb: m.evm, acked: true, rvUsed: inf.rv});
+          if (snr != null) this.acm.updateFromFeedback({rxSnrDb: snr, rxEvmDb: evm, acked: true, rvUsed: 1});
         }
       } else if (this.recentAckReqDgrams.has(ackSeq)) {
         const d = this.recentAckReqDgrams.get(ackSeq); this.recentAckReqDgrams.delete(ackSeq);
         if (ok) checkGear = d.gearId;
-        dgramAck = {src: fmt(frame.src), ackSeq, ok, snrDb: m.snr, evmDb: m.evm, recGear: m.recGear};
+        dgramAck = {src: fmt(frame.src), ackSeq, ok, snrDb: m.snr, evmDb: m.evm, recGear};
+      } else if (this.state === "CONNECTED" && fromPeer && (m.snr != null || recGear != null)) {
+        // Feedback on one of our control frames (a NACK on our SACK over an asymmetric path, #39):
+        // apply it so later SACKs step down, and resend that SACK once.
+        const last = this.lastSentSack && this.lastSentSack.sackSeq === ackSeq ? this.lastSentSack : null;
+        const [snr, evm] = last ? onWideScale(last.gearId) : [m.snr, m.evm];
+        if (last && snr != null) this.outboundReportT = this.now();
+        this.acm.updateFromFeedback({rxSnrDb: snr, rxEvmDb: evm, peerRecommendedGear: recGear, acked: ok, rvUsed: ok ? 0 : 3});
+        if (!ok && last && !last.retried) {
+          last.retried = true;
+          const retry = Object.assign({}, last.frame, {seq: this.allocSeq(), meta: Object.assign({}, last.frame.meta)});
+          this.queueControl(retry, recGear === "G0" ? "G0" : this.controlGear, last.carrierHz, last.sessBound);
+        }
       }
       if (checkGear) this.recordTxQuality(m.evm, checkGear, fmt(frame.src));
       if (dgramAck) this.emit("dgramAck", dgramAck);
@@ -1402,17 +1667,27 @@
     if (frame.ftype === FT.DATA || frame.ftype === FT.DATA_BURST) {
       if (!toUs) return;
       const sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
-      if (this.state !== "CONNECTED" || !this.peerAddr || !addrEq(frame.src, this.peerAddr) || !sessOk) return;
+      if (this.state !== "CONNECTED" || !this.peerAddr || !addrEq(frame.src, this.peerAddr) || !sessOk) { this.maybeReplyStaleDisconnect(frame, rx); return; }
+      // The same seq again: our SACK was lost. Answer it robustly; a lost fast G2 SACK before any
+      // report drops our own gear back to the control gear.
+      const isDup = this.lastDataAckSeq === frame.seq;
+      if (isDup && this.lastSentSack && this.lastSentSack.gearId === "G2" && this.acm.snrEwma == null && this.controlGear in this.acm.indexMap)
+        this.acm.currentIdx = Math.max(this.acm.minIdx, Math.min(this.acm.maxIdx, this.acm.indexMap[this.controlGear]));
+      this.lastDataAckSeq = frame.seq;
       const delivered = [];
       if (frame.ftype === FT.DATA) {
-        this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId});
+        const ff = L.flagView(frame.flags);
+        this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId,
+          forceRobust: isDup, expectPeerFollowup: !ff.urgent && !ff.fin});
         const f = L.flagView(frame.flags);
         delivered.push(...this.deliverSubframe({seq: frame.seq, subIdx: -1, streamId: frame.streamId, streamOffset: frame.streamOffset, payload: frame.payload,
           comp: f.comp, fin: f.fin, urgent: f.urgent, txEpoch: f.txEpoch}));
       } else {
         const n = frame.subframes.length;
+        const anyFin = frame.subframes.some(sf => L.flagView(sf.flags).fin);
         this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId,
-          ackBitmap: n > 0 ? (1 << n) - 1 : 0, subCount: n});
+          ackBitmap: n > 0 ? (1 << n) - 1 : 0, subCount: n, forceRobust: isDup, expectPeerFollowup: !anyFin});
+        if (anyFin) this.sackYieldUntil = 0;
         frame.subframes.forEach((sf, i) => {
           const f = L.flagView(sf.flags);
           delivered.push(...this.deliverSubframe({seq: frame.seq, subIdx: i, streamId: sf.streamId, streamOffset: sf.streamOffset, payload: sf.payload,

@@ -9,7 +9,7 @@
      heard list, files. docs/ohf-implementace.md §2. -->
 <link rel="stylesheet" href="/data.css?v=2af27e00">
 <link rel="stylesheet" href="/rtty.css?v=78d4cf48">
-<link rel="stylesheet" href="/ohf.css?v=a06029ae">
+<link rel="stylesheet" href="/ohf.css?v=6a21c9fb">
 <link rel="stylesheet" href="/pat.css?v=c93281e3">
 <script>if (/(?:^|[?&])popup=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("popup-mode");</script>
 </head>
@@ -48,7 +48,7 @@
     <button id="trxFrequency" class="trx-frequency" type="button" aria-expanded="false" aria-controls="frequencyMenu">
       <span><small id="trxSlotLabel">TRX</small><b id="trxFrequencyValue">--.---.---</b></span><span class="unit">MHz</span><span class="chevron">▾</span>
     </button>
-    <section id="frequencyMenu" class="frequency-menu" hidden aria-label="Dial frequency"></section>
+    <section id="frequencyMenu" class="frequency-menu" hidden aria-label="OHF calling frequencies"></section>
   </div>
   <div id="ttControl" class="trx-control tt-control">
     <button id="planButton" class="freq-timetable" type="button" aria-expanded="false"
@@ -436,23 +436,24 @@
 <script src="/tx-gain-plan-ui.js?v=1200f156"></script>
 <!-- ohf-core/phy/demod/modem: loaded here for TX and as the receiver
      fallback; the receiver itself runs ohf-modem.js again as a Worker. -->
-<script src="/ohf-core.js?v=9ab9c368"></script>
+<script src="/ohf-core.js?v=8ca9b33d"></script>
 <script src="/ohf-phy.js?v=d78c1001"></script>
-<script src="/ohf-demod.js?v=33ad5e7f"></script>
+<script src="/ohf-demod.js?v=68ea506a"></script>
 <script src="/ohf-modem.js?v=d9060fc7"></script>
-<script src="/ohf-zlib.js?v=c18d6027"></script>
-<script src="/ohf-l2.js?v=1e9e29cb"></script>
-<script src="/ohf-link.js?v=5a5eb8c3"></script>
-<script src="/ohf-qso.js?v=e02e1f53"></script>
+<script src="/ohf-zlib.js?v=d85ad1d2"></script>
+<script src="/ohf-l2.js?v=01367c59"></script>
+<script src="/ohf-link.js?v=12a54bc3"></script>
+<script src="/ohf-qso.js?v=e62787b9"></script>
 <script src="/dxcc.js?v=18f894b6"></script>
 <script src="/log-db.js?v=84a052c3"></script>
 <script src="/ohf-files.js?v=a8864f3f"></script>
-<script src="/ohf-settings.js?v=4812ed3e"></script>
+<script src="/ohf-bandplan.js?v=05ae352e"></script>
+<script src="/ohf-settings.js?v=835548b3"></script>
 <script src="/ohf-scope.js?v=a979c5c2"></script>
 <script src="/ohf-rx.js?v=7c9bf8ec"></script>
 <script src="/ohf-tx.js?v=f3135160"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/ohf.js?v=6366c444"></script>
+<script src="/ohf.js?v=dfac379e"></script>
 <script src="/pat-lzhuf.js?v=b3615c0e"></script>
 <script src="/pat-b2f.js?v=b0454136"></script>
 <script src="/pat-store.js?v=c3e27743"></script>

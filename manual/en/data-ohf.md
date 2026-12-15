@@ -7,8 +7,9 @@ NT7S, MIT licence): an open HF data modem for a 2.8 kHz SSB channel. Bursts are 
 a frequency-domain equaliser and LDPC coding; repeats are combined (incremental redundancy), and
 the link adapts its speed in steps called **gears** — about 80 b/s on the most robust to
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
-is clear. It is bit-compatible with open-hf-2800 at commit `5ae4fb7`, so a WIFILT station and a
-station running the upstream daemon work each other. The author explains the design in
+is clear. It is bit-compatible with open-hf-2800 v0.5.2-beta.3 (commit `915d574`) and is tested
+against both the upstream Python daemon and the Rust `ohf-modemd`, so a WIFILT station works
+stations running either. The author explains the design in
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
 
 What the page does: CQ, datagrams and chat without a link; a **link** (CONNECT) with reliable chat
@@ -22,9 +23,100 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 | **G0**, **N1–N3** | 500 Hz | beacons, Rapid QSO, band segments without wide data |
 
 > **Band plan:** many data segments allow at most 2.7 kHz, and some none that wide (30 m). Where
-> wide data is not allowed, tick **500 Hz only** in SETTINGS — the page then never goes wide.
+> wide data is not allowed, tick **500 Hz only** in SETTINGS — the page then never goes wide. The
+> frequency turns red in the radio bar when it falls outside the chosen band plan profile (see
+> below); it is a warning only, the band plan stays the operator's call.
 
 ![OHF](../img/ohf-main.png)
+
+## Quick guide
+
+Short recipes for the usual situations. Every control is described in the
+[sections](#sections) below.
+
+**Before you start (once):** call sign and locator in SETUP → Identity; the radio in USB-D as in
+[Setting up the radio](#setting-up-the-radio); **CAL PLAN** for the band and power, then
+**TEST BURST** in SETTINGS: ALC must stay at zero.
+
+### Tune and listen
+
+1. Click the **frequency** in the radio bar and pick the band's calling frequency. An **N**
+   preset switches to 500 Hz, the others to 2.8 kHz.
+2. Whoever transmits shows on the **waterfall** and in **HEARD**. CQs and datagrams are in
+   **CHAT**.
+3. A red frequency is outside the chosen band plan; its tooltip says why.
+
+### Call CQ and answer without a link
+
+1. **CQ** in CHAT sends `CQ CQ DE <call> <locator>`.
+2. To answer: click the call in CHAT or HEARD, which puts it in **To**. Type and press **Enter**.
+3. Tick **ACK** to know it arrived: an acknowledgement with the SNR comes back.
+4. Without a link every line goes as one datagram; it suits short messages.
+
+### Chat over a link
+
+1. The call in **Call** (LINK) — a click in HEARD puts it there. **CONNECT.**
+2. Wait for **CONNECTED**: *To* in CHAT switches to the other station.
+3. Type and press **Enter**. Text is acknowledged and repeated until it arrives; the speed adapts
+   by itself.
+4. At the end **DISCONNECT** (ABORT only when the other station no longer answers).
+
+### When someone calls you
+
+1. Leave **Accept links** on in SETTINGS.
+2. An incoming CONNECT is accepted by itself: LINK shows CONNECTED and *To* in CHAT is the
+   caller. Type away.
+3. Either side ends the link (DISCONNECT).
+
+### Send a file
+
+1. Set up a link (above).
+2. **FILES → Choose file → SEND FILE.** Progress is in the transmit log and in CHAT.
+3. The other station sees the file in FILES with a ✓ when the SHA-256 matches; a click downloads
+   it.
+4. Big files want a good signal: G1 is 600 b/s, G4–G5 around 2–2.6 kb/s.
+
+### Rapid QSO as the activator (POTA, SOTA, contest)
+
+1. An **N** preset in the frequency menu (500 Hz). In RAPID QSO choose the **Profile**, fill in
+   **My ref** (POTA/SOTA) and **Exchange** (e.g. `599`; in a contest a serial or locator too).
+2. **CQ.** Whoever calls appears in **Calling you**.
+3. Click the caller → **ANSWER** (sends it your exchange).
+4. When it confirms: **TU + LOG**, or **TU + NEXT** when another one is waiting (TU, logging and
+   the exchange to the next one in a single burst).
+5. Did not get through? **RPT** sends the same again and the other end combines both copies.
+6. QSOs are in QRPLog's **OHF** log (**VIEW LOG**), and in **ADIF** for POTA/SOTA uploads.
+
+### Rapid QSO as the hunter
+
+1. Tune to the activator and set your **Exchange** (e.g. `599`).
+2. Click its call in CHAT or HEARD, type your exchange (e.g. `599`) and press **Enter**: a
+   datagram addressed to it lands in its *Calling you*.
+3. Its reply with the exchange shows in CHAT, and it appears in your *Calling you*. Click it →
+   **TU + LOG** (sends TU 73 and logs the QSO).
+
+### Winlink mail (PAT)
+
+1. **PAT MAIL → COMPOSE**, recipient, subject, text → **SAVE TO OUTBOX**.
+2. **Gateway / station**: the call of the gateway or station, *Connect to* as appropriate.
+3. Tune to its frequency → **CONNECT & EXCHANGE.** PAT sends the OUTBOX, takes the mail waiting
+   and closes the link itself.
+4. A gateway needs the **Winlink password** in PAT SETTINGS.
+
+### Be seen (beacon)
+
+1. SETTINGS → **Beacon**: pick an interval, and **Beacon width** to suit the band. A beacon goes
+   only on a clear channel and never during a link.
+2. **BEACON** in LINK sends one now.
+
+### When it does not work
+
+- **Nothing is sent:** look at **TX HOLD**, **BUSY** (channel occupied, click to override) and
+  the transmit log; datagrams expire after the queue time.
+- **The other station cannot hear you or reports a poor TX CHECK:** check ALC (TEST BURST) and
+  lower the power or **Highest gear**.
+- **A link struggles:** save **REPORT** and **RX WAV 30 s** at that moment and see the
+  [table below](#when-a-link-struggles).
 
 ## Controls
 
@@ -42,8 +134,15 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 
 ![Radio bar](../img/ohf-radiobar.png)
 
-1. **TRX · frequency** — click to type a dial frequency (USB-D). open-hf-2800 has no channel plan
-   yet: choose a data segment of your band plan.
+1. **TRX · frequency** — click for the **OHF calling frequencies** of an open-hf-2800 band plan
+   profile (US FCC, UK RSGB, IARU Region 1/2/3, Unrestricted). **Auto** picks the profile from
+   your call sign (OK1… → IARU Region 1); another can be chosen in the menu and is kept in the
+   station profile. A preset tunes the TRX (USB-D dial) and sets the width the way upstream does:
+   **N** presets switch to 500 Hz, the others to 2.8 kHz (not while a link is up). Hover a preset
+   for upstream's note. Any other dial can still be typed in below the presets. When the dial is
+   outside the profile (a keep-out such as a beacon frequency, a segment without data, a width
+   above the segment's limit, a 60 m channel), the frequency turns red; the reason is in its
+   tooltip and in the menu's footer.
 2. **CAL PLAN** — the shared TX gain calibration (as for RTTY, JTTY, JS8 and WSPR).
 3. **Mode**, 4. **Power**, 5. **Model**, 6. **AUD1**, 7. **Link** — as on the RTTY page.
 8. **2.8 kHz / 500 Hz** — the width in use; a click switches *500 Hz only* (SETTINGS) on or off.

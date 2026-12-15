@@ -30,7 +30,7 @@ const data = path.join(root, "data");
 const mime = {".html": "text/html", ".css": "text/css", ".js": "application/javascript"};
 const D = require(path.join(data, "ohf-demod.js"));
 const F = require(path.join(data, "ohf-files.js"));
-const PIN = "5ae4fb74898c8bf1ef182fb4c71feef60c900533";
+const PIN = "915d5743621726341113b814d5b69e89ad726d41";
 
 const upstream = process.env.OHF_UPSTREAM;
 if (!upstream || !fs.existsSync(path.join(upstream, "modem", "ohf_daemon.py"))) {
@@ -73,12 +73,19 @@ function finish(result) {
 
 // ── the daemon ──────────────────────────────────────────────────────────
 
-daemon = spawn("python3", ["-I", path.join(__dirname, "ohf-interop-daemon.py"), upstream,
-  "--backend", "udp", "--callsign", "NT7S", "--grid", "DN31", "--freq-hz", "14105000",
+// OHF_MODEMD=<path to ohf-modemd> runs upstream's Rust daemon (a release
+// binary) instead of ohf_daemon.py. Same L2 API, same UDP framing; its UDP
+// backend sends a burst at once (1 ms per chunk), unpaced, and decodes at the
+// 1500 Hz centre only (DecodeMode::Auto).
+const daemonArgs = ["--backend", "udp", "--callsign", "NT7S", "--grid", "DN31", "--freq-hz", "14105000",
   "--udp-bind", `127.0.0.1:${D_UDP}`, "--udp-peer", `127.0.0.1:${F_UDP}`,
   "--api-port", String(API_PORT), "--telemetry-port", "-1", "--tnc-ctrl-port", "0", "--narrow-slots", "default",
-  "--rx-dir", path.join(work, "rx"), "--log-dir", path.join(work, "log")],
-{cwd: work, stdio: ["ignore", "pipe", "pipe"], env: Object.assign({}, process.env, {OMP_NUM_THREADS: "1"})});
+  "--rx-dir", path.join(work, "rx"), "--log-dir", path.join(work, "log")];
+daemon = process.env.OHF_MODEMD
+  ? spawn(process.env.OHF_MODEMD, daemonArgs.concat(["--profile", "unrestricted", "--no-cw-id"]),
+    {cwd: work, stdio: ["ignore", "pipe", "pipe"]})
+  : spawn("python3", ["-I", path.join(__dirname, "ohf-interop-daemon.py"), upstream].concat(daemonArgs),
+    {cwd: work, stdio: ["ignore", "pipe", "pipe"], env: Object.assign({}, process.env, {OMP_NUM_THREADS: "1"})});
 daemon.stdout.on("data", c => daemonOut.push(String(c)));
 daemon.stderr.on("data", c => daemonOut.push(String(c)));
 daemon.on("close", code => { if (!finished) finish({checks: [["the daemon stayed up", false, `exit ${code}`]]}); });
@@ -115,7 +122,7 @@ connectApi(60);
 
 // ── the radio: UDP <-> AUD1 ─────────────────────────────────────────────
 
-const air = {queue: [], pageTx: false, pageTxEndedAt: 0, toDaemon: 0, fromDaemon: 0};
+const air = {queue: [], pageTx: false, pageTxEndedAt: 0, toDaemon: 0, fromDaemon: 0, shiftHz: 0};
 const udp = dgram.createSocket("udp4");
 const assemblies = new Map();
 udp.on("message", msg => {
@@ -136,7 +143,27 @@ udp.on("message", msg => {
 });
 udp.bind(F_UDP, "127.0.0.1");
 let udpTxId = 0;
+// Rust's UDP backend hears only the 1500 Hz centre (its narrow slots are a
+// sound-card feature), so for the Rapid QSO step the fixture moves the page's
+// narrow burst there: single-sideband shift by air.shiftHz through a 401-tap
+// Hilbert FIR (the burst sits 900-1400 Hz, far above the FIR's low edge).
+function shiftAudio(pcm16, hz) {
+  const N = 401, M = (N - 1) / 2, h = new Float64Array(N);
+  for (let k = 0; k < N; k++) {
+    const n = k - M;
+    h[k] = n % 2 ? (2 / (Math.PI * n)) * (0.54 - 0.46 * Math.cos(2 * Math.PI * k / (N - 1))) : 0;
+  }
+  const out = new Int16Array(pcm16.length), w = 2 * Math.PI * hz / 48000;
+  for (let i = 0; i < pcm16.length; i++) {
+    let q = 0;
+    for (let k = 1; k < N; k += 2) { const j = i - k + M; if (j >= 0 && j < pcm16.length) q += h[k] * pcm16[j]; }
+    const v = pcm16[i] * Math.cos(w * i) - q * Math.sin(w * i);
+    out[i] = Math.max(-32768, Math.min(32767, Math.round(v)));
+  }
+  return out;
+}
 function sendToDaemon(pcm16) {
+  if (air.shiftHz) pcm16 = shiftAudio(pcm16, air.shiftHz);
   const bytes = Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength), CH = 32768;
   const total = Math.ceil(bytes.length / CH), id = udpTxId = (udpTxId + 1) & 0xffff;
   // Paced: the loopback socket buffer (rmem_max, 208 KiB) holds less than one
@@ -164,7 +191,8 @@ const server = http.createServer((request, response) => {
     return readBody(body => { response.writeHead(204).end(); finish(JSON.parse(body)); });
   if (url.pathname === "/daemon" && request.method === "POST")
     return readBody(body => apiCmd(JSON.parse(body)).then(json, e => json({ok: false, error: String(e)})));
-  if (url.pathname === "/daemon/events") return json({events, status, air});
+  if (url.pathname === "/daemon/events") return json({events, status, air: {...air, queue: air.queue.length}});
+  if (url.pathname === "/fixture/shift") { air.shiftHz = Number(url.searchParams.get("hz")) || 0; return json({ok: true}); }
   if (url.pathname === "/daemon/pack") {   // a file stream payload for the daemon to send
     const bytes = new Uint8Array(4000); for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 13 + (i >> 7)) & 255;
     const p = F.pack("from-nt7s.bin", bytes);
@@ -287,6 +315,7 @@ server.on("upgrade", (req, socket) => {
 const PAGE_SCRIPT = `
 (async function () {
   const checks = [];
+  const RUST = ${Boolean(process.env.OHF_MODEMD)};
   const check = (name, ok, detail) => checks.push([name, !!ok, detail || ""]);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const $ = id => document.getElementById(id);
@@ -380,16 +409,21 @@ const PAGE_SCRIPT = `
     await daemon({cmd: "DGRAM_TX", dst: "OK1HRA", data_b64: u8b64(qsoCall), gear: "N2", stream_id: 10, carrier_hz: 1150});
     await waitFor(() => /NT7S/.test($("ohfQsoQueue").textContent), 30000);
     check("daemon QSO CALL (N2 @1150) -> page RAPID QSO queue", /NT7S.*1150.*DE US-1234 599 DN31/.test($("ohfQsoQueue").textContent), $("ohfQsoQueue").textContent);
+    // Rust ohf-modemd: its UDP backend decodes the 1500 Hz centre only.
+    const slotHz = RUST ? 1500 : 1150;
+    if (RUST) await fetch("/fixture/shift?hz=350");
     $("ohfQsoQueue").querySelector('[data-qso-call="NT7S"]').click();
     $("ohfQsoAnswer").click();
     const isQso = (e, stage) => { if (e.event !== "DGRAM_RX" || e.stream_id !== 10) return false; try { return OhfQso.unpack(Uint8Array.from(atob(e.data_b64), c => c.charCodeAt(0))).stage === stage; } catch (_e) { return false; } };
     await waitFor(() => hasEvent(e => isQso(e, "EXCH")), 30000);
     const exch = (await ev()).events.find(e => isQso(e, "EXCH"));
-    check("page ANSWER -> daemon decodes a QSO EXCH on slot 1150", exch && exch.gear === "N2" && Math.round(exch.carrier_hz) === 1150,
+    check("page ANSWER -> daemon decodes a QSO EXCH on slot 1150" + (RUST ? " (moved to 1500 by the fixture)" : ""),
+      exch && exch.gear === "N2" && Math.round(exch.carrier_hz) === slotHz,
       JSON.stringify(exch || null).slice(0, 300));
     $("ohfQsoTu").click();
     await waitFor(() => hasEvent(e => isQso(e, "TU")), 30000);
     check("page TU + LOG -> daemon decodes QSO TU", await hasEvent(e => isQso(e, "TU")));
+    if (RUST) await fetch("/fixture/shift?hz=0");
     await waitFor(() => OhfPage.qsoAdif.length > 0, 3000);
     check("logged with upstream's ADIF record", /<CALL:4>NT7S .*<SUBMODE:6>OHF500 .*<SIG_INFO:7>US-1234 /.test(OhfPage.qsoAdif[0] || ""), OhfPage.qsoAdif[0]);
     await daemon({cmd: "DGRAM_TX", dst: "CQ", data_b64: b64("!4500.00N/12200.00W-from the daemon"), gear: "G1", stream_id: 11});

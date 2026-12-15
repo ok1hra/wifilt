@@ -36,6 +36,7 @@ const B2F = require(path.join(data, "pat-b2f.js"));
 const RX_RATE = 8000, PACKET = 160;
 let finished = false, chrome = null, timer = null;
 const sessionClaims = [], profilePosts = [];
+const cmds = [];
 const log = [];
 
 function finish(result) {
@@ -160,7 +161,8 @@ const server = http.createServer((request, response) => {
   }
   if (url.pathname === "/session-claims") return json(sessionClaims);
   if (url.pathname === "/fixture/prepares") return json(prepares.map(p => ({txId: p.txId, samples: p.samples, mode: p.mode, peak: p.peak})));
-  if (url.pathname === "/cmd" && request.method === "POST") return readBody(() => json({ok: true}));
+  if (url.pathname === "/cmd" && request.method === "POST") return readBody(body => { try { cmds.push(JSON.parse(body)); } catch (_e) {} json({ok: true}); });
+  if (url.pathname === "/fixture/cmds") return json(cmds);
   if (url.pathname === "/inject/qso") {   // NT7S calls us: structured, narrow, on slot 1150
     engine.sendDatagram("OK1HRA", Q.pack({stage: "CALL", exchange: "599 DN31", ref: "US-1234"}), {streamId: Q.STREAM_QSO, gearId: "N2", carrierHz: 1150});
     return json({ok: true});
@@ -523,6 +525,33 @@ const PAGE_SCRIPT = `
     check("clicking a slot picks the narrow carrier", OhfPage.settings().slotHz === 2250 && $("ohfSlot").value === "2250", String(OhfPage.settings().slotHz));
     $("ohfWidthPill").click();
     check("and back to 2.8 kHz", !OhfPage.engine().narrowOnly);
+
+    // ---- 8. dial menu: open-hf-2800 bandplan presets ----
+    $("trxFrequency").click();
+    const menu = $("frequencyMenu");
+    check("the dial menu opens with the profile suggested for OK1HRA (IARU R1)", !menu.hidden &&
+      /iaru-r1/.test(menu.querySelector("header").textContent) && menu.querySelector("[data-bandplan]").value === "",
+      menu.querySelector("header").textContent);
+    const p20 = menu.querySelector('[data-frequency="14105000"]');
+    check("20m Wide 14.105 is the current preset", p20 && p20.classList.contains("current") && /20m Wide/.test(p20.textContent), p20 && p20.outerHTML);
+    check("and the R1 list has the 30 m 500 Hz channel", Boolean(menu.querySelector('[data-frequency="10133000"][data-narrow="1"]')));
+    menu.querySelector('[data-frequency="14095000"]').click();
+    await waitFor(async () => (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14095000"), 3000);
+    check("a N preset tunes the TRX and turns 500 Hz on", (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14095000") &&
+      OhfPage.settings().narrowOnly && menu.hidden);
+    $("trxFrequency").click();
+    const pick = menu.querySelector("[data-bandplan]");
+    pick.value = "us-fcc"; pick.dispatchEvent(new Event("change", {bubbles: true}));
+    check("choosing a profile shows its presets and is saved", OhfPage.settings().bandplan === "us-fcc" && Boolean(menu.querySelector('[data-frequency="14115000"]')) &&
+      !menu.querySelector('[data-frequency="14105000"]'), OhfPage.settings().bandplan);
+    menu.querySelector('[data-frequency="14115000"]').click();
+    check("a wide preset turns 500 Hz off again", !OhfPage.settings().narrowOnly);
+    $("trxFrequency").click();
+    pick.value = ""; menu.querySelector("[data-bandplan]").value = "";
+    menu.querySelector("[data-bandplan]").dispatchEvent(new Event("change", {bubbles: true}));
+    check("Auto goes back to the callsign's profile", OhfPage.settings().bandplan === "" && /iaru-r1/.test(menu.querySelector("header").textContent));
+    $("trxFrequency").click();
+    check("14.105 wide is clean under IARU R1: no bandplan warning", !$("trxFrequency").classList.contains("off-dial"), $("trxFrequency").title);
 
     check("nothing on the way threw", bootErrors.length === 0, bootErrors.join(" | "));
   } catch (error) {

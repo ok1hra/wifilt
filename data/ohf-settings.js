@@ -42,6 +42,7 @@
       qsoExch: "599",         // exchange sent, first word is RST_SENT
       qsoStructured: false,   // compact CBOR messages on stream 10 instead of text
       qsoGear: "N2",
+      bandplan: "",           // open-hf-2800 bandplan profile id; "" = suggested by the callsign
     };
   }
 
@@ -73,6 +74,7 @@
       qsoExch: typeof s.qsoExch === "string" && s.qsoExch.trim() ? s.qsoExch.trim().slice(0, 24) : d.qsoExch,
       qsoStructured: s.qsoStructured === true,
       qsoGear: pick(s.qsoGear, QSO_GEARS, d.qsoGear),
+      bandplan: typeof s.bandplan === "string" && /^[a-z0-9-]{1,32}$/.test(s.bandplan) ? s.bandplan : d.bandplan,
     };
   }
 
