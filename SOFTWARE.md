@@ -7,6 +7,11 @@ This manual describes everything the WIFILT web interface does. For the board it
 how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from source, see
 [BUILD.md](BUILD.md).
 
+The same interface is also described **[page by page](manual/en/README.md)**
+([česky](manual/cs/README.md)): one chapter per page, with numbered screenshots. In the contents
+below, *page by page* links each chapter to its page there. OHF and WATCH have only a short
+entry here; they are described there.
+
 ---
 
 ## Contents
@@ -18,8 +23,8 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [1.4 The navigation bar](#14-the-navigation-bar)
  · [1.5 Where it runs](#15-where-it-runs)
  · [1.6 local-trx — any radio, on a PC](#16-local-trx--any-radio-on-a-pc)
- · [1.7 A Raspberry Pi station](#17-a-raspberry-pi-station)
- · [1.8 Updating from the web (PC and Raspberry Pi)](#18-updating-from-the-web-pc-and-raspberry-pi)
+ · [1.7 A Raspberry Pi station](#17-a-raspberry-pi-station) (OI3 LCD: [page by page](manual/en/oi3-lcd.md))
+ · [1.8 Updating from the web (PC and Raspberry Pi)](#18-updating-from-the-web-pc-and-raspberry-pi) — [page by page](manual/en/update.md)
  · [1.9 Remote access over the internet (PC and Raspberry Pi)](#19-remote-access-over-the-internet-pc-and-raspberry-pi)
 
 **[2. First run](#2-first-run)**
@@ -28,7 +33,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [2.3 Finding the interface later](#23-finding-the-interface-later)
  · [2.4 What is stored where](#24-what-is-stored-where)
 
-**[3. QRPLog](#3-qrplog)**
+**[3. QRPLog](#3-qrplog)** — [page by page](manual/en/qrplog.md)
  · [3.1 Logs: open, create, activate](#31-logs-open-create-activate)
  · [3.2 Exchange types](#32-exchange-types)
  · [3.3 RUN and S&P](#33-run-and-sp)
@@ -49,7 +54,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [3.16 Statistics](#316-statistics)
  · [3.17 Keyboard shortcuts](#317-keyboard-shortcuts)
 
-**[4. DXC — DX cluster](#4-dxc--dx-cluster)**
+**[4. DXC — DX cluster](#4-dxc--dx-cluster)** — [page by page](manual/en/dxc.md)
  · [4.1 Connecting](#41-connecting)
  · [4.2 The spot table](#42-the-spot-table)
  · [4.3 Filters](#43-filters)
@@ -58,7 +63,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [4.6 Feeding the spots to a rotator's map](#46-feeding-the-spots-to-a-rotators-map)
  · [4.7 VOACAP — propagation from a spot's country](#47-voacap--propagation-from-a-spots-country)
 
-**[5. DATA — JS8Call over ICOM-LAN](#5-data--js8call-over-icom-lan)**
+**[5. DATA — JS8Call over ICOM-LAN](#5-data--js8call-over-icom-lan)** — [page by page](manual/en/data-js8call.md)
  · [5.1 What the page is](#51-what-the-page-is)
  · [5.2 Header: radio, frequency, power, session](#52-header-radio-frequency-power-session)
  · [5.3 Waterfall](#53-waterfall)
@@ -79,7 +84,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [5.18 Logging JS8 QSOs](#518-logging-js8-qsos)
  · [5.19 Troubleshooting](#519-troubleshooting)
 
-**[6. DATA — RTTY-ICOM](#6-data--rtty-icom)**
+**[6. DATA — RTTY-ICOM](#6-data--rtty-icom)** — [page by page](manual/en/data-rtty.md)
  · [6.1 What the page is](#61-what-the-page-is)
  · [6.2 Header: frequency, CAL PLAN, mode, power, session](#62-header-frequency-cal-plan-mode-power-session)
  · [6.3 Waterfall and live spectrum](#63-waterfall-and-live-spectrum)
@@ -88,7 +93,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [6.6 SETTINGS](#66-settings)
  · [6.7 What the page takes from the radio](#67-what-the-page-takes-from-the-radio)
 
-**[6b. DATA — JTTY](#6b-data--jtty)**
+**[6b. DATA — JTTY](#6b-data--jtty)** — [page by page](manual/en/data-jtty.md)
  · [6b.1 What the mode and the page are](#6b1-what-the-mode-and-the-page-are)
  · [6b.2 Header](#6b2-header)
  · [6b.3 Waterfall](#6b3-waterfall)
@@ -96,7 +101,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [6b.5 TX — sending](#6b5-tx--sending)
  · [6b.6 SETTINGS](#6b6-settings)
 
-**[7. DATA — WSPR](#7-data--wspr)**
+**[7. DATA — WSPR](#7-data--wspr)** — [page by page](manual/en/data-wspr.md)
  · [7.1 What the beacon does](#71-what-the-beacon-does)
  · [7.2 Starting and stopping](#72-starting-and-stopping)
  · [7.3 Power](#73-power)
@@ -108,7 +113,7 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [7.9 Radio setup help](#79-radio-setup-help)
  · [7.10 Receiving and RX SPOTS](#710-receiving-and-rx-spots)
 
-**[8. DATA — Mercury file transfer](#8-data--mercury-file-transfer)**
+**[8. DATA — Mercury file transfer](#8-data--mercury-file-transfer)** — [page by page](manual/en/data-mercury.md)
  · [8.1 What Mercury does](#81-what-mercury-does)
  · [8.2 Header: radio, timetable and CAL PLAN](#82-header-radio-timetable-and-cal-plan)
  · [8.3 Waterfall](#83-waterfall)
@@ -118,7 +123,11 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [8.7 A transfer running elsewhere](#87-a-transfer-running-elsewhere)
  · [8.8 SETTINGS](#88-settings)
 
-**[9. SETUP](#9-setup)**
+**[8b. DATA — OHF](#8b-data--ohf)** — [page by page](manual/en/data-ohf.md)
+
+**[8c. WATCH — the data pages from another browser](#8c-watch--the-data-pages-from-another-browser)** — [page by page](manual/en/watch.md)
+
+**[9. SETUP](#9-setup)** — [page by page](manual/en/setup.md)
  · [9.1 WiFi](#91-wifi)
  · [9.2 Identity](#92-identity)
  · [9.3 Radio](#93-radio)
@@ -132,14 +141,14 @@ how to get firmware onto it, see [HARDWARE.md](HARDWARE.md); for building from s
  · [9.11 Web server](#911-web-server)
  · [9.12 Remote access](#912-remote-access)
 
-**[10. LOGSYNC](#10-logsync)**
+**[10. LOGSYNC](#10-logsync)** — [page by page](manual/en/logsync.md)
  · [10.1 Where your QSOs live](#101-where-your-qsos-live)
  · [10.2 Pairing and syncing](#102-pairing-and-syncing)
  · [10.3 Sync status](#103-sync-status)
  · [10.4 Backup and restore](#104-backup-and-restore)
  · [10.5 Importing ADIF, Cabrillo and EDI](#105-importing-adif-cabrillo-and-edi)
 
-**[11. BD — band decoder](#11-bd--band-decoder)**
+**[11. BD — band decoder](#11-bd--band-decoder)** — [page by page](manual/en/bd.md)
 
 **[12. Transmit safety](#12-transmit-safety)**
 
@@ -561,9 +570,12 @@ of the address the second row says `UPDATE 45%` during an update from the web, `
 still show on the second row; the Pi's state comes back two seconds after the transmission.
 The item appears in the menu once WIFILT has seen local-trx; it needs OI3 firmware 20261112 or
 newer, which the update from the web brings by itself (below). Details: the OI3 README,
-section *RPI status*; the TrxNet topic `/wl-host`, INTEGRATION.md §7.4.
+section *RPI status*; the TrxNet topic `/wl-host`, INTEGRATION.md §7.4. Page by page, with
+photos of the display: [manual/en/oi3-lcd.md](manual/en/oi3-lcd.md).
 
 ### 1.8 Updating from the web (PC and Raspberry Pi)
+
+*Page by page, with numbered screenshots: [manual/en/update.md](manual/en/update.md) · [česky](manual/cs/update.md)*
 
 An installed desktop build updates itself from its own web interface. The machine looks for a
 new build after every boot and then twice a day. When it finds one, the revision at the right
@@ -995,6 +1007,8 @@ The one that can be lost is the log, and it can only be lost by the browser. Bac
 ---
 
 ## 3. QRPLog
+
+*Page by page, with numbered screenshots: [manual/en/qrplog.md](manual/en/qrplog.md) · [česky](manual/cs/qrplog.md)*
 
 **`/log`**
 
@@ -2198,6 +2212,8 @@ exported. On a layout where `+` sits on the `1` key — the Czech one, for insta
 
 ## 4. DXC — DX cluster
 
+*Page by page, with numbered screenshots: [manual/en/dxc.md](manual/en/dxc.md) · [česky](manual/cs/dxc.md)*
+
 **`/dxc.html`** — from every page except QRPLog this opens in its own 600×750 window, so it
 can sit beside the log. In QRPLog the **DXC** tab instead splits the page and puts the
 cluster in its left half, which is where a clicked spot can hand over the keyboard as well
@@ -2433,6 +2449,8 @@ ESP32 board have no VOACAP: the board could neither hold nor run it, and there i
 ---
 
 ## 5. DATA — JS8Call over ICOM-LAN
+
+*Page by page, with numbered screenshots: [manual/en/data-js8call.md](manual/en/data-js8call.md) · [česky](manual/cs/data-js8call.md)*
 
 **`/data`** — the **JS8Call-ICOM** tab of the DATA page.
 
@@ -3611,6 +3629,8 @@ After logging, the button turns into **VIEW LOG** and opens the logbook in a new
 
 ## 6. DATA — RTTY-ICOM
 
+*Page by page, with numbered screenshots: [manual/en/data-rtty.md](manual/en/data-rtty.md) · [česky](manual/cs/data-rtty.md)*
+
 **`/rtty.html`** — the **RTTY-ICOM** tab of the DATA page.
 
 ![RTTY-ICOM](img/rtty.png)
@@ -3885,6 +3905,8 @@ makes no sense — the sync is simply skipped and the settings stand as they are
 
 ## 6b. DATA — JTTY
 
+*Page by page, with numbered screenshots: [manual/en/data-jtty.md](manual/en/data-jtty.md) · [česky](manual/cs/data-jtty.md)*
+
 **`/jtty.html`** — the **JTTY** tab of the DATA page.
 
 ### 6b.1 What the mode and the page are
@@ -3982,6 +4004,8 @@ SUBMODE=JTTY`.
 ---
 
 ## 7. DATA — WSPR
+
+*Page by page, with numbered screenshots: [manual/en/data-wspr.md](manual/en/data-wspr.md) · [česky](manual/cs/data-wspr.md)*
 
 **`/wspr.html`** — the **WSPR** tab of the DATA page.
 
@@ -4415,6 +4439,8 @@ clock more than a second off GPS gets a warning instead, because the correction 
 
 ## 8. DATA — Mercury file transfer
 
+*Page by page, with numbered screenshots: [manual/en/data-mercury.md](manual/en/data-mercury.md) · [česky](manual/cs/data-mercury.md)*
+
 **`/mercury.html`** — the **Mercury** tab of the DATA page.
 
 ### 8.1 What Mercury does
@@ -4549,7 +4575,38 @@ into the fields but does not save them until SAVE is pressed.
 
 ---
 
+## 8b. DATA — OHF
+
+**`/ohf.html`** — the **OHF** tab of the DATA page. It is described page by page, with numbered
+screenshots, a quick guide and pictures from a real link:
+**[manual/en/data-ohf.md](manual/en/data-ohf.md)** · [česky](manual/cs/data-ohf.md).
+
+OHF is open-hf-2800 by NT7S ([section 1.2](#12-standing-on-other-peoples-work)): an HF data
+modem whose speed adapts in steps called gears, from 80 b/s in 500 Hz to about 10 kb/s in
+2.8 kHz. The page calls CQ and sends datagrams and chat without a link; it sets up a **link**
+for reliable chat and files; it works **Rapid QSO** on 500 Hz for POTA, SOTA and contests,
+logged to QRPLog's **OHF** log; and it carries **Winlink e-mail** (PAT MAIL) over a link. It
+needs a radio on ICOM-LAN in **USB-D** and holds the same single-operator session as the other
+DATA tabs ([section 12](#12-transmit-safety)). It runs on the ESP32 and on a PC or Raspberry Pi.
+
+---
+
+## 8c. WATCH — the data pages from another browser
+
+**`/watch.html`** — PC and Raspberry Pi builds only. It is described page by page:
+**[manual/en/watch.md](manual/en/watch.md)** · [česky](manual/cs/watch.md).
+
+While one browser holds the session and operates a DATA page, up to 8 other browsers can follow
+it here: decoded traffic, stations, transfer state and, if allowed, the waterfall and the
+receive audio. A viewer cannot transmit, tune or take the radio over. It is switched on in
+SETUP → Web server, and the *held elsewhere* card of the DATA pages offers **WATCH WITHOUT
+TAKING OVER**.
+
+---
+
 ## 9. SETUP
+
+*Page by page, with numbered screenshots: [manual/en/setup.md](manual/en/setup.md) · [česky](manual/cs/setup.md)*
 
 **`/setup`**
 
@@ -4972,6 +5029,8 @@ answer. Both lead here.
 
 ## 10. LOGSYNC
 
+*Page by page, with numbered screenshots: [manual/en/logsync.md](manual/en/logsync.md) · [česky](manual/cs/logsync.md)*
+
 **`/datasync`** — opened from **SETUP → LOGSYNC**; it has no tab of its own in the top bar.
 Everyday sync and backup is GIT LOG SYNC ([section 3.15](#git-log-sync)); LOGSYNC stays for
 the backup file, import and syncing two devices directly.
@@ -5066,6 +5125,8 @@ The importer reports progress and finishes with **Done ✓**, or offers **Retry*
 
 ## 11. BD — band decoder
 
+*Page by page, with numbered screenshots: [manual/en/bd.md](manual/en/bd.md) · [česky](manual/cs/bd.md)*
+
 **`/bd`**
 
 The **BD** tab is hidden unless the interface is a RemoteQTH board of **hardware revision 04
@@ -5139,12 +5200,13 @@ at that moment. They are gathered here so nothing is a surprise.
 | **JS8 SEND LATER** | may transmit a deferred message at any time, without you present |
 | **TUNE** on either DATA page | keys a modulated carrier until its watchdog stops it |
 | **Mercury** | keys for as long as a transfer or a CQ round takes |
+| **OHF** | keys for every burst of a link, datagram, Rapid QSO or mail exchange. On its own, while **Accept links** is on (the default), it takes an incoming link and answers acknowledgement requests; during a link it sends station ID frames; with **Beacon** set it sends a beacon on a clear channel. *Enable radio TX* does not govern it: **TX HOLD** in its header stops all of it ([page by page](manual/en/data-ohf.md#the-radio-bar)) |
 | **RTTY-ICOM** | keys when you press Enter in its composer — as FSK, or as AFSK audio, depending on the radio's mode ([section 6.1](#61-what-the-page-is)) |
 | **QRPLog macros** | key CW or RTTY when you press Enter — including through the RTTY palette in a data mode ([section 3.5](#35-cw-and-rtty-macros)) |
 | **PA — TUNE** | starts the amplifier's own tuning cycle ([section 3.14](#314-pa--the-linear-amplifier)) |
 
 **One radio, one operator.** The interface has exactly one audio link to the transceiver, so
-**JS8Call-ICOM, RTTY-ICOM, JTTY, WSPR and Mercury cannot run at the same time** — and neither
+**JS8Call-ICOM, RTTY-ICOM, JTTY, WSPR, Mercury and OHF cannot run at the same time** — and neither
 can the RTTY palette in QRPLog, which is a full holder of that same session. Opening a second
 one shows *The radio is driven from somewhere else*, says where, and offers **TAKE THE SESSION
 OVER HERE**. Nothing ever takes the session on its own, not even a page restoring itself after

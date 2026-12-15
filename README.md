@@ -148,8 +148,9 @@ settings. Start at [SOFTWARE.md § 2](SOFTWARE.md#2-first-run).
 - **[User manual, page by page](manual/README.md)** — every page of the web interface and the
   OI3 LCD menu, with numbered screenshots, in English and Czech
   ([en](manual/en/README.md) · [cs](manual/cs/README.md)).
-- **[SOFTWARE.md](SOFTWARE.md)** — the web interface: first run, QRPLog, DXC, JS8Call,
-  RTTY-ICOM, the WSPR beacon, Mercury file transfer, SETUP, LOGSYNC and the band decoder.
+- **[SOFTWARE.md](SOFTWARE.md)** — the web interface in full: first run, QRPLog, DXC, JS8Call,
+  RTTY-ICOM, JTTY, the WSPR beacon, Mercury file transfer, SETUP, LOGSYNC and the band decoder,
+  each chapter linked to its page in the manual above. OHF and WATCH are in that manual only.
 - **[HARDWARE.md](HARDWARE.md)** — the ESP32 and the RemoteQTH interface board: which radios
   work, flashing, connectors, Status LED, schematic and 3D-printed case — and, for the
   Linux/Raspberry Pi/Windows route that needs none of it,
