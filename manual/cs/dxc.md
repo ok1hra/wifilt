@@ -21,7 +21,8 @@ okně 600×750, aby mohl stát vedle deníku; v QRPLogu stejná záložka strán
 5. **Spotter** — kdo spot poslal (při potlačení opakování skimmer, který stanici slyšel
    nejlépe). Záhlaví: [filtr kontinentu spottera](#filtr-kontinentu-spottera).
 6. **Type** — `CQ`, `DE` nebo prázdné. Záhlaví: [filtr typu](#filtr-typu).
-7. **Mode** — `CW`, `RTTY`, `FT8`… ze spotu. Záhlaví: [filtr druhu provozu](#filtr-druhu-provozu).
+7. **Mode** — `CW`, `RTTY`, `FT8`… ze spotu; buňka datového módu je podbarvená jeho barvou jako
+   v DX clusteru IonoSpotteru (CW a BEACON bez barvy). Záhlaví: [filtr druhu provozu](#filtr-druhu-provozu).
 8. **dB** — report jako malý sloupec. Záhlaví: [filtr dB](#filtr-db).
 9. **×** — kolik spotů řádek zastupuje. Záhlaví: [potlačení opakování](#potlačení-opakování-).
 10. **WPM** — rychlost CW, u RTTY baudy.
@@ -115,7 +116,7 @@ příchodu, společné pro obě instance.
 
 ![Filtr druhu provozu](../img/dxc-filter-mode.png)
 
-`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `JT65`, `JT9`, `BEACON`, *other / unknown*. Nevyhovující
+`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `OHF`, `JT65`, `JT9`, `BEACON`, *other / unknown*. Nevyhovující
 spoty **zahazuje** už při příchodu — s filtrem na RTTY drží seznam 500 RTTY spotů. *Other /
 unknown* nechte zaškrtnuté: většina spotů z lidského clusteru druh provozu neuvádí. Bublina
 tlačítka ukazuje, kolik spotů bylo od **Clear** zahozeno.

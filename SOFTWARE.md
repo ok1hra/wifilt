@@ -2239,7 +2239,7 @@ that only one DXC window could be open at a time.
 | **km** | distance from your locator, with an arrow rotated to the bearing |
 | **Spotter** | who posted it — with repeat suppression on, whichever skimmer heard it *best* |
 | **Type** | `CQ`, `DE`, or blank |
-| **Mode** | `CW`, `RTTY`, `FT8`, `PSK63`… — taken from the spot itself, blank when the cluster did not say |
+| **Mode** | `CW`, `RTTY`, `FT8`, `PSK63`… — taken from the spot itself, blank when the cluster did not say. A data mode's cell is tinted in its colour, IonoSpotter's palette (RTTY orange, FT8 violet, FT4 green, JS8 gold, WSPR red, JTTY teal, OHF yellow-green; PSK pink, JT65/JT9 blue); CW, BEACON and blank stay plain, and a worked (gray) row loses the tint |
 | **dB** | signal report, drawn as a small bar — with repeat suppression on, the best report received |
 | **×** | how many spots this one row stands for; blank when it stands for a single spot. Its header is the repeat-suppression button |
 | **WPM** | keying speed — words per minute for CW, bauds for RTTY; the *Mode* column says which |
@@ -2288,7 +2288,7 @@ by the list's own age limit first.
 | **DX** | free text, or a JavaScript regular expression when **Regex** is ticked (case-insensitive); **Clear** resets it. **Careful:** ticking Regex on an *empty* field pre-loads a ready-made expression rather than matching everything, and the filter persists in this browser until you clear it. The header button marks itself as filtering, but you have to open the menu to see what the expression actually is — so check it before deciding a band is dead. |
 | **km** | a minimum and maximum distance, `0 – 20 000 km`, with a reset |
 | **Type** | `CQ`, `DE`, `EMPTY` checkboxes |
-| **Mode** | `CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `JT65`, `JT9`, `BEACON` and *other / unknown* checkboxes. Discards on arrival — see above. *Other / unknown* covers every spot whose mode the cluster did not state, which on a human cluster is most of them, so leave it ticked unless you mean to throw those away |
+| **Mode** | `CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `OHF`, `JT65`, `JT9`, `BEACON` and *other / unknown* checkboxes. Discards on arrival — see above. *Other / unknown* covers every spot whose mode the cluster did not state, which on a human cluster is most of them, so leave it ticked unless you mean to throw those away |
 | **×** | **Suppress repeated spots** (on by default), the silence in minutes before a repeat counts as a new appearance (`1 – 60`, default `10`), and **Also merge busted callsigns**. That last one is **off** by default and should stay off unless the manglings bother you: skimmers mis-copy callsigns, so one station can appear as `VE3IDS`, `VE3ID` and `VE3INS` at once, and merging anything one character away from an established row cleans that up — but `EC5W` and `EC5K` are also one character apart and both are real, so on a shared frequency it can absorb a genuinely different station |
 | **dB** | a minimum and maximum, `−30 – 100 dB`, with a reset |
 

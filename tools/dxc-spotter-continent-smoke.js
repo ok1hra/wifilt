@@ -51,9 +51,9 @@ function clusterPush(line) {
 }
 
 const hmUtc = at => String(at.getUTCHours()).padStart(2, "0") + String(at.getUTCMinutes()).padStart(2, "0");
-const spotLine = (spotter, khz, call) =>
+const spotLine = (spotter, khz, call, mode = "CW") =>
   ("DX de " + spotter + ":").padEnd(18) + khz.toFixed(1).padStart(8) + "  " + call.padEnd(13)
-  + "CW    20 dB  25 WPM  CQ      " + hmUtc(new Date()) + "Z";
+  + (mode + " ").padEnd(6) + "20 dB  25 WPM  CQ      " + hmUtc(new Date()) + "Z";
 
 // ── Fixture ──────────────────────────────────────────────────────────────────
 
@@ -228,7 +228,7 @@ async function run() {
     m.querySelector('input[data-mode-filter="JS8"]').click(); const openAfterTick = m.classList.contains('on');
     m.querySelector('input[data-mode-filter="JS8"]').click(); b.click();
     return {names: names.join(','), openAfterTick, closed: !m.classList.contains('on')}; })()`);
-  check("mode menu: JS8, WSPR and JTTY (ionospotter's modes) are listed", /FT4,JS8,WSPR,JTTY/.test(modeMenu.names), modeMenu.names);
+  check("mode menu: JS8, WSPR, JTTY and OHF (ionospotter's modes) are listed", /FT4,JS8,WSPR,JTTY,OHF/.test(modeMenu.names), modeMenu.names);
   check("mode menu: stays open after a tick, closes on its button", modeMenu.openAfterTick && modeMenu.closed, JSON.stringify(modeMenu));
   check("label: three kept reads 'Spotter 3', active", (await label(W)) === "Spotter 3" && await active(W), await label(W));
   await until(`${D(E)}.getElementById('spotterFilterBtn').textContent === 'Spotter 3'`, 3000, "the pane to adopt").catch(() => {});
@@ -326,6 +326,19 @@ async function run() {
   await send("Page.reload");
   await bothReady();
   check("reload: the policy survives", (await conts(E)) === "EU" && (await label(E)) === "EU", await conts(E));
+
+  // 11. A data mode's cell in its colour, as in ionospotter's DX cluster; CW plain.
+  const tinted = [["RTTY", "M1RT", "mc-rtty", "rgba(255, 152, 56, 0.8)"], ["FT8", "M2FT", "mc-ft8", "rgba(164, 107, 255, 0.8)"],
+                  ["OHF", "M3OH", "mc-ohf", "rgba(159, 191, 42, 0.8)"], ["BPSK31", "M4PS", "mc-psk", "rgba(255, 111, 181, 0.8)"],
+                  ["CW", "M5CW", "", "rgba(0, 0, 0, 0)"]];
+  tinted.forEach(([mode, call], i) => clusterPush(spotLine("DK8NE-#", 7030 + i, call, mode)));
+  await until(`!!${D(W)}.querySelector('#body tr[data-dx="M5CW"]')`, 5000, "the mode spots");
+  for (const [mode, call, cls, bg] of tinted) {
+    const got = await evaluate(`(() => { const td = ${D(W)}.querySelector('#body tr[data-dx=${JSON.stringify(call)}] td.c-mode');
+      const cs = getComputedStyle(td); return {text: td.textContent, cls: td.className, bg: cs.backgroundColor, w: cs.fontWeight}; })()`);
+    const ok = got.text === mode && (cls ? got.cls.split(" ").includes(cls) && got.w === "700" : !/\bmc\b/.test(got.cls)) && got.bg === bg;
+    check(`mode cell: ${mode} ${cls ? "tinted (" + cls + ")" : "plain"}`, ok, JSON.stringify(got));
+  }
   await evaluate("(localStorage.clear(), true)");
 }
 

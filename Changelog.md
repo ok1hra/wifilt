@@ -11,6 +11,16 @@ published.
 
 ## Working tree — not committed
 
+**DXC: a data mode's Mode cell in its colour; OHF spots.**
+
+* DXC: the Mode cell of a data mode is tinted in its colour, as IonoSpotter's DX cluster shows
+  it (its palette at 80 %, dark bold text): RTTY, FT8, FT4, JS8, WSPR, JTTY, OHF, and PSK and
+  JT65/JT9 in hues IonoSpotter does not use. CW, BEACON and other stay plain; a worked row
+  (Dupe: Show gray) loses the tint.
+* DXC: **OHF** is a mode of its own (IonoSpotter spots it on its telnet feed): it leaves Info
+  for the Mode column and has its box in the Mode filter, on by default.
+  `tools/dxc-spotter-continent-smoke.js` checks both (33 checks).
+
 **QRPLog: CW palette with DeepCW; the two RTTY decoders on their own switches.**
 
 * QRPLog (PC, Raspberry Pi, Windows): a **CW** button before TRX1 in CW / CW-R opens a palette

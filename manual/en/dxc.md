@@ -23,7 +23,8 @@ The DX cluster client. From every page except QRPLog the **DXC** tab opens it in
 5. **Spotter** — who posted the spot (with repeat suppression: the skimmer that heard it best).
    Header: the [spotter continent filter](#spotter-continent-filter).
 6. **Type** — `CQ`, `DE` or blank. Header: the [type filter](#type-filter).
-7. **Mode** — `CW`, `RTTY`, `FT8`… from the spot itself. Header: the [mode filter](#mode-filter).
+7. **Mode** — `CW`, `RTTY`, `FT8`… from the spot itself; a data mode's cell is tinted in its
+   colour, as in IonoSpotter's DX cluster (CW and BEACON stay plain). Header: the [mode filter](#mode-filter).
 8. **dB** — the signal report as a small bar. Header: the [dB filter](#db-filter).
 9. **×** — how many spots this row stands for. Header: [repeat suppression](#repeat-suppression-).
 10. **WPM** — CW speed, or bauds for RTTY.
@@ -117,7 +118,7 @@ arrival, shared between instances.
 
 ![Mode filter](../img/dxc-filter-mode.png)
 
-`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `JT65`, `JT9`, `BEACON`, *other / unknown*. **Discards**
+`CW`, `RTTY`, `PSK`, `FT8`, `FT4`, `JS8`, `WSPR`, `JTTY`, `OHF`, `JT65`, `JT9`, `BEACON`, *other / unknown*. **Discards**
 non-matching spots on arrival — filtered to RTTY the list holds 500 RTTY spots. Leave *other /
 unknown* ticked unless you mean it: most spots of a human cluster do not state a mode. The
 button's tooltip says how many spots were discarded since **Clear**.
