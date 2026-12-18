@@ -37,7 +37,7 @@
     "qsoSummary", "ohfQsoProfile", "ohfQsoRef", "ohfQsoExch", "ohfQsoGear", "ohfQsoStructured", "ohfQsoQueue", "ohfQsoQueueEmpty",
     "ohfQsoActive", "ohfQsoActiveSaid", "ohfQsoCq", "ohfQsoAnswer", "ohfQsoTu", "ohfQsoTuNext", "ohfQsoRepeat", "ohfQsoCancel",
     "ohfQsoLast", "ohfQsoLogged", "ohfQsoViewLog", "ohfQsoAdif",
-    "filesSummary", "ohfFileInput", "ohfFileSend", "ohfFileTx", "ohfInbox",
+    "filesSummary", "ohfFileInput", "ohfFileSend", "ohfFileTx", "ohfFileTxStop", "ohfFileRxStop", "ohfInbox",
     "ohfSettingsSection", "settingsSummary",
     "ohfRfPowerField", "ohfRfPercent", "ohfRfPercentWatts", "ohfRfPercentSet", "ohfRfPercentState",
     "ohfNarrowOnly", "ohfSlot", "ohfDgramGear", "ohfBeaconMin", "ohfBeaconNarrow", "ohfCaps",
@@ -522,6 +522,7 @@
       renderChat();
     };
     on.streamData = (sid, off, chunk, fin) => onStreamData(sid, off, chunk, fin);
+    on.streamAbort = (sid, side, by) => onStreamAbort(sid, side, by);
     on.beaconRx = e => txLog(`BEACON ${e.src} ${e.txGrid || ""} ${e.txPwrDbm != null ? e.txPwrDbm + " dBm" : ""} ${e.capsNames.join(" ")} SNR ${e.snrDb} dB`, "rx");
     on.rxFrame = (frame, _rx, _toUs) => {
       if (frame.ftype === OhfL2.FT.ID_FRAME && frame.meta && frame.meta.id) chatSys(`${OhfL2.formatAddress(frame.src)}: ${frame.meta.id}`);
@@ -627,6 +628,20 @@
     const port = e.streamId === STREAM.RAW_CQ ? "" : (Object.keys(STREAM).find(k => STREAM[k] === e.streamId) || e.streamId);
     chatPush({kind: "rx", from: e.src, to: e.dst, text, toMe: e.addressedToUs,
       meta: `${e.gear}${e.narrow ? "@" + Math.round(e.carrierHz) : ""} ${Math.round(e.snrDb)} dB${port ? " " + port : ""}${e.harqCombined ? " HARQ" : ""}`});
+  }
+
+  // v0.5.3: a file transfer stopped by either side, the link up
+  function onStreamAbort(sid, side, by) {
+    if (sid !== STREAM.FILE) return;
+    const peer = engine && engine.peerAddr ? OhfL2.formatAddress(engine.peerAddr) : "peer";
+    if (side === "rx") fileRx.abort(by === "peer" ? `aborted by ${peer}` : "aborted here", peer);
+    else if (fileTx) { chatSys(`File ${fileTx.name} not sent: ${by === "peer" ? "aborted by " + peer : "aborted here"}`); fileTx = null; }
+    renderFiles();
+  }
+  function stopFile(side) {
+    if (!engine) return;
+    try { engine.abortStream(STREAM.FILE, side); }
+    catch (error) { chatSys(`File not stopped: ${error.message || error}`); }
   }
 
   function onStreamData(sid, off, chunk, fin) {
@@ -751,7 +766,7 @@
     let status = null, heard = [];
     try { if (engine) { status = engine.getStatus(); heard = engine.getHeard(3600); } } catch (_e) { /* report what there is */ }
     return {
-      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "915d5743621726341113b814d5b69e89ad726d41",
+      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "c1f4a3df25d26b20d1cae2ab399588998aa36ea7",
       page: location.pathname, userAgent: navigator.userAgent,
       station: {call: state.myCall, grid: state.myGrid},
       radio: {model: liveRadioModel() || null, frequencyHz: state.radio.frequency || null, mode: state.radio.mode || null,
@@ -959,6 +974,10 @@
       inbox.unshift({name: ev.name, size: ev.size, ok: ev.shaOk && ev.complete, from: ev.peer, url, t: utcHm()});
       chatSys(`File ${ev.name} (${ev.size} B) from ${ev.peer}: ${ev.shaOk ? "SHA-256 OK" : "SHA-256 MISMATCH"}`);
     } else if (ev.phase === "error") { fileRxCurrent = null; chatSys(`File from ${ev.peer} failed: ${ev.reason}`); }
+    else if (ev.phase === "aborted") {
+      fileRxCurrent = null;
+      chatSys(`File ${ev.name}${ev.peer ? " from " + ev.peer : ""} ${ev.reason}${ev.size != null ? ` at ${ev.received}/${ev.size} B` : ""}`);
+    }
     renderFiles();
   });
   let fileTx = null;   // {name, total, startAcked}
@@ -988,6 +1007,10 @@
       dom.ohfFileTx.textContent = `${fileTx.name}: ${pct} % acknowledged`;
       if (pct >= 100) fileTx = null;
     } else dom.ohfFileTx.textContent = "";
+    // stopping a transfer keeps the link: only towards a peer that understands it (v0.5.3+)
+    const canStop = Boolean(linked && engine.peerCanAbort());
+    dom.ohfFileTxStop.hidden = !(fileTx && canStop);
+    dom.ohfFileRxStop.hidden = !(fileRxCurrent && canStop);
     const rows = [];
     if (fileRxCurrent) rows.push(`<div class="item">⇣ ${escapeHtml(fileRxCurrent.name)} <progress max="${fileRxCurrent.size || 1}" value="${fileRxCurrent.received}"></progress> ${fileRxCurrent.received}/${fileRxCurrent.size} B from ${escapeHtml(fileRxCurrent.from || "")}</div>`);
     for (const it of inbox) rows.push(`<div class="item${it.ok ? "" : " bad"}">${it.t} <a href="${it.url}" download="${escapeHtml(it.name)}">${escapeHtml(it.name)}</a> ${it.size} B from ${escapeHtml(it.from || "")} ${it.ok ? "✓" : "SHA-256 mismatch"}</div>`);
@@ -1360,6 +1383,8 @@
 
     dom.ohfFileInput.addEventListener("change", renderFiles);
     dom.ohfFileSend.addEventListener("click", () => { sendFile().catch(error => chatSys(`File not sent: ${error.message || error}`)); });
+    dom.ohfFileTxStop.addEventListener("click", () => stopFile("tx"));
+    dom.ohfFileRxStop.addEventListener("click", () => stopFile("rx"));
 
     dom.ohfNarrowOnly.addEventListener("change", () => {
       if (engine && engine.state !== "IDLE") { dom.ohfNarrowOnly.checked = settings.narrowOnly; chatSys("Close the link before changing the width."); return; }

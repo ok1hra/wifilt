@@ -4,7 +4,9 @@
 //     written by tools/ohf-export-vectors.py from the pinned open-hf-2800 checkout);
 //  2. JS TX -> AWGN + CFO -> JS RX loopback for every gear;
 //  3. the streaming multi-slot detector finds and frames bursts in 20 ms chunks;
-//  4. IR-HARQ: a too-noisy RV0 fails, RV1 repair decodes from the combined soft buffer.
+//  4. IR-HARQ: a too-noisy RV0 fails, RV1 repair decodes from the combined soft buffer;
+//  5. v0.5.3's narrow UW channel estimate (upstream's own test): the SNR without the LS
+//     noise's bias, the empty taps shrunk, two real paths kept.
 // Synthetic signals only (seeded PRNG), never real audio.
 "use strict";
 const path = require("path");
@@ -126,6 +128,47 @@ if (want("harq")) {
     combined = r1;
   }
   check("harq rv0+rv1 combined decode", combined && combined.payloadOk && combined.harqCombined, combined ? "rv " + combined.rv + " ok " + combined.payloadOk + " next " + combined.nextRvNeeded : "no failing rv0 (" + firstOk + ")");
+}
+
+// 5. narrow UW estimate (upstream 57656a8: bench/tests/test_wave3_l1_v2.py, equalizer.rs):
+// 16-symbol UW + 24 BPSK symbols a block through a fixed CIR + AWGN
+if (want("narrow-uw")) {
+  const nBlocks = 24, nData = 24, nUw = 16, lPre = 2, lPost = 3, nTaps = lPre + lPost + 1;
+  const stream = (taps, snrDb) => {
+    const uw = C.zadoffChu(nUw, C.ZC_ROOT), n = nUw + nBlocks * (nData + nUw);
+    const tr = new Float64Array(n), ti = new Float64Array(n);
+    let p = 0;
+    for (let i = 0; i < nUw; i++, p++) { tr[p] = uw.re[i]; ti[p] = uw.im[i]; }
+    for (let b = 0; b < nBlocks; b++) {
+      for (let i = 0; i < nData; i++, p++) tr[p] = rnd() < 0.5 ? -1 : 1;
+      for (let i = 0; i < nUw; i++, p++) { tr[p] = uw.re[i]; ti[p] = uw.im[i]; }
+    }
+    const rx = {re: new Float64Array(n), im: new Float64Array(n)};
+    let pw = 0;
+    for (const [lag, hr, hi] of taps) {
+      pw += hr * hr + hi * hi;
+      for (let i = lag; i < n; i++) { rx.re[i] += hr * tr[i - lag] - hi * ti[i - lag]; rx.im[i] += hr * ti[i - lag] + hi * tr[i - lag]; }
+    }
+    const sd = Math.sqrt(pw / Math.pow(10, snrDb / 10) / 2);
+    for (let i = 0; i < n; i++) { rx.re[i] += sd * gauss(); rx.im[i] += sd * gauss(); }
+    return rx;
+  };
+  const tapPower = e => e.hUws.map(h => Array.from({length: nTaps}, (_, t) => h.re[t] * h.re[t] + h.im[t] * h.im[t]));
+  let snrSum = 0, mainP = 0, sideP = 0;
+  for (let s = 0; s < 16; s++) {
+    const e = D.estimateUwCirs(stream([[0, 1, 0]], 2.0), nBlocks, nData, nUw, lPre, lPost);
+    snrSum += e.snrDb;
+    for (const row of tapPower(e)) row.forEach((v, t) => { if (t === lPre) mainP += v; else sideP += v; });
+  }
+  const mean = snrSum / 16, sideRel = sideP / (nTaps - 1) / Math.max(mainP, 1e-12);
+  check("narrow UW: +2 dB AWGN's SNR unbiased (±1 dB)", Math.abs(mean - 2.0) < 1.0, mean.toFixed(2) + " dB");
+  check("narrow UW: the empty taps shrunk (< 3 % of the main one)", sideRel < 0.03, sideRel.toFixed(4));
+  const e2 = D.estimateUwCirs(stream([[0, Math.SQRT1_2, 0], [2, 0, Math.SQRT1_2]], 10.0), nBlocks, nData, nUw, lPre, lPost);
+  const avg = new Array(nTaps).fill(0);
+  for (const row of tapPower(e2)) row.forEach((v, t) => { avg[t] += v / (nBlocks + 1); });
+  check("narrow UW: two paths kept, the other four taps shrunk",
+    avg[2] > 0.35 && avg[4] > 0.35 && [0, 1, 3, 5].every(t => avg[t] < 0.02), avg.map(v => v.toFixed(3)).join(" "));
+  log("narrow UW: mean SNR", mean.toFixed(2), "side", sideRel.toFixed(4), "taps", avg.map(v => v.toFixed(3)).join(" "));
 }
 
 console.log(pass + "/" + (pass + fail) + " checks passed (" + ((Date.now() - t0) / 1000).toFixed(1) + " s)");

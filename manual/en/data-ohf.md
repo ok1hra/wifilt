@@ -7,7 +7,7 @@ NT7S, MIT licence): an open HF data modem for a 2.8 kHz SSB channel. Bursts are 
 a frequency-domain equaliser and LDPC coding; repeats are combined (incremental redundancy), and
 the link adapts its speed in steps called **gears** — about 80 b/s on the most robust to
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
-is clear. It is bit-compatible with open-hf-2800 v0.5.2-beta.3 (commit `915d574`) and is tested
+is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`) and is tested
 against both the upstream Python daemon and the Rust `ohf-modemd`, so a WIFILT station works
 stations running either. The author explains the design in
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -101,6 +101,10 @@ The same link at OK4DC, the station that was called: **1** CONNECTED, with the c
 3. The other station sees the file in FILES with a ✓ when the SHA-256 matches; a click downloads
    it.
 4. Big files want a good signal: G1 is 600 b/s, G4–G5 around 2–2.6 kb/s.
+5. **STOP** beside the progress stops sending, **STOP RECEIVING** under the files stops a file
+   coming in. The link stays up and the next file arrives whole. Both stations need open-hf-2800
+   v0.5.3 or later (or this WIFILT); towards an older one the buttons stay hidden — DISCONNECT
+   instead.
 
 ![Sending a file](../img/ohf-guide-file.png)
 
@@ -304,6 +308,8 @@ Short exchanges on a 500 Hz slot, for POTA/SOTA activations and contests: one bu
    other end checks it with SHA-256.
 3. **Received files** — name, size, sender, ✓ when the checksum matches; click to download. They
    stay in the tab until it is closed.
+4. **STOP** (sending) and **STOP RECEIVING** (a file coming in) — end that one transfer; the link
+   stays up. Shown only while the other station can do it too (open-hf-2800 v0.5.3 or later).
 
 ### PAT MAIL
 

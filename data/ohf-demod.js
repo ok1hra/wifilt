@@ -1,5 +1,5 @@
 // OHF receiver: blind UW-SC-FDE demodulator + streaming burst detector of
-// open-hf-2800 (NT7S, MIT), ported from upstream commit 5ae4fb7, receiver fixes from v0.5.2-beta.3:
+// open-hf-2800 (NT7S, MIT), ported from upstream commit 5ae4fb7, receiver fixes from v0.5.2-beta.3 and v0.5.4-beta.1:
 // bench/open_hf_bench/{sync,modem,audio_io}.py (acquisition, UW channel
 // estimation, TV-MMSE / FFT Turbo-FDE, hum canceller, channel metrics),
 // sim/open_hf_sim/blanker.py, modem/open_hf_l2/phy_bridge.py (HARQ-aware
@@ -213,18 +213,46 @@
   // _estimate_uw_cirs
   function estimateUwCirs(rx, nBlocks, nData, nUw, lPre, lPost) {
     const nBlock = nData + nUw, m = uwModel(nUw, lPre, lPost);
-    const pls = m.pinv(1e-4), resid = [], sigp = [];
+    const pls = m.pinv(1e-4), resid = [], sigp = [], pdp = new Float64Array(m.nTaps);
     for (let k = 0; k <= nBlocks; k++) {
       const y = uwObs(rx, k, nBlock, m), h = mulVec(pls, y.re, y.im);
       resid.push(residPower(m, y, h) / Math.max(m.nObs - m.nTaps, 1));
-      let s = 0; for (let t = 0; t < m.nTaps; t++) s += h.re[t] * h.re[t] + h.im[t] * h.im[t];
+      let s = 0;
+      for (let t = 0; t < m.nTaps; t++) { const p = h.re[t] * h.re[t] + h.im[t] * h.im[t]; s += p; pdp[t] += p; }
       sigp.push(s);
     }
-    const sig = Math.max(median(sigp), 1e-18);
-    const noise = Math.max(median(resid), sig * 1e-6, 1e-18);
-    const snrDb = 10 * Math.log10(sig / noise);
-    const reg = clip(noise / Math.max(sig / m.nTaps, 1e-18), 1e-6, 4.0);
-    const pl = m.pinv(reg), hUws = [];
+    for (let t = 0; t < m.nTaps; t++) pdp[t] *= 1 / (nBlocks + 1);
+    const sigRaw = Math.max(median(sigp), 1e-18);
+    const noise = Math.max(median(resid), sigRaw * 1e-6, 1e-18);
+    let snrDb, pl;
+    if (nData <= 32) {
+      // v0.5.3 (57656a8): narrow (16-symbol UW, 6 taps, 11 observations, 5 dof) - the LS
+      // noise-projection bias taken out of the SNR and of an Empirical-Bayes per-tap prior,
+      // so empty taps bring no noise into the TV-MMSE and real multipath taps stay intact
+      const gain = new Float64Array(m.nTaps);
+      let gainSum = 0;
+      for (let t = 0; t < m.nTaps; t++) {
+        let g = 0;
+        for (let i = 0; i < m.nObs; i++) { const r = pls.re[t * m.nObs + i], q = pls.im[t * m.nObs + i]; g += r * r + q * q; }
+        gain[t] = g; gainSum += g;
+      }
+      const sig = Math.max(Math.max(sigRaw - noise * gainSum, 0.05 * sigRaw), 1e-18);
+      const floor = Math.max(sig * 1e-3, 1e-18), mainFloor = Math.max(sig / m.nTaps, 1e-18);
+      const G = gram(m.U, 0);
+      for (let t = 0; t < m.nTaps; t++) {
+        let prior = Math.max(pdp[t] - noise * gain[t], floor);
+        if (t === lPre) prior = Math.max(prior, mainFloor);
+        G.re[t * m.nTaps + t] += clip(noise / prior, 1e-6, 1e3);
+      }
+      pl = csolve(G, m.Uh);
+      snrDb = 10 * Math.log10(sig / noise);
+    } else {
+      // wide: one prior for every tap (an IF filter's edge ringing stays visible)
+      const reg = clip(noise / Math.max(sigRaw / m.nTaps, 1e-18), 1e-6, 4.0);
+      pl = m.pinv(reg);
+      snrDb = 10 * Math.log10(sigRaw / noise);
+    }
+    const hUws = [];
     for (let k = 0; k <= nBlocks; k++) { const y = uwObs(rx, k, nBlock, m); hUws.push(mulVec(pl, y.re, y.im)); }
     const coh = nBlocks >= 2 ? coherence(hUws) : 0;
     const Hb = [];

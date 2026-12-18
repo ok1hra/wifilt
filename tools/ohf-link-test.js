@@ -195,6 +195,216 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     check("resume: data continues at 5000", parts.length && parts[0].off === 5000 && td.decode(parts[0].chunk) === "rest of the file", parts.map(p => p.off));
   }
 
+  // ── v0.5.3: file transfer abort (upstream PR #81, test_m3_review_hardening.py) ──
+  {
+    const F = require(path.join(__dirname, "../data/ohf-files.js"));
+    const addr = c => L.parseAddress(c);
+    // a burst from K5PO as the receiver would hand it over
+    const rxOf = (frame, from) => ({type: "burst", detected: true, headerOk: true, payloadOk: true, carrierHz: 1500, cfoHz: 0, snrDb: 20, evmDb: -20,
+      humHz: 0, delaySpreadMs: 0.4, dopplerCoherence: 0.99, rv: 0, harqCombined: false, harqRvCount: 1,
+      header: {gearId: "G4", narrow: false, callsign: from || "K5PO", seqNum: frame.seq, rv: 0, isBeacon: false}, payload: L.packFrame(frame)});
+    const k5po = (ftype, seq, o) => Object.assign({ftype, src: addr("K5PO"), dst: addr("NT7S"), seq, sessionId: 0x4242, streamId: 2, flags: 0}, o || {});
+    const abortFrame = (seq, side, epoch) => k5po(L.FT.STREAM_RESUME, seq, {meta: {rx_offset: 0, abort: true, side, epoch}});
+    const ctlOf = e => e.pendingControl.map(p => p.frame);
+    const lone = () => {
+      const sim = new Sim(), st = sim.add("NT7S", {}), e = st.engine;
+      e.state = "CONNECTED"; e.peerAddr = addr("K5PO"); e.sessionId = 0x4242; e.peerCapabilities = [K.CAP_STREAM_ABORT];
+      st.aborts = []; e.on.streamAbort = (sid, side, by) => st.aborts.push([sid, side, by]);
+      return st;
+    };
+
+    // the capability rides on a CONNECT / CONN_ACK header bit, never a caps string
+    {
+      const sim = new Sim();
+      const a = sim.add("OK1HRA"), b = sim.add("NT7S");
+      await connectPair(sim, a, b);
+      const con = sim.log.find(r => r.ftype === "CONNECT"), ack = sim.log.find(r => r.ftype === "CONN_ACK");
+      check("abort: CONNECT and CONN_ACK carry the abort bit, no caps string", (con.frame.flags & K.FLAG_STREAM_ABORT_CAP) && (ack.frame.flags & K.FLAG_STREAM_ABORT_CAP) &&
+        !con.frame.meta.caps.includes(K.CAP_STREAM_ABORT));
+      check("abort: both know the peer can", a.engine.peerCanAbort() && b.engine.peerCanAbort());
+    }
+    // 1. the cap gate, the epoch in the frame, a mixed DATA_BURST stripped (PR #81)
+    {
+      const st = lone(), e = st.engine;
+      e.peerCapabilities = ["chat", "file", "qso"];
+      let threw = false;
+      try { e.abortStream(2, "tx"); } catch (err) { threw = /older version/.test(err.message); }
+      check("abort: refused towards an older peer, nothing queued", threw && !e.pendingControl.length);
+      e.peerCapabilities.push(K.CAP_STREAM_ABORT);
+      const sub = (sid, off) => ({streamId: sid, streamOffset: off, rawData: new Uint8Array(8).fill(sid), wasFin: false, urgent: sid === 1, epoch: 0});
+      const burst = {ftype: L.FT.DATA_BURST, src: addr("NT7S"), dst: addr("K5PO"), seq: 9, streamId: 1, sessionId: 0x4242, flags: 0,
+        subframes: [{streamId: 1, flags: 0, streamOffset: 0, payload: new Uint8Array(8).fill(1)}, {streamId: 2, flags: 0, streamOffset: 4096, payload: new Uint8Array(8).fill(2)}]};
+      e.setInFlight(burst, "G4", {subframes: [sub(1, 0), sub(2, 4096)]});
+      e.retrySubframes = [sub(2, 8192), sub(1, 8)];
+      check("abort: tx with data in flight says so", e.abortStream(2, "tx") === true);
+      check("abort: the burst with the file's data never goes again, the chat's subframes kept", e.inFlight === null &&
+        JSON.stringify(e.retrySubframes.map(sf => [sf.streamId, sf.streamOffset])) === "[[1,0],[1,8]]", e.retrySubframes.map(sf => [sf.streamId, sf.streamOffset]));
+      const c = ctlOf(e).pop();
+      check("abort: STREAM_RESUME {abort, side tx} with the next epoch", c.ftype === L.FT.STREAM_RESUME && c.meta.abort === true && c.meta.side === "tx" &&
+        c.meta.epoch === (e.streams.get(2).txEpoch & 1), c.meta);
+      const s2 = e.streams.get(2);
+      s2.rxEpoch = 1; s2.rxClosed = false; s2.rxOffset = 4096;
+      check("abort: rx says it had something", e.abortStream(2, "rx") === true);
+      check("abort: rx closed on the aborted epoch, the peer told the next one", s2.rxClosed && s2.rxEpoch === 1 && ctlOf(e).pop().meta.epoch === 0);
+    }
+    // no double flip; an rx abort leaves our own sending alone; the chat stream stays urgent
+    {
+      const st = lone(), e = st.engine;
+      const s2 = e.openStream(2, {name: "file", compressible: false, urgent: false});
+      s2.txOffset = 512; s2.txAckedOffset = 0; s2.txClosed = true; s2.txEpoch = 0;
+      e.setInFlight({ftype: L.FT.DATA, src: addr("NT7S"), dst: addr("K5PO"), seq: 10, streamId: 2, sessionId: 0x4242, flags: 0, streamOffset: 0, payload: new Uint8Array(64)}, "G4");
+      e.openStream(1, {name: "chat", compressible: true, urgent: true});
+      check("abort: tx flips the epoch once (0 -> 1), the stream's flags kept", e.abortStream(2, "tx") === true && s2.txEpoch === 1 && s2.compressible === false &&
+        ctlOf(e).pop().meta.epoch === 1, [s2.txEpoch, s2.compressible]);
+      s2.txOffset = 256; s2.txClosed = true; s2.txEpoch = 1; s2.rxEpoch = 0; s2.rxOffset = 1024; s2.rxClosed = false;
+      e.pendingControl = [];
+      e.abortStream(2, "rx");
+      check("abort: rx leaves our sending as it was", s2.txOffset === 256 && s2.txClosed && s2.txEpoch === 1 && s2.rxClosed && s2.rxAborted && s2.rxEpoch === 0);
+      e.abortStream(1, "tx");
+      check("abort: the chat stream stays urgent", e.streams.get(1).urgent === true);
+      // the first abort lost: the peer goes on sending on the aborted epoch -> the abort again, no SACK
+      e.pendingControl = [];
+      e.handleRx(rxOf(k5po(L.FT.DATA, 42, {streamOffset: 1024, payload: new Uint8Array(48).fill(0xbb)})));
+      const cc = ctlOf(e);
+      check("abort: DATA on the aborted epoch answered by the rx abort again (no SACK)", cc.length === 1 && cc[0].ftype === L.FT.STREAM_RESUME &&
+        cc[0].meta.abort === true && cc[0].meta.side === "rx" && cc[0].meta.epoch === 1, cc.map(f => [L.FT_NAME[f.ftype], f.meta]));
+    }
+    // rx_aborted cleared by a session reset and by FIN; duplicates ignored; lost aborts re-sent (4c5287a)
+    {
+      const st = lone(), e = st.engine;
+      e.openStream(2).rxOffset = 512;
+      e.abortStream(2, "rx");
+      check("abort: rx marks the stream aborted", e.streams.get(2).rxAborted);
+      e.resetSessionState();
+      check("abort: a session reset clears it and the retries", !e.streams.get(2).rxAborted && !e.unackedAborts.length);
+      e.streams.get(2).rxAborted = true; e.pendingControl = [];
+      e.state = "CONNECTED"; e.peerAddr = addr("K5PO"); e.sessionId = 0x4242; e.peerCapabilities = [K.CAP_STREAM_ABORT];
+      e.handleRx(rxOf(k5po(L.FT.DATA, 300, {flags: L.makeFlags({fin: true}), payload: te.encode("whole file")})));
+      check("abort: FIN clears a stale aborted flag", e.streams.get(2).rxClosed && !e.streams.get(2).rxAborted);
+      e.pendingControl = [];
+      e.handleRx(rxOf(k5po(L.FT.DATA, 301, {flags: L.makeFlags({fin: true}), payload: te.encode("whole file")})));
+      check("abort: a completed file is never answered with an abort", !ctlOf(e).some(f => f.ftype === L.FT.STREAM_RESUME));
+      // the peer's rx abort applied once; its re-send (our SACK lost) leaves the next file alone
+      e.streams.get(2).txBuf = te.encode("aborted");
+      st.aborts.length = 0;
+      e.handleRx(rxOf(abortFrame(310, "rx", 1)));
+      check("abort: the peer's rx abort applied", st.aborts.length === 1 && st.aborts[0][1] === "tx" && st.aborts[0][2] === "peer" && !e.streams.get(2).txBuf.length);
+      e.streams.get(2).txClosed = true; e.streams.get(2).txBuf = te.encode("next file"); e.pendingControl = [];
+      e.handleRx(rxOf(abortFrame(310, "rx", 1)));
+      check("abort: its re-send keeps the next file, is SACKed, not reported again", e.streams.get(2).txBuf.length === 9 &&
+        ctlOf(e).some(f => f.ftype === L.FT.SACK) && st.aborts.length === 1);
+      // a tx abort whose next epoch we already receive on: nothing reset, no callback
+      st.aborts.length = 0;
+      Object.assign(e.streams.get(2), {rxClosed: false, rxAborted: false, rxEpoch: 1, rxOffset: 2048});
+      e.handleRx(rxOf(abortFrame(311, "tx", 1)));
+      check("abort: a stale tx abort never wipes the next file being received", e.streams.get(2).rxOffset === 2048 && !e.streams.get(2).rxClosed && !st.aborts.length);
+      // the rx abort re-emitted under its own seq; data on the new epoch ends its retries
+      e.abortStream(2, "rx");
+      const rxSeq = e.unackedAborts.find(u => u.frame.streamId === 2 && u.frame.meta.side === "rx").seq;
+      e.pendingControl = [];
+      e.handleRx(rxOf(k5po(L.FT.DATA, 314, {flags: L.makeFlags({txEpoch: 1}), payload: te.encode("late burst")})));
+      const re = ctlOf(e).find(f => f.ftype === L.FT.STREAM_RESUME);
+      check("abort: the re-emitted rx abort keeps its seq", re && re.seq === rxSeq);
+      e.handleRx(rxOf(k5po(L.FT.DATA, 315, {flags: L.makeFlags({txEpoch: 0}), payload: te.encode("next epoch")})));
+      check("abort: data on the new epoch ends the rx abort's retries", !e.unackedAborts.length);
+      // our tx abort re-sent until SACKed; a stale rx abort meanwhile re-sends ours instead of wiping
+      e.abortStream(2, "tx");
+      const seq = e.unackedAborts[e.unackedAborts.length - 1].seq;
+      e.pendingControl = [];
+      e.streams.get(2).txBuf = te.encode("queued after abort");
+      e.serviceAbortRetries(1000.0); e.serviceAbortRetries(1009.0);
+      check("abort: a lost abort is re-sent", ctlOf(e).some(f => f.seq === seq));
+      e.pendingControl = [];
+      const nextTx = e.streams.get(2).txEpoch & 1;
+      e.handleRx(rxOf(abortFrame(312, "rx", nextTx ^ 1)));
+      check("abort: a stale rx abort keeps the queued file, ours goes again at once", e.streams.get(2).txBuf.length === 18 && ctlOf(e).some(f => f.seq === seq));
+      e.handleRx(rxOf(k5po(L.FT.SACK, 313, {streamId: 0, meta: {ackSeq: seq, ok: true}})));
+      check("abort: the SACK ends the retries", !e.unackedAborts.length);
+      e.streams.get(2).txBuf = new Uint8Array(0); e.streams.get(2).txClosed = false;
+      const before = e.streams.get(2).txEpoch & 1;
+      e.abortStream(2, "tx");
+      check("abort: a repeat abort with nothing sent keeps the epoch", (e.streams.get(2).txEpoch & 1) === before && e.unackedAborts[e.unackedAborts.length - 1].frame.meta.epoch === before);
+      // retries give up after MAX_ABORT_RETRIES
+      e.pendingControl = [];
+      for (let k = 0; k < 12; k++) { e.serviceAbortRetries(2000 + 10 * k); e.pendingControl = []; }
+      check("abort: retries end after three re-sends", !e.unackedAborts.length);
+    }
+    // the receiver: abort() drops the half file and says so; a new file at offset 0 replaces one
+    {
+      const evs = [];
+      const rx = new F.Receiver(ev => evs.push(ev));
+      check("files: abort with nothing going is null", rx.abort("none", "K5PO") === null);
+      const p1 = F.pack("abort_me.bin", new Uint8Array(2048).fill(0x58)).bytes;
+      rx.feed(0, p1.subarray(0, p1.length >> 1), false, {peer: "K5PO"});
+      const ab = rx.abort("aborted here", "K5PO");
+      check("files: abort() -> aborted, its name and how far", ab && ab.phase === "aborted" && ab.name === "abort_me.bin" && ab.size === 2048 && ab.received > 0 && rx.len === 0, ab);
+      check("files: a second abort is null", rx.abort("twice", "K5PO") === null);
+      const p2 = F.pack("clean.txt", te.encode("ok after abort")).bytes;
+      const done = rx.feed(0, p2, true, {peer: "K5PO"});
+      check("files: the next file whole after an abort", done && done.shaOk && done.complete);
+      evs.length = 0;
+      rx.feed(0, p1.subarray(0, p1.length >> 1), false, {peer: "K5PO"});
+      const done2 = rx.feed(0, F.pack("replacement.txt", te.encode("new file")).bytes, true, {peer: "K5PO"});
+      check("files: a new file at offset 0 aborts the half one, then completes", done2 && done2.shaOk &&
+        evs.some(ev => ev.phase === "aborted" && ev.name === "abort_me.bin" && /Replaced/.test(ev.reason)));
+    }
+    // two stations: abort before any data, a double abort, an abort half way — the next file always whole
+    {
+      const sim = new Sim();
+      const a = sim.add("NT7S-1"), b = sim.add("K5PO");
+      const inbox = [], bEvents = [], peerAborts = [];
+      const rx = new F.Receiver(ev => { bEvents.push(ev); if (ev.phase === "complete") inbox.push(ev); });
+      b.engine.on.streamData = (sid, off, chunk, fin) => { if (sid === L.STREAM.FILE) rx.feed(off, chunk, fin, {peer: "NT7S-1"}); };
+      // as the page does: an rx abort (ours or the peer's) drops the half file
+      b.engine.on.streamAbort = (sid, side, by) => {
+        if (sid !== L.STREAM.FILE) return;
+        if (by === "peer") peerAborts.push(side);
+        if (side === "rx") rx.abort(by === "peer" ? "aborted by NT7S-1" : "aborted here", "NT7S-1");
+      };
+      await connectPair(sim, a, b);
+      const send = (name, body) => a.engine.sendStreamData(L.STREAM.FILE, F.pack(name, body).bytes, {fin: true, compressible: false});
+      const got = name => inbox.find(ev => ev.name === name);
+      send("one.txt", te.encode("first file"));
+      await sim.run(60, () => got("one.txt"));
+      await sim.run(30, () => a.engine.isTxIdle());
+      check("abort sim: the first file", got("one.txt") && got("one.txt").shaOk);
+      // (a) queued on the next epoch and aborted before a byte leaves
+      a.engine.setTxHold(true);
+      send("two.txt", new Uint8Array(3000).fill(0x22));
+      a.engine.abortStream(L.STREAM.FILE, "tx");
+      a.engine.setTxHold(false);
+      await sim.run(30, () => peerAborts.length >= 1);
+      send("three.txt", te.encode("third file after an abort before any data"));
+      await sim.run(60, () => got("three.txt"));
+      check("abort sim: the file after an abort before any data arrives whole", got("three.txt") && got("three.txt").shaOk && !got("two.txt"), [peerAborts, inbox.map(ev => ev.name)]);
+      await sim.run(30, () => a.engine.isTxIdle());
+      // (b) two aborts in a row with nothing queued
+      a.engine.abortStream(L.STREAM.FILE, "tx");
+      a.engine.abortStream(L.STREAM.FILE, "tx");
+      await sim.run(30, () => peerAborts.length >= 3);
+      await sim.run(60, () => !a.engine.unackedAborts.length);
+      check("abort sim: the aborts are SACKed", !a.engine.unackedAborts.length, a.engine.unackedAborts.length);
+      send("four.txt", te.encode("fourth file after a double abort"));
+      await sim.run(60, () => got("four.txt"));
+      check("abort sim: the file after a double abort arrives whole", got("four.txt") && got("four.txt").shaOk);
+      // (c) the receiver stops a long file half way; the sender's next one arrives whole
+      bEvents.length = 0;
+      send("big.bin", pseudo(40000, 3));
+      await sim.run(200, () => bEvents.some(ev => ev.phase === "progress" && ev.name === "big.bin" && ev.received > 2000));
+      const aAborts = [];
+      a.engine.on.streamAbort = (sid, side, by) => aAborts.push([sid, side, by]);
+      b.engine.abortStream(L.STREAM.FILE, "rx");
+      await sim.run(60, () => aAborts.length > 0);
+      check("abort sim: the receiver's stop reaches the sender (its tx side, by the peer)", aAborts.length && aAborts[0][1] === "tx" && aAborts[0][2] === "peer", aAborts);
+      check("abort sim: the half file reported aborted, never completed", bEvents.some(ev => ev.phase === "aborted" && ev.name === "big.bin") && !got("big.bin"));
+      await sim.run(60, () => a.engine.isTxIdle() && !a.engine.unackedAborts.length && !b.engine.unackedAborts.length);
+      send("five.txt", te.encode("fifth file after the receiver stopped one"));
+      await sim.run(120, () => got("five.txt"));
+      check("abort sim: the file after the receiver's stop arrives whole", got("five.txt") && got("five.txt").shaOk && a.engine.state === "CONNECTED" && b.engine.state === "CONNECTED",
+        [inbox.map(ev => ev.name), a.engine.state, b.engine.state]);
+    }
+  }
+
   // ── CONN_BUSY for a third caller ──
   {
     const sim = new Sim();

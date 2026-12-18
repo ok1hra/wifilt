@@ -1,7 +1,8 @@
 // OHF file transfer on reliable stream #2 (upstream file_transfer.py,
 // "Profile 1"): [4-byte big-endian meta_len][CBOR {name, size, sha256}][file
 // bytes]. The receiver parses the header from the first chunk, follows the
-// in-order deliveries, and on FIN checks SHA-256. SHA-256 is computed here:
+// in-order deliveries, and on FIN checks SHA-256; abort() (v0.5.3) drops a transfer
+// half way and says so ("aborted"). SHA-256 is computed here:
 // the page is served over plain HTTP, where crypto.subtle does not exist.
 (function (root, factory) {
   "use strict";
@@ -70,12 +71,24 @@
     return {name: String(meta.name), size: Number(meta.size) | 0, sha256: String(meta.sha256), headerBytes: 4 + metaLen};
   }
 
-  // In-memory AutoFileReceiver. onEvent({phase: start|progress|complete, ...})
+  // In-memory AutoFileReceiver. onEvent({phase: start|progress|complete|aborted|error, ...})
   function Receiver(onEvent) {
     this.onEvent = onEvent || (() => {});
     this.buf = new Uint8Array(0); this.len = 0; this.hdr = null; this.announced = false; this.peer = null;
   }
   Receiver.prototype.reset = function () { this.buf = new Uint8Array(0); this.len = 0; this.hdr = null; this.announced = false; this.peer = null; };
+  // v0.5.3 (file_transfer.py AutoFileReceiver.abort): the transfer in progress dropped ->
+  // {phase: "aborted", name, size, sha256, received, pct, peer, reason}, or null when none was.
+  Receiver.prototype.abort = function (reason, peer) {
+    const had = this.hdr != null || this.len > 0 || this.announced;
+    const h = this.hdr, got = h ? Math.min(h.size, Math.max(0, this.len - h.headerBytes)) : this.len;
+    const ev = {phase: "aborted", name: h ? baseName(h.name) : "incoming", size: h ? h.size : null, sha256: h ? h.sha256 : null, received: got,
+      pct: h ? Math.round(1000 * got / Math.max(1, h.size)) / 10 : null, peer: peer || this.peer, reason: reason || "Aborted by operator"};
+    this.reset();
+    if (!had) return null;
+    this.onEvent(ev);
+    return ev;
+  };
   Receiver.prototype.canResumeFrom = function (peer) { return this.len > 0 && peer != null && this.peer === peer; };
   Receiver.prototype.append = function (chunk) {
     if (this.len + chunk.length > this.buf.length) {
@@ -86,7 +99,8 @@
   };
   Receiver.prototype.feed = function (offset, chunk, fin, info) {
     info = info || {};
-    if (offset === 0 && this.len > 0) this.reset();
+    // a new transfer at offset 0 over a half-received one (the peer's abort lost): the old one aborted
+    if (offset === 0 && (this.len > 0 || this.hdr != null || this.announced)) this.abort("Replaced by new transfer", info.peer);
     if (info.peer) this.peer = info.peer;
     if (offset === this.len) this.append(chunk);
     else if (offset < this.len && offset + chunk.length > this.len) this.append(chunk.subarray(this.len - offset));

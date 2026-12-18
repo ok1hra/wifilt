@@ -7,8 +7,8 @@ do prohlížeče: otevřený datový modem pro KV kanál SSB šířky 2,8 kHz. B
 s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se slučují (inkrementální
 redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
-hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.2-beta.3
-(commit `915d574`) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.4-beta.1
+(commit `c1f4a3d`) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
 v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -97,6 +97,9 @@ se navázalo samo. · **3** *To* je volající.
 2. **FILES → Choose file → SEND FILE.** Průběh je ve výpisu vysílání a v CHAT.
 3. Protistanice uvidí soubor v FILES se ✓, když sedí SHA-256; kliknutím ho stáhne.
 4. Velké soubory chtějí dobrý signál: při G1 je to 600 b/s, při G4–G5 kolem 2–2,6 kb/s.
+5. **STOP** vedle průběhu zastaví odesílání, **STOP RECEIVING** pod soubory zastaví příchozí
+   soubor. Spojení zůstane a další soubor dorazí celý. Obě stanice potřebují open-hf-2800 v0.5.3
+   nebo novější (nebo tento WIFILT); vůči starší stanici tlačítka nejsou — pak DISCONNECT.
 
 ![Odesílání souboru](../img/ohf-guide-file.png)
 
@@ -300,6 +303,8 @@ Krátká výměna na 500Hz slotu pro aktivace POTA/SOTA a závody: jeden burst n
    protistanice soubor ověří SHA-256.
 3. **Přijaté soubory** — jméno, velikost, odesílatel, ✓ když kontrolní součet sedí; klikem se
    stáhnou. Zůstávají v záložce, dokud se nezavře.
+4. **STOP** (odesílání) a **STOP RECEIVING** (příchozí soubor) — ukončí ten jeden přenos; spojení
+   zůstane. Jen dokud to umí i protistanice (open-hf-2800 v0.5.3 nebo novější).
 
 ### PAT MAIL
 

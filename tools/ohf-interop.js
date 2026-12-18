@@ -30,7 +30,7 @@ const data = path.join(root, "data");
 const mime = {".html": "text/html", ".css": "text/css", ".js": "application/javascript"};
 const D = require(path.join(data, "ohf-demod.js"));
 const F = require(path.join(data, "ohf-files.js"));
-const PIN = "915d5743621726341113b814d5b69e89ad726d41";
+const PIN = "c1f4a3df25d26b20d1cae2ab399588998aa36ea7";   // v0.5.4-beta.1
 
 const upstream = process.env.OHF_UPSTREAM;
 if (!upstream || !fs.existsSync(path.join(upstream, "modem", "ohf_daemon.py"))) {
@@ -193,9 +193,12 @@ const server = http.createServer((request, response) => {
     return readBody(body => apiCmd(JSON.parse(body)).then(json, e => json({ok: false, error: String(e)})));
   if (url.pathname === "/daemon/events") return json({events, status, air: {...air, queue: air.queue.length}});
   if (url.pathname === "/fixture/shift") { air.shiftHz = Number(url.searchParams.get("hz")) || 0; return json({ok: true}); }
-  if (url.pathname === "/daemon/pack") {   // a file stream payload for the daemon to send
-    const bytes = new Uint8Array(4000); for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 13 + (i >> 7)) & 255;
-    const p = F.pack("from-nt7s.bin", bytes);
+  if (url.pathname === "/daemon/pack") {   // a file stream payload for the daemon to send (?size=&name=)
+    const n = Math.min(200000, Number(url.searchParams.get("size")) || 4000), name = url.searchParams.get("name") || "from-nt7s.bin";
+    const bytes = new Uint8Array(n);
+    if (n === 4000) for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 13 + (i >> 7)) & 255;
+    else { let x = 0x9e3779b9; for (let i = 0; i < n; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; bytes[i] = x & 255; } }   // incompressible
+    const p = F.pack(name, bytes);
     return json({b64: Buffer.from(p.bytes).toString("base64"), sha256: p.sha256});
   }
   if (url.pathname === "/setup-data.json") return json({trx1transport: "lan", trx1lanip: "192.168.1.50", trx1lanuser: "user", trx1lanpass: "pass", trx1model: "IC-705"});
@@ -386,6 +389,49 @@ const PAGE_SCRIPT = `
     await daemon({cmd: "STREAM_DATA", stream_id: 2, data_b64: pk.b64, fin: true, compressible: true});
     await waitFor(() => /from-nt7s\\.bin 4000 B/.test($("ohfInbox").textContent), 120000);
     check("daemon file -> page inbox, SHA-256 verified", /from-nt7s\\.bin 4000 B .*✓/.test($("ohfInbox").textContent), $("ohfInbox").textContent);
+
+    // ---- v0.5.3: a file transfer stopped, the link up (only a peer that advertises it) ----
+    if (!OhfPage.engine().peerCanAbort()) {
+      check("an older daemon: the STOP buttons stay hidden", $("ohfFileTxStop").hidden && $("ohfFileRxStop").hidden);
+    } else {
+      // the daemon stops the page's file half way; the page's next file goes whole
+      const big = new Uint8Array(60000); let x = 0x2545f491; for (let i = 0; i < big.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; big[i] = x & 255; }
+      const dt2 = new DataTransfer(); dt2.items.add(new File([big], "too-big.bin"));
+      $("ohfFileInput").files = dt2.files; $("ohfFileInput").dispatchEvent(new Event("change"));
+      $("ohfFileSend").click();
+      await waitFor(() => hasEvent(e => e.event === "FILE_RX" && e.phase === "start" && e.name === "too-big.bin"), 120000);
+      await waitFor(() => !$("ohfFileTxStop").hidden, 5000);
+      const ab = await daemon({cmd: "STREAM_ABORT", stream_id: 2, side: "rx"});
+      await waitFor(() => /too-big\.bin not sent: aborted by NT7S/.test(chatText()), 60000);
+      check("daemon STREAM_ABORT rx -> the page's file stopped, the link up", ab.ok && /too-big\.bin not sent: aborted by NT7S/.test(chatText()) &&
+        $("ohfFileTxStop").hidden && state() === "CONNECTED", JSON.stringify(ab) + " | " + chatText().slice(-200));
+      check("the daemon reported its half file aborted", await hasEvent(e => e.event === "FILE_RX" && e.phase === "aborted" && e.name === "too-big.bin"));
+      await waitFor(() => !OhfPage.engine().unackedAborts.length && OhfPage.engine().isTxIdle(), 30000);
+      const small = new Uint8Array(3000); for (let i = 0; i < small.length; i++) small[i] = (i * 31) & 255;
+      const dt3 = new DataTransfer(); dt3.items.add(new File([small], "after-abort.bin"));
+      $("ohfFileInput").files = dt3.files; $("ohfFileInput").dispatchEvent(new Event("change"));
+      $("ohfFileSend").click();
+      await waitFor(() => hasEvent(e => e.event === "FILE_RX" && e.phase === "complete" && e.name === "after-abort.bin"), 120000);
+      const fa = (await ev()).events.find(e => e.event === "FILE_RX" && e.phase === "complete" && e.name === "after-abort.bin");
+      check("the page's next file reaches the daemon whole", fa && fa.size === 3000 && fa.sha_ok, JSON.stringify(fa || null));
+
+      // the page stops the daemon's file half way (STOP RECEIVING); the daemon's next file goes whole
+      const pb = await (await fetch("/daemon/pack?size=60000&name=big-nt7s.bin")).json();
+      await daemon({cmd: "STREAM_DATA", stream_id: 2, data_b64: pb.b64, fin: true, compressible: false});
+      await waitFor(() => !$("ohfFileRxStop").hidden, 120000);
+      check("STOP RECEIVING shows while the daemon's file comes", !$("ohfFileRxStop").hidden, $("ohfInbox").textContent);
+      $("ohfFileRxStop").click();
+      await waitFor(() => hasEvent(e => e.event === "STREAM_ABORT" && e.stream_id === 2 && e.side === "tx" && e.by === "peer"), 60000);
+      check("the page's STOP reaches the daemon as its tx aborted by the peer", await hasEvent(e => e.event === "STREAM_ABORT" && e.stream_id === 2 && e.side === "tx" && e.by === "peer"));
+      check("the page dropped the half file", /big-nt7s\.bin from NT7S aborted here/.test(chatText()) && !/big-nt7s/.test($("ohfInbox").textContent) && state() === "CONNECTED",
+        chatText().slice(-200) + " | " + $("ohfInbox").textContent);
+      await waitFor(async () => !OhfPage.engine().unackedAborts.length && (await daemon({cmd: "STATUS"})).state === "CONNECTED", 30000);
+      await sleep(3000);
+      const p2 = await (await fetch("/daemon/pack?size=3500&name=after-stop.bin")).json();
+      await daemon({cmd: "STREAM_DATA", stream_id: 2, data_b64: p2.b64, fin: true, compressible: true});
+      await waitFor(() => /after-stop\.bin 3500 B .*✓/.test($("ohfInbox").textContent), 120000);
+      check("the daemon's next file reaches the page whole", /after-stop\.bin 3500 B .*✓/.test($("ohfInbox").textContent), $("ohfInbox").textContent);
+    }
 
     const st = OhfPage.engine().getStatus();
     check("ACM moved above the start gear on a clean channel", /G[3-7]/.test(st.txGear || ""), JSON.stringify({tx: st.txGear, snr: st.rxSnrDb}));

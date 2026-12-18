@@ -233,8 +233,10 @@
         <input id="ohfFileInput" type="file">
         <button id="ohfFileSend" type="button" disabled title="Send over the reliable file stream of the current link (SHA-256 checked at the other end)">SEND FILE</button>
         <span id="ohfFileTx" class="muted"></span>
+        <button id="ohfFileTxStop" class="secondary" type="button" hidden title="Stop sending this file; the link stays up (the other station must run open-hf-2800 v0.5.3 or later)">STOP</button>
       </div>
       <div id="ohfInbox" class="ohf-inbox"></div>
+      <button id="ohfFileRxStop" class="secondary" type="button" hidden title="Stop receiving this file; the link stays up (the other station must run open-hf-2800 v0.5.3 or later)">STOP RECEIVING</button>
       <small class="muted">Files arrive over a link only. Received files stay in this tab until it is closed — download them from the list.</small>
     </div>
   </details>
@@ -438,22 +440,22 @@
      fallback; the receiver itself runs ohf-modem.js again as a Worker. -->
 <script src="/ohf-core.js?v=8ca9b33d"></script>
 <script src="/ohf-phy.js?v=d78c1001"></script>
-<script src="/ohf-demod.js?v=68ea506a"></script>
+<script src="/ohf-demod.js?v=6d8aac66"></script>
 <script src="/ohf-modem.js?v=d9060fc7"></script>
 <script src="/ohf-zlib.js?v=d85ad1d2"></script>
 <script src="/ohf-l2.js?v=01367c59"></script>
-<script src="/ohf-link.js?v=12a54bc3"></script>
+<script src="/ohf-link.js?v=4724ffcf"></script>
 <script src="/ohf-qso.js?v=e62787b9"></script>
 <script src="/dxcc.js?v=18f894b6"></script>
 <script src="/log-db.js?v=84a052c3"></script>
-<script src="/ohf-files.js?v=a8864f3f"></script>
-<script src="/ohf-bandplan.js?v=05ae352e"></script>
+<script src="/ohf-files.js?v=709347c0"></script>
+<script src="/ohf-bandplan.js?v=44b702cf"></script>
 <script src="/ohf-settings.js?v=835548b3"></script>
 <script src="/ohf-scope.js?v=a979c5c2"></script>
 <script src="/ohf-rx.js?v=7c9bf8ec"></script>
 <script src="/ohf-tx.js?v=f3135160"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/ohf.js?v=dfac379e"></script>
+<script src="/ohf.js?v=9513a9d6"></script>
 <script src="/pat-lzhuf.js?v=b3615c0e"></script>
 <script src="/pat-b2f.js?v=b0454136"></script>
 <script src="/pat-store.js?v=c3e27743"></script>

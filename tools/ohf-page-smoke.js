@@ -558,19 +558,21 @@ const PAGE_SCRIPT = `
     check("the dial menu opens with the profile suggested for OK1HRA (IARU R1)", !menu.hidden &&
       /iaru-r1/.test(menu.querySelector("header").textContent) && menu.querySelector("[data-bandplan]").value === "",
       menu.querySelector("header").textContent);
-    const p20 = menu.querySelector('[data-frequency="14105000"]');
-    check("20m Wide 14.105 is the current preset", p20 && p20.classList.contains("current") && /20m Wide/.test(p20.textContent), p20 && p20.outerHTML);
+    // upstream v0.5.4: 20 m wide calls on the global 14.145 (14.105 was R1's until then)
+    const p20 = menu.querySelector('[data-frequency="14145000"]');
+    check("20m Wide is 14.145, not current on the 14.105 dial", p20 && !p20.classList.contains("current") && /20m Wide/.test(p20.textContent) &&
+      !menu.querySelector('[data-frequency="14105000"]') && !menu.querySelector(".frequency-preset.current"), p20 && p20.outerHTML);
     check("and the R1 list has the 30 m 500 Hz channel", Boolean(menu.querySelector('[data-frequency="10133000"][data-narrow="1"]')));
-    menu.querySelector('[data-frequency="14095000"]').click();
-    await waitFor(async () => (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14095000"), 3000);
-    check("a N preset tunes the TRX and turns 500 Hz on", (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14095000") &&
+    menu.querySelector('[data-frequency="14085000"]').click();
+    await waitFor(async () => (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14085000"), 3000);
+    check("a N preset tunes the TRX and turns 500 Hz on", (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14085000") &&
       OhfPage.settings().narrowOnly && menu.hidden);
     $("trxFrequency").click();
     const pick = menu.querySelector("[data-bandplan]");
     pick.value = "us-fcc"; pick.dispatchEvent(new Event("change", {bubbles: true}));
-    check("choosing a profile shows its presets and is saved", OhfPage.settings().bandplan === "us-fcc" && Boolean(menu.querySelector('[data-frequency="14115000"]')) &&
-      !menu.querySelector('[data-frequency="14105000"]'), OhfPage.settings().bandplan);
-    menu.querySelector('[data-frequency="14115000"]').click();
+    check("choosing a profile shows its presets and is saved", OhfPage.settings().bandplan === "us-fcc" && Boolean(menu.querySelector('[data-frequency="14145000"]')) &&
+      !menu.querySelector('[data-frequency="14085000"]'), OhfPage.settings().bandplan);
+    menu.querySelector('[data-frequency="14145000"]').click();
     check("a wide preset turns 500 Hz off again", !OhfPage.settings().narrowOnly);
     $("trxFrequency").click();
     pick.value = ""; menu.querySelector("[data-bandplan]").value = "";

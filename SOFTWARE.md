@@ -5255,7 +5255,7 @@ serves from its own web UI, linked in the footer of the SETUP, JS8, RTTY, JTTY, 
 | JTTY modem (`data/jtty-codec.js`, `data/jtty-modem.js`) — port of WSJT-X `lib/jtty` | WSJT-X — K1JT, K9AN and the WSJT-X team | GPL-3.0 |
 | Mercury ARQ engine, linked into `data/mercury-host.wasm`/`data/mercury-worker.js` | [Rhizomatica/mercury](https://github.com/Rhizomatica/mercury) — Rafael Diniz | GPL-3.0-or-later |
 | FreeDV data modem, linked into the same Mercury WASM modules | [Codec 2 / FreeDV](https://github.com/drowe67/codec2) — David Rowe and contributors | LGPL-2.1 |
-| open-hf-2800 modem (`data/ohf-*.js`), a port bit-compatible with upstream v0.5.2-beta.3 (`915d574`), band plan profiles included | [open-hf-2800](https://github.com/NT7S/open-hf-2800) — Jason Milldrum, NT7S | MIT |
+| open-hf-2800 modem (`data/ohf-*.js`), a port bit-compatible with upstream v0.5.4-beta.1 (`c1f4a3d`), band plan profiles included | [open-hf-2800](https://github.com/NT7S/open-hf-2800) — Jason Milldrum, NT7S | MIT |
 | FFTW 3.3.10, linked into `js8-decoder.wasm` | [fftw.org](https://fftw.org/); source vendored in `third_party/fftw/` | GPL-2.0-or-later |
 | Eigen 3.4 | [libeigen/eigen](https://gitlab.com/libeigen/eigen) | MPL-2.0, plus BSD-3 and Apache-2.0 files |
 | Boost 1.81 headers | [boost.org](https://www.boost.org/) | BSL-1.0 |

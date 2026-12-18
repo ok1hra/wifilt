@@ -1,6 +1,8 @@
 // OHF link engine: the half-duplex layer 2 of open-hf-2800 (NT7S, MIT), ported
 // from upstream v0.5.2-beta.3 (915d574) modem/open_hf_l2/{link_engine,acm,tx_quality}.py
-// and callsign.StationIDTracker. 1-RTT CONNECT/CONN_ACK, CONN_BUSY, IR-HARQ
+// and callsign.StationIDTracker, with v0.5.3's file transfer abort (v0.5.4-beta.1, c1f4a3d:
+// STREAM_RESUME {abort, side, epoch}, FLAG_STREAM_ABORT_CAP, re-sent until SACKed).
+// 1-RTT CONNECT/CONN_ACK, CONN_BUSY, IR-HARQ
 // repair (RV0 -> RV1 -> RV2 -> RV3), ACM over the wide and narrow ladders,
 // multiplexed reliable streams (URGENT preempts bulk) with DATA_BURST
 // aggregation and selective SACK, STREAM_RESUME, connectionless DGRAMs with
@@ -225,6 +227,19 @@
   // CONNECT / CONN_ACK flag: this station's wide ladder has the N1 bridge, so it acts on a rec_gear
   // of N1 in a wide session. Reuses the FIN bit, meaningless on those frames.
   const FLAG_WIDE_N1_BRIDGE = L.FLAG.FIN;
+  // v0.5.3: CONNECT / CONN_ACK flag: this station understands the STREAM_RESUME {abort: true,
+  // side, epoch} file-transfer abort (URGENT means nothing on those frames). Aborts go only to a
+  // peer that set it: an older one reads the frame as a plain resume and clears the wrong side.
+  const FLAG_STREAM_ABORT_CAP = L.FLAG.URGENT, CAP_STREAM_ABORT = "stream_abort";
+  // re-sends of an unacknowledged abort after the first; a re-sent abort already applied
+  const MAX_ABORT_RETRIES = 3, DUPLICATE_ABORT = "duplicate";
+  // the peer's CONNECT / CONN_ACK caps, plus CAP_STREAM_ABORT when its flag is set
+  function peerCapsWithFlags(frame) {
+    const meta = frame.meta || {};
+    const caps = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+    if ((frame.flags & FLAG_STREAM_ABORT_CAP) && !caps.includes(CAP_STREAM_ABORT)) caps.push(CAP_STREAM_ABORT);
+    return caps;
+  }
   const MAX_HEARD_STATIONS = 256, HEARD_TTL_SEC = 86400.0, MAX_RX_OOO_BYTES_PER_STREAM = 1048576;
   const SOLO_STREAMS = new Set([STREAM.VOICE, STREAM.IMAGE]);
   const PROTO = "ohf2800-l2-v3.2";
@@ -279,6 +294,8 @@
     this.nextSeq = randInt(1, 0xFFFF); this.beaconSeq = 0; this.inFlight = null; this.retrySubframes = [];
     this.busyReplySent = new Map(); this.consecutiveLinkTimeouts = 0; this.streams = new Map(); this.rxDeliveredSeqs = new Map();
     this.pendingControl = []; this.pendingDgrams = []; this.pendingBeacons = [];
+    this.unackedAborts = [];            // [{seq, frame, sentAt, retries}]: STREAM_RESUME aborts until SACKed
+    this.peerAbortSeqs = [];            // [[streamId, seq]] of the peer's recent aborts: a re-send is SACKed, not re-applied
     this.busyHoldStarted = 0; this.busyHoldLogged = 0; this.busyHoldItems = [];
     this.txHold = false; this.txExpireSec = Engine.normalizeTxExpire(opts.txExpireSec);
     this.txHistory = []; this.txEventSeq = 0; this.activeTxItem = null;
@@ -288,7 +305,7 @@
     this.lastRxSnrDb = null; this.lastRxEvmDb = null; this.lastRxCfoHz = 0; this.lastHumHz = 0; this.lastDelaySpreadMs = 0; this.lastCoherence = 0;
     this.framesTx = 0; this.framesRx = 0; this.harqRepairsTx = 0; this.harqRepairsRx = 0; this.bytesTxApp = 0; this.bytesRxApp = 0; this.bytesTxWire = 0;
 
-    this.on = {};   // streamData, dgramRx, dgramAck, beaconRx, spotRx, stateChange, status, streamResumeReq, ptt, trace, txItem, rxFrame
+    this.on = {};   // streamData, dgramRx, dgramAck, beaconRx, spotRx, stateChange, status, streamResumeReq, streamAbort (sid, side, by), ptt, trace, txItem, rxFrame
     this.ticking = false; this.stopping = false;
   }
   Engine.normalizeTxExpire = v => { const n = Number(v); return !Number.isFinite(n) || n <= 0 ? 0 : Math.max(1, n); };
@@ -335,9 +352,10 @@
     this.inFlight = null; this.retrySubframes = []; this.rxDeliveredSeqs.clear(); this.consecutiveLinkTimeouts = 0; this.busyTxWaitSince = 0;
     this.sessionId = 0; this.peerCapabilities = []; this.lastConnectSeq = null; this.peerWideN1Bridge = false;
     this.lastSentSack = null; this.outboundReportT = null; this.sackUpgradeBlockedT = null; this.lastDataAckSeq = null; this.sackYieldUntil = 0;
+    this.unackedAborts = []; this.peerAbortSeqs = [];
     if (oldPeer) this.b("clearPeerEntries", fmt(oldPeer));
     for (const st of this.streams.values()) {
-      st.txOffset = 0; st.txAckedOffset = 0; st.rxOffset = 0; st.rxClosed = false; st.rxFinOffset = null; st.rxEpoch = 0; st.txEpoch = 0;
+      st.txOffset = 0; st.txAckedOffset = 0; st.rxOffset = 0; st.rxClosed = false; st.rxAborted = false; st.rxFinOffset = null; st.rxEpoch = 0; st.txEpoch = 0;
       st.rxOoo.clear();
       if (!keepQueued) st.txBuf = new Uint8Array(0);
       if (!st.txBuf.length) st.txClosed = false;
@@ -396,7 +414,7 @@
     if (initialGear && !(initialGear in this.acm.indexMap)) initialGear = null;
     if (initialGear) this.acm = new Acm({initialGear, minGear: this.acm.ladder[this.acm.minIdx].gearId, maxGear: this.acm.ladder[this.acm.maxIdx].gearId, narrowOnly: this.narrowOnly});
     const frame = {ftype: FT.CONNECT, src: this.localAddr, dst: this.peerAddr, seq: this.allocSeq(), sessionId: this.sessionId,
-      flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}) | FLAG_WIDE_N1_BRIDGE,
+      flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}) | FLAG_WIDE_N1_BRIDGE | FLAG_STREAM_ABORT_CAP,
       meta: {gear: this.acm.currentGear.gearId, proto: PROTO, comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
     this.setInFlight(frame, this.controlGear);
     this.emitState();
@@ -462,7 +480,7 @@
   function newStream(sid, o) {
     return {streamId: sid, name: o.name || "", compressible: o.compressible !== false, urgent: Boolean(o.urgent),
       txOffset: o.resumeOffset || 0, txAckedOffset: o.resumeOffset || 0, rxOffset: o.resumeOffset || 0,
-      rxClosed: false, rxFinOffset: null, rxEpoch: 0, txClosed: false, txEpoch: 0, txBuf: new Uint8Array(0), rxOoo: new Map()};
+      rxClosed: false, rxAborted: false, rxFinOffset: null, rxEpoch: 0, txClosed: false, txEpoch: 0, txBuf: new Uint8Array(0), rxOoo: new Map()};
   }
   E.openStream = function (sid, o) {
     o = o || {};
@@ -496,6 +514,105 @@
       meta: {rx_offset: rxOffset | 0}};
     this.queueControl(frame, this.controlGear, this.sessionCarrierHz, true);
   };
+
+  // ── v0.5.3: file transfer abort (link_engine.py abort_stream & co., Rust engine.rs) ──
+  // The stream as it is (no tx epoch flip, no flags overwritten), or a new one.
+  E.getOrCreateStream = function (sid) {
+    let st = this.streams.get(sid);
+    if (!st) { st = newStream(sid, {urgent: sid === STREAM.CHAT}); this.streams.set(sid, st); }
+    return st;
+  };
+  // STREAM_RESUME {abort, side: "rx", epoch} unless one is queued for the stream already.
+  E.queueRxAbortReply = function (sid, nextEpoch) {
+    if (this.state !== "CONNECTED" || !this.peerAddr || !this.peerCapabilities.includes(CAP_STREAM_ABORT)) return;
+    const isRxAbort = f => f.ftype === FT.STREAM_RESUME && f.streamId === sid && f.meta && f.meta.abort && String(f.meta.side || "").trim().toLowerCase() === "rx";
+    if (this.pendingControl.some(p => isRxAbort(p.frame))) return;
+    const u = this.unackedAborts.find(x => x.frame.streamId === sid && x.frame.meta.side === "rx");
+    const frame = u ? u.frame : {ftype: FT.STREAM_RESUME, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), streamId: sid,
+      sessionId: this.sessionId, meta: {rx_offset: 0, abort: true, side: "rx", epoch: nextEpoch & 1}};
+    this.queueControl(frame, this.controlGear, this.sessionCarrierHz, true);
+  };
+  // An abort not SACKed within 2 x ack timeout of leaving the control queue goes again, MAX_ABORT_RETRIES times.
+  E.serviceAbortRetries = function (now) {
+    if (!this.unackedAborts.length) return;
+    if (this.state !== "CONNECTED") { this.unackedAborts = []; return; }
+    const timeout = Math.max(1.0, this.ackTimeoutSec * 2.0);
+    const queued = new Set(this.pendingControl.filter(p => p.frame.ftype === FT.STREAM_RESUME).map(p => p.frame.seq));
+    const keep = [], resend = [];
+    for (const u of this.unackedAborts) {
+      if (queued.has(u.seq)) u.sentAt = null;
+      else if (u.sentAt == null) u.sentAt = now;
+      else if (now - u.sentAt >= timeout) {
+        if (u.retries >= MAX_ABORT_RETRIES) continue;
+        u.retries++; u.sentAt = null; resend.push(u.frame);
+      }
+      keep.push(u);
+    }
+    this.unackedAborts = keep;
+    for (const f of resend) this.queueControl(f, this.controlGear, this.sessionCarrierHz, true);
+  };
+  E.rememberPeerAbort = function (sid, seq) {
+    if (this.peerAbortSeqs.length >= 16) this.peerAbortSeqs.shift();
+    this.peerAbortSeqs.push([sid, seq]);
+  };
+  E.pendingTxAbort = function (sid) { return this.unackedAborts.find(u => u.frame.streamId === sid && u.frame.meta.side === "tx") || null; };
+  // Every pending piece of the stream dropped; a mixed DATA_BURST in flight keeps its other streams' subframes for a re-pack.
+  E.purgeStreamTx = function (sid) {
+    const before = this.retrySubframes.length;
+    this.retrySubframes = this.retrySubframes.filter(sf => sf.streamId !== sid);
+    let removed = this.retrySubframes.length !== before;
+    const inf = this.inFlight;
+    if (inf) {
+      const hit = inf.frame.ftype === FT.DATA ? inf.frame.streamId === sid : inf.frame.ftype === FT.DATA_BURST ? inf.subframes.some(sf => sf.streamId === sid) : false;
+      if (hit) {
+        this.inFlight = null;
+        const keep = inf.subframes.filter(sf => sf.streamId !== sid);
+        if (keep.length) this.retrySubframes = keep.concat(this.retrySubframes);
+        removed = true;
+      }
+    }
+    return removed;
+  };
+  // Abort an outgoing ("tx") or incoming ("rx") stream without disconnecting: STREAM_RESUME
+  // {rx_offset: 0, abort: true, side, epoch} with the epoch the next transfer uses. Throws while
+  // connected to a peer that cannot (no CAP_STREAM_ABORT). -> whether anything was going.
+  E.abortStream = function (sid, side) {
+    const sideNorm = String(side == null ? "tx" : side).trim().toLowerCase();
+    if (sideNorm !== "tx" && sideNorm !== "rx") throw new Error(`'side' must be 'tx' or 'rx', got ${JSON.stringify(side)}`);
+    const connected = this.state === "CONNECTED" && Boolean(this.peerAddr);
+    if (connected && !this.peerCapabilities.includes(CAP_STREAM_ABORT))
+      throw new Error("The connected station runs an older version that cannot abort a file transfer; disconnect to stop it.");
+    let active = false, nextEpoch;
+    const st = this.getOrCreateStream(sid);
+    if (sideNorm === "tx") {
+      if (st.txBuf.length || st.txClosed || st.txOffset > 0 || st.txAckedOffset > 0) active = true;
+      st.txBuf = new Uint8Array(0); st.txOffset = 0; st.txAckedOffset = 0; st.txClosed = false;
+      if (this.purgeStreamTx(sid)) active = true;
+      // a fresh epoch only if this one carried a transfer: a repeated abort re-sends the same
+      // epoch, so a lost first copy cannot make the second look like the peer's "next" one
+      if (active) st.txEpoch ^= 1;
+      nextEpoch = st.txEpoch & 1;
+    } else {
+      if (st.rxOffset > 0 || st.rxOoo.size || st.rxFinOffset != null) active = true;
+      st.rxOffset = 0; st.rxFinOffset = null; st.rxOoo.clear();
+      // closed on the aborted epoch, so its late bursts are dropped; the peer restarts on rxEpoch ^ 1
+      st.rxClosed = true; st.rxAborted = true;
+      nextEpoch = (st.rxEpoch & 1) ^ 1;
+    }
+    if (connected) {
+      const frame = {ftype: FT.STREAM_RESUME, src: this.sessionLocalAddr(), dst: this.peerAddr, seq: this.allocSeq(), streamId: sid, sessionId: this.sessionId,
+        meta: {rx_offset: 0, abort: true, side: sideNorm, epoch: nextEpoch}};
+      // a newer abort of the same stream side supersedes an older unacknowledged one
+      this.unackedAborts = this.unackedAborts.filter(u => !(u.frame.streamId === sid && u.frame.meta.side === sideNorm));
+      this.unackedAborts.push({seq: frame.seq, frame, sentAt: null, retries: 0});
+      this.queueControl(frame, this.controlGear, this.sessionCarrierHz, true);
+    }
+    this.trace(`[L2] Aborted ${sideNorm === "tx" ? "outgoing" : "incoming"} stream #${sid}`);
+    this.emit("streamAbort", sid, sideNorm, "local");
+    this.emitStatus();
+    return active;
+  };
+  E.peerCanAbort = function () { return this.peerCapabilities.includes(CAP_STREAM_ABORT); };
 
   // Connectionless FEC-only datagram. opts: {gearId, streamId, seq, rv, ackReq, carrierHz, backoffMs}
   E.sendDatagram = function (dstCall, payload, o) {
@@ -1012,6 +1129,7 @@
     this.checkBusyContext();
     this.trackBusyHold(this.now(), this.isTxHeld());
     this.serviceTxQueue(this.now(), this.isTxHeld());
+    this.serviceAbortRetries(this.now());
     if (this.txHold || this.stopping) return;
 
     // 2. periodic ID
@@ -1329,9 +1447,13 @@
     const st = this.streams.get(o.streamId) || this.openStream(o.streamId, {urgent: o.urgent});
     let off = o.streamOffset;
     const ep = o.txEpoch & 1;
-    if (st.rxClosed) {
-      if (ep === st.rxEpoch) return [];
-      st.rxOffset = 0; st.rxClosed = false; st.rxFinOffset = null; st.rxOoo.clear(); st.rxEpoch = ep;
+    // A different epoch on an open stream: the sender aborted and restarted (its abort frame was
+    // lost) — it flips only after the previous transfer was fully ACKed (we are closed then) or an abort.
+    if (st.rxClosed || ep !== st.rxEpoch) {
+      if (st.rxClosed && ep === st.rxEpoch) return [];
+      st.rxOffset = 0; st.rxClosed = false; st.rxAborted = false; st.rxFinOffset = null; st.rxOoo.clear(); st.rxEpoch = ep;
+      // data on ep proves the peer moved on: stop retrying an RX abort for ep
+      this.unackedAborts = this.unackedAborts.filter(u => !(u.frame.streamId === o.streamId && u.frame.meta.side === "rx" && u.frame.meta.epoch === ep));
     }
     if (o.fin) { const end = off + raw.length; st.rxFinOffset = st.rxFinOffset == null ? end : Math.max(st.rxFinOffset, end); }
     const skip = st.rxOffset - off;
@@ -1355,7 +1477,8 @@
         if (rest.length > (st.rxOoo.get(st.rxOffset) || new Uint8Array(0)).length) st.rxOoo.set(st.rxOffset, rest);
       }
       const fin = st.rxFinOffset != null && st.rxOffset >= st.rxFinOffset;
-      if (fin) { st.rxClosed = true; st.rxFinOffset = null; }
+      // a completed transfer is not an aborted one: its final burst again (our FIN SACK lost) gets a SACK
+      if (fin) { st.rxClosed = true; st.rxAborted = false; st.rxFinOffset = null; }
       delivered.push([st.streamId, cur, chunk, fin]);
     }
     return delivered;
@@ -1532,12 +1655,12 @@
       this.lastInterrogation = this.now(); this.lastPeerRx = this.lastInterrogation;
       this.peerAddr = frame.src; this.activeCalledAddr = frame.dst; this.connectOriginator = "remote";
       this.sessionCarrierHz = rxSlot; this.lastConnectSeq = frame.seq; this.state = "CONNECTED";
-      this.peerCapabilities = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+      this.peerCapabilities = peerCapsWithFlags(frame);
       this.peerWideN1Bridge = Boolean(frame.flags & FLAG_WIDE_N1_BRIDGE);
       const [replyGear, recGear] = this.replyAndRecGear(rx, this.narrowOnly, this.controlGear);
       this.acm.updateFromFeedback({peerRecommendedGear: recGear, acked: true, rvUsed: 0});
       const reply = {ftype: FT.CONN_ACK, src: this.sessionLocalAddr(), dst: frame.src, seq: this.allocSeq(), sessionId: this.sessionId,
-        flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}) | FLAG_WIDE_N1_BRIDGE,
+        flags: L.makeFlags({eotId: true, narrow: this.narrowOnly}) | FLAG_WIDE_N1_BRIDGE | FLAG_STREAM_ABORT_CAP,
         meta: {ack_seq: frame.seq, snr: pyRoundInt(rx.snrDb), evm: pyRoundInt(rx.evmDb), rec_gear: this.recGearForPeer(recGear, this.narrowOnly),
           comp: L.SUPPORTED_COMP.slice(), caps: this.capabilities.slice()}};
       this.queueControl(reply, replyGear, this.sessionCarrierHz, true);
@@ -1566,7 +1689,7 @@
         if (frame.sessionId !== 0) this.sessionId = frame.sessionId;
         this.inFlight = null; this.state = "CONNECTED";
         if ((frame.flags & L.FLAG.NARROW) && !this.narrowOnly) this.forceNarrowSession();
-        this.peerCapabilities = Array.isArray(meta.caps) ? meta.caps.map(String) : [];
+        this.peerCapabilities = peerCapsWithFlags(frame);
         this.peerWideN1Bridge = Boolean(frame.flags & FLAG_WIDE_N1_BRIDGE);
         this.acm.updateFromFeedback({rxSnrDb: meta.snr, rxEvmDb: meta.evm, peerRecommendedGear: meta.rec_gear, acked: true, rvUsed: 0});
         if (meta.rec_gear) this.acm.updateFromFeedback({peerRecommendedGear: meta.rec_gear, acked: true, rvUsed: 0});
@@ -1590,13 +1713,51 @@
 
     if (frame.ftype === FT.STREAM_RESUME) {
       if (!toUs) return;
-      const rxOff = (frame.meta && frame.meta.rx_offset) | 0;
+      const meta = frame.meta || {};
+      const rxOff = Math.max(0, meta.rx_offset | 0), isAbort = Boolean(meta.abort);
+      const peerSide = String(meta.side == null ? "" : meta.side).trim().toLowerCase();
+      const peerEpoch = Number.isInteger(meta.epoch) ? meta.epoch & 1 : null;
       const sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
       if (this.state !== "CONNECTED" || !this.peerAddr || !addrEq(frame.src, this.peerAddr) || !sessOk) return;
-      const st = this.openStream(frame.streamId);
-      st.txOffset = rxOff; st.txAckedOffset = rxOff; st.txBuf = new Uint8Array(0);
-      this.retrySubframes = this.retrySubframes.filter(s => s.streamId !== frame.streamId);
-      this.emit("streamResumeReq", frame.streamId, rxOff);
+      const st = this.getOrCreateStream(frame.streamId), sid = frame.streamId;
+      const pendingTx = isAbort ? this.pendingTxAbort(sid) : null;
+      let local = null;
+      if (isAbort && this.peerAbortSeqs.some(([a, q]) => a === sid && q === frame.seq)) {
+        local = DUPLICATE_ABORT;                    // a re-send of an abort already applied (our SACK lost)
+      } else if (isAbort && peerSide === "tx" && peerEpoch != null && !st.rxClosed && st.rxEpoch === peerEpoch && (st.rxOffset > 0 || st.rxOoo.size)) {
+        this.rememberPeerAbort(sid, frame.seq);     // already receiving its next transfer: never wipe it
+        local = DUPLICATE_ABORT;
+      } else if (isAbort && peerSide === "tx" && peerEpoch != null &&
+                 ((st.rxClosed && st.rxEpoch === (peerEpoch ^ 1)) || (!st.rxClosed && st.rxEpoch === peerEpoch))) {
+        this.rememberPeerAbort(sid, frame.seq);     // nothing to reset (completed or aborted already, or nothing came yet)
+        local = "rx";
+      } else if (isAbort && peerSide !== "tx" && pendingTx) {
+        // the peer has not seen our newer TX abort: send it again instead of wiping new data
+        if (!this.pendingControl.some(p => p.frame.seq === pendingTx.seq)) this.queueControl(pendingTx.frame, this.controlGear, this.sessionCarrierHz, true);
+        this.rememberPeerAbort(sid, frame.seq);
+        local = DUPLICATE_ABORT;
+      } else if (isAbort && peerSide === "tx") {
+        this.rememberPeerAbort(sid, frame.seq);
+        st.rxOffset = 0; st.rxFinOffset = null; st.rxOoo.clear(); st.rxClosed = true; st.rxAborted = true;
+        if (peerEpoch != null) st.rxEpoch = peerEpoch ^ 1;   // only its next epoch is taken (late data of the aborted file dropped)
+        local = "rx";
+      } else {
+        st.txOffset = rxOff; st.txAckedOffset = rxOff; st.txBuf = new Uint8Array(0);
+        if (isAbort) {
+          // the peer aborted its incoming transfer: restart on the epoch it takes now
+          this.rememberPeerAbort(sid, frame.seq);
+          st.txClosed = false;
+          st.txEpoch = peerEpoch != null ? peerEpoch : ((st.txEpoch & 1) ^ 1);
+          this.purgeStreamTx(sid);
+          local = "tx";
+        } else this.retrySubframes = this.retrySubframes.filter(s => s.streamId !== sid);
+      }
+      if (local === DUPLICATE_ABORT) this.trace(`[L2] Ignored duplicate stream #${sid} abort from ${fmt(frame.src)} (already applied)`);
+      else if (local) {
+        this.trace(`[L2] Peer ${fmt(frame.src)} aborted ${local === "tx" ? "outgoing" : "incoming"} stream #${sid}`);
+        this.emit("streamAbort", sid, local, "peer");
+        this.emitStatus();
+      } else this.emit("streamResumeReq", sid, rxOff);
       this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId});
       return;
     }
@@ -1616,6 +1777,7 @@
       let dgramAck = null, checkGear = null;
       const inf = this.inFlight, sessOk = this.sessionId === 0 || frame.sessionId === this.sessionId;
       const fromPeer = Boolean(this.peerAddr && addrEq(frame.src, this.peerAddr) && sessOk);
+      if (fromPeer) this.unackedAborts = this.unackedAborts.filter(u => u.seq !== ackSeq);
       if (inf && inf.seq === ackSeq && fromPeer) {
         const [snr, evm] = onWideScale(inf.gearId);
         if (snr != null) this.outboundReportT = this.now();
@@ -1673,6 +1835,29 @@
       const isDup = this.lastDataAckSeq === frame.seq;
       if (isDup && this.lastSentSack && this.lastSentSack.gearId === "G2" && this.acm.snrEwma == null && this.controlGear in this.acm.indexMap)
         this.acm.currentIdx = Math.max(this.acm.minIdx, Math.min(this.acm.maxIdx, this.acm.indexMap[this.controlGear]));
+      // v0.5.3: still sending on an epoch we aborted (our abort lost or collided): the abort
+      // again instead of a SACK; a DATA_BURST's other streams are SACKed as ever
+      const onAborted = (sid, epoch) => { const a = this.streams.get(sid); return a && a.rxClosed && a.rxAborted && (epoch & 1) === (a.rxEpoch & 1) ? a : null; };
+      let hasAbortedSub = false;
+      if (frame.ftype === FT.DATA) {
+        const a = onAborted(frame.streamId, L.flagView(frame.flags).txEpoch);
+        if (a) { this.sackYieldUntil = 0; this.queueRxAbortReply(frame.streamId, (a.rxEpoch & 1) ^ 1); return; }
+      } else {
+        const aborted = new Map();
+        let others = 0;
+        for (const sf of frame.subframes) {
+          const a = onAborted(sf.streamId, L.flagView(sf.flags).txEpoch);
+          if (a) { if (!aborted.has(sf.streamId)) aborted.set(sf.streamId, (a.rxEpoch & 1) ^ 1); }
+          else others++;
+        }
+        if (aborted.size && !others) {
+          this.sackYieldUntil = 0;
+          for (const [sid, ep] of aborted) this.queueRxAbortReply(sid, ep);
+          return;
+        }
+        hasAbortedSub = aborted.size > 0;
+        for (const [sid, ep] of aborted) this.queueRxAbortReply(sid, ep);
+      }
       this.lastDataAckSeq = frame.seq;
       const delivered = [];
       if (frame.ftype === FT.DATA) {
@@ -1686,8 +1871,8 @@
         const n = frame.subframes.length;
         const anyFin = frame.subframes.some(sf => L.flagView(sf.flags).fin);
         this.sendSack(frame.src, {ackSeq: frame.seq, ok: true, nextRv: 0, rx, carrierHz: this.sessionCarrierHz, sessionId: this.sessionId,
-          ackBitmap: n > 0 ? (1 << n) - 1 : 0, subCount: n, forceRobust: isDup, expectPeerFollowup: !anyFin});
-        if (anyFin) this.sackYieldUntil = 0;
+          ackBitmap: n > 0 ? (1 << n) - 1 : 0, subCount: n, forceRobust: isDup, expectPeerFollowup: !anyFin && !hasAbortedSub});
+        if (anyFin || hasAbortedSub) this.sackYieldUntil = 0;
         frame.subframes.forEach((sf, i) => {
           const f = L.flagView(sf.flags);
           delivered.push(...this.deliverSubframe({seq: frame.seq, subIdx: i, streamId: sf.streamId, streamOffset: sf.streamOffset, payload: sf.payload,
@@ -1703,5 +1888,5 @@
   function capsNames(caps) { return CAPS.filter(([b]) => caps & b).map(([, n]) => n); }
 
   return {Engine, Acm, IdTracker, TxQuality, GEAR_LADDER, NARROW_GEAR_LADDER, ALL_GEARS, isNarrowGear, recommendNarrowGearForSnr,
-    capsNames, CAPS, NARROW_SNR_OFFSET_DB, CLEAN_EVM_DB, addrEq};
+    capsNames, CAPS, NARROW_SNR_OFFSET_DB, CLEAN_EVM_DB, addrEq, CAP_STREAM_ABORT, FLAG_STREAM_ABORT_CAP};
 }));
