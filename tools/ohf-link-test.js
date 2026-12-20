@@ -329,6 +329,36 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
       for (let k = 0; k < 12; k++) { e.serviceAbortRetries(2000 + 10 * k); e.pendingControl = []; }
       check("abort: retries end after three re-sends", !e.unackedAborts.length);
     }
+    // v0.6.0-beta.3 (#93, test_abort_retries_defer_while_in_flight_is_active_pr93): no abort re-send
+    // while a frame is in flight, on schedule again once it clears
+    {
+      const st = lone(), e = st.engine;
+      e.ackTimeoutSec = 4.0;
+      e.streams.get(2) || e.openStream(2);
+      e.streams.get(2).txBuf = te.encode("payload");
+      e.abortStream(2, "tx");
+      const seq = e.unackedAborts[e.unackedAborts.length - 1].seq;
+      e.pendingControl = [];
+      e.setInFlight({ftype: L.FT.DATA, src: addr("NT7S"), dst: addr("K5PO"), seq: 20975, sessionId: 0x4242, streamId: 2, flags: 0, payload: te.encode("x")}, "N1");
+      e.serviceAbortRetries(1000.0); e.serviceAbortRetries(1020.0);
+      check("v0.6 abort: no re-send while a frame is in flight", !e.pendingControl.length && e.unackedAborts[0].retries === 0);
+      e.inFlight = null;
+      e.serviceAbortRetries(1020.0); e.serviceAbortRetries(1029.0);
+      check("v0.6 abort: re-sent on schedule once it clears", e.pendingControl.some(p => p.frame.seq === seq) && e.unackedAborts[0].retries === 1);
+    }
+    // v0.6.0-beta.4 (#100, test_file_rx_sanitizes_windows_paths_like_rust_pr100)
+    {
+      const cases = {"qsl_card.png": "qsl_card.png", "/tmp/dir/sub/qsl_card.png": "qsl_card.png",
+        "C:\\Users\\op\\workspace\\artifacts\\qsl\\k5po_qsl.png": "k5po_qsl.png", "workspace\\artifacts\\qsl\\k5po_qsl.png": "k5po_qsl.png",
+        "..\\secret.txt": "secret.txt", "C:foo.txt": "foo.txt", "C:..": "received_file.bin", "C:\\": "received_file.bin", "C:": "received_file.bin",
+        "..": "received_file.bin", ".": "received_file.bin", "///": "received_file.bin", "": "received_file.bin"};
+      const bad = Object.entries(cases).filter(([raw, want]) => F.baseName(raw) !== want).map(([raw, want]) => `${raw} -> ${F.baseName(raw)} (${want})`);
+      check("v0.6 files: peer file names cut to a bare name as upstream", !bad.length, bad.join("; "));
+      const evs = [], rx = new F.Receiver(ev => evs.push(ev));
+      const done = rx.feed(0, F.pack("C:\\Users\\op\\qsl\\k5po_qsl.png", te.encode("QSL".repeat(100))).bytes, true, {peer: "K5PO"});
+      check("v0.6 files: a Windows path arrives under its bare name", done && done.name === "k5po_qsl.png" && evs.some(e => e.phase === "start" && e.name === "k5po_qsl.png"),
+        done && done.name);
+    }
     // the receiver: abort() drops the half file and says so; a new file at offset 0 replaces one
     {
       const evs = [];
@@ -616,6 +646,51 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     const before = sim.log.filter(r => r.ftype === "ID_FRAME").length;
     await sim.run(60);
     check("v0.5: no periodic ID while IDLE", sim.log.filter(r => r.ftype === "ID_FRAME").length === before);
+  }
+
+  // v0.6.0-beta.2 (#90, test_set_narrow_only_preserves_configured_wide_gears_issue_89): a width
+  // command that changes nothing keeps the ACM; narrow -> wide builds it from the configured gears
+  {
+    const sim = new Sim();
+    const e = sim.add("IW2OHX-15", {narrowOnly: false, initialGear: "G4", minGear: "G1", maxGear: "G6", controlGear: "G2"}).engine;
+    const gid = i => e.acm.ladder[i].gearId;
+    e.acm.currentIdx = e.acm.indexMap.G5;
+    check("v0.6 gears: a repeated BW2750 keeps the wide ACM", e.setNarrowOnly(false) === true && e.acm.currentGear.gearId === "G5" &&
+      gid(e.acm.minIdx) === "G1" && gid(e.acm.maxIdx) === "G6" && e.controlGear === "G2", [e.acm.currentGear.gearId, gid(e.acm.minIdx), gid(e.acm.maxIdx), e.controlGear]);
+    check("v0.6 gears: BW500 goes to N1", e.setNarrowOnly(true) === true && e.acm.currentGear.gearId === "N1");
+    e.acm.resetTo("N3");
+    check("v0.6 gears: a repeated BW500 keeps the narrow ACM", e.setNarrowOnly(true) === true && e.acm.currentGear.gearId === "N3");
+    check("v0.6 gears: back to wide on the configured G4 / G1..G6 / G2, not G2 / G0..G7 / G1", e.setNarrowOnly(false) === true &&
+      e.acm.currentGear.gearId === "G4" && gid(e.acm.minIdx) === "G1" && gid(e.acm.maxIdx) === "G6" && e.controlGear === "G2",
+      [e.acm.currentGear.gearId, gid(e.acm.minIdx), gid(e.acm.maxIdx), e.controlGear]);
+    const n = sim.add("OK1HRA", {narrowOnly: true, controlGear: "N2", maxGear: "G5"}).engine;
+    n.narrowLocked = false;
+    check("v0.6 gears: an N control gear becomes G1 on the wide ladder, the max gear is the configured one", n.setNarrowOnly(false) && n.controlGear === "G1" &&
+      n.acm.ladder[n.acm.maxIdx].gearId === "G5", [n.controlGear, n.acm.ladder[n.acm.maxIdx].gearId]);
+  }
+  // v0.6.0-beta.3 (#93, busy_ohfd_guard_is_pushed_only_on_change_and_never_blinds_an_overlapping_slot):
+  // in 500 Hz BUSY leaves OHFD's 2480-2720 Hz out, pushed once per change
+  {
+    const ex = K.effectiveBusyExcludeBand, guard = [2480, 2720], defaults = [600, 1150, 1700, 2250];
+    check("v0.6 busy: the guard with the default slots, none over a 2600 Hz slot, none when wide",
+      JSON.stringify(ex(true, guard, defaults)) === "[2480,2720]" && ex(true, guard, [600, 2600]) === null && ex(false, guard, defaults) === null);
+    const sim = new Sim();
+    const st = sim.add("NT7S", {narrowOnly: true}), e = st.engine, pushes = [];
+    let slots = defaults.slice();
+    e.backend.narrowSlotsHz = () => slots;
+    e.backend.setBusyExcludeBand = band => pushes.push(band);
+    for (let i = 0; i < 5; i++) e.checkBusyContext();
+    check("v0.6 busy: narrow pushes the guard once", JSON.stringify(pushes) === "[[2480,2720]]", JSON.stringify(pushes));
+    slots = [600, 2600];
+    e.checkBusyContext();
+    check("v0.6 busy: a slot inside the guard band keeps it watched", pushes.length === 2 && pushes[1] === null, JSON.stringify(pushes));
+    slots = defaults.slice(); e.checkBusyContext();
+    e.narrowLocked = false; e.setNarrowOnly(false); e.checkBusyContext();
+    check("v0.6 busy: wide watches the whole passband", pushes.length === 4 && pushes[3] === null, JSON.stringify(pushes));
+    e.forceNarrowSession(); e.checkBusyContext();
+    check("v0.6 busy: a session forced to 500 Hz leaves it out too", JSON.stringify(pushes[4]) === "[2480,2720]", JSON.stringify(pushes));
+    e.setOhfdGuardBand(null);
+    check("v0.6 busy: no guard (upstream --no-ohfd) watches it all", pushes.length === 6 && pushes[5] === null, JSON.stringify(pushes));
   }
 
   console.log(pass + "/" + (pass + fail) + " checks passed");

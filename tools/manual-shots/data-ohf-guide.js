@@ -10,11 +10,12 @@
 //   LANG=en_US.UTF-8 LANGUAGE=en_US OHF_AIR=1 OHF_AIR_PEER=http://127.0.0.12:8302 \
 //     MANUAL_PROFILE=<scratch dir> node tools/manual-shots.js --base http://192.168.1.52 data-ohf-guide
 //
-// One run is one sequence (about 15 minutes): the calling-frequency menu, CQ and
+// One run is one sequence (about 15 minutes): CQ and
 // an acknowledged datagram, a link with chat (both ends), a file (both ends),
 // a beacon, a PAT P2P exchange, then on 500 Hz a Rapid QSO (activator and
-// hunter). Both pages tune their own radio from the menu (20m Wide, then
-// 20m N); at the end the OHF settings the run changed and each radio's
+// hunter). Both pages tune their own radio from the menu (20m Wide 14.145, then
+// 20m N 14.085, upstream's calling channels since v0.6.0-beta.3); the menu's
+// picture (ohf-guide-tune) needs no air and is taken in data-ohf.js. At the end the OHF settings the run changed and each radio's
 // frequency are put back. PAT "Answer P2P mail calls" stays on at the peer.
 const fs = require('fs');
 const os = require('os');
@@ -175,28 +176,11 @@ const shots = [
         if (!c.checked) { c.checked = true; document.getElementById('patSettingsSave').click(); }
         await new Promise(r => setTimeout(r, 1500));
       });
-      await tune(peer, 14105000);
-      await tune(p, 14105000);
+      await tune(peer, 14145000);
+      await tune(p, 14145000);
       for (const pg of [p, peer]) await pg.evaluate(() => { if (!document.getElementById('frequencyMenu').hidden) document.getElementById('trxFrequency').click(); });
       await sleep(12000);   // both receivers' noise floors learned on the new dial
     },
-  },
-  {
-    // Tune and listen: the calling-frequency menu.
-    name: 'ohf-guide-tune', reuse: true, keep: true, viewport: V,
-    prepare: async (p, h) => {
-      await open(p, 'spectrum', 'chat', 'heard');
-      await p.evaluate(() => { if (document.getElementById('frequencyMenu').hidden) document.getElementById('trxFrequency').click(); });
-      await h.sleep(800);
-    },
-    clip: ['#trxFrequency', '#frequencyMenu'], pad: 12,
-    marks: [
-      { n: 1, sel: '#trxFrequency', at: 'tr' },
-      { n: 2, sel: '[data-bandplan]', at: 'tr', dx: -40 },
-      { n: 3, sel: '.frequency-preset.current', at: 'tr' },
-      { n: 4, sel: '#frequencyMenu [data-frequency="14095000"]', at: 'tr' },
-    ],
-    after: async (p) => { await p.evaluate(() => { if (!document.getElementById('frequencyMenu').hidden) document.getElementById('trxFrequency').click(); }); },
   },
   {
     // CQ, an answer with ACK, the reply: no link.
@@ -383,8 +367,8 @@ const shots = [
     name: 'ohf-guide-qso-calling', reuse: true, keep: true, viewport: VQ,
     prepare: async (p, h) => {
       await reloadBoth(p);   // fresh chat and caller queue
-      await tune(peer, 14095000);
-      await tune(p, 14095000);
+      await tune(peer, 14085000);
+      await tune(p, 14085000);
       for (const pg of [p, peer]) await pg.evaluate(() => { if (!document.getElementById('frequencyMenu').hidden) document.getElementById('trxFrequency').click(); });
       await setField(p, 'ohfQsoProfile', 'pota');
       await setField(p, 'ohfQsoRef', 'CZ-0001');

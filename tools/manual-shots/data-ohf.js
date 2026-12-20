@@ -193,4 +193,31 @@ module.exports = [
     viewport: { width: 1400, height: 1800 },
     prepare: async (p, h) => { await only('settings')(p, h); await p.evaluate(() => { const a = document.getElementById('ohfSettingsAdvanced'); if (a) a.open = true; }); await h.sleep(800); },
   }),
+  // Quick guide, "Tune and listen": the calling-frequency menu on the 20m Wide
+  // preset (the fixture's dial follows the menu here). It needs no air, so it is
+  // taken here rather than in the on-air data-ohf-guide.js. Last, as it leaves
+  // the menu open and the dial moved.
+  {
+    name: 'ohf-guide-tune', reuse: true, keep: true, viewport: V,
+    prepare: async (p, h) => {
+      await only('spectrum', 'chat', 'heard')(p, h);
+      await p.evaluate(async () => {
+        const menu = document.getElementById('frequencyMenu');
+        if (menu.hidden) document.getElementById('trxFrequency').click();
+        await new Promise(r => setTimeout(r, 400));
+        menu.querySelector('[data-frequency="14145000"]').click();
+      });
+      await until(p, h, () => OhfPage.state.radio.frequency === 14145000, null, 10000);
+      await h.sleep(1500);
+      await p.evaluate(() => { if (document.getElementById('frequencyMenu').hidden) document.getElementById('trxFrequency').click(); });
+      await h.sleep(800);
+    },
+    clip: ['#trxFrequency', '#frequencyMenu'], pad: 12,
+    marks: [
+      { n: 1, sel: '#trxFrequency', at: 'tr' },
+      { n: 2, sel: '[data-bandplan]', at: 'tr', dx: -40 },
+      { n: 3, sel: '.frequency-preset.current', at: 'tr' },
+      { n: 4, sel: '#frequencyMenu [data-frequency="14085000"]', at: 'tr' },
+    ],
+  },
 ];

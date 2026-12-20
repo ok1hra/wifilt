@@ -8,8 +8,8 @@ s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se sluč
 redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
 hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.4-beta.1
-(commit `c1f4a3d`; v0.6.0-beta.3 na vzduchu nic nemění, jen přidává majáky OHFD, a jeho volací
-kmitočty jsou stránky) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+(commit `c1f4a3d`; v0.6 až po v0.6.1 na vzduchu nic nemění, jen přidává majáky OHFD; jeho volací
+kmitočty i opravy spojení stránka má a projde zveřejněnými testovacími vektory v0.6.1) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
 v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -211,7 +211,8 @@ a výkonem. · **3** V HEARD. · **4** BEACON pošle hned váš vlastní.
 9. **TX HOLD** — dokud svítí, nic nevysílá; rámce ve frontě čekají (a po době fronty propadnou).
    Klik přepíná.
 10. **CLEAR / BUSY** — poslech před vysíláním: rámce čekají, dokud je kanál obsazený. Klikem se
-    to přebije (stále se čeká na právě přijímaný burst).
+    to přebije (stále se čeká na právě přijímaný burst). Na 500 Hz se majáky OHFD 2,5–2,7 kHz nad
+    kmitočtem za obsazený kanál nepočítají: volací kanály s nimi sdílíte.
 11. **RX** — zachycené bursty / hlavičky / dekódovaná data.
 
 Když je ke spojení připojen addon (například most pro poštovního klienta), ukazuje jeho stav další

@@ -1,5 +1,6 @@
 // OHF receiver: blind UW-SC-FDE demodulator + streaming burst detector of
-// open-hf-2800 (NT7S, MIT), ported from upstream commit 5ae4fb7, receiver fixes from v0.5.2-beta.3 and v0.5.4-beta.1:
+// open-hf-2800 (NT7S, MIT), ported from upstream commit 5ae4fb7, receiver fixes from v0.5.2-beta.3 and v0.5.4-beta.1,
+// v0.6's BUSY exclusion of the OHFD sub-band:
 // bench/open_hf_bench/{sync,modem,audio_io}.py (acquisition, UW channel
 // estimation, TV-MMSE / FFT Turbo-FDE, hum canceller, channel metrics),
 // sim/open_hf_sim/blanker.py, modem/open_hf_l2/phy_bridge.py (HARQ-aware
@@ -1260,28 +1261,74 @@
     this.floor = null; this.acc = 0; this.cnt = 0; this.votes = []; this.hangUntil = 0; this.t = 0; this.lastDb = -120;
   }
   BusyDetector.prototype.push = function (chunk) {
+    if (this.exclude) return this.pushExcluding(chunk);
     for (let i = 0; i < chunk.length; i++) {
       this.acc += chunk[i] * chunk[i]; this.cnt++;
       if (this.cnt >= this.block) {
-        const db = 10 * Math.log10(this.acc / this.cnt + 1e-20);
-        this.acc = 0; this.cnt = 0; this.t += this.block / this.fs; this.lastDb = db;
-        // Digital silence (own TX fed as a gap, a lost packet filled with
-        // zeros) is not the band: learning it would sink the floor and make
-        // the noise itself look busy afterwards.
-        if (db < -100) continue;
-        if (this.floor == null) this.floor = db;
-        // slow rise, fast fall floor tracker
-        this.floor = db < this.floor ? this.floor + 0.3 * (db - this.floor) : this.floor + 0.01 * (db - this.floor);
-        const hot = db > this.floor + 6 + this.offsetDb;
-        this.votes.push(hot ? 1 : 0);
-        if (this.votes.length > this.votesWindow) this.votes.shift();
-        if (this.votes.reduce((a, b) => a + b, 0) >= this.votesNeeded) this.hangUntil = this.t + 1.5;
+        const meanSq = this.acc / this.cnt;
+        this.acc = 0; this.cnt = 0;
+        this.onBlock(meanSq);
       }
+    }
+  };
+  BusyDetector.prototype.onBlock = function (meanSq) {
+    const db = 10 * Math.log10(meanSq + 1e-20);
+    this.t += this.block / this.fs; this.lastDb = db;
+    // Digital silence (own TX fed as a gap, a lost packet filled with
+    // zeros) is not the band: learning it would sink the floor and make
+    // the noise itself look busy afterwards.
+    if (db < -100) return;
+    if (this.floor == null) this.floor = db;
+    // slow rise, fast fall floor tracker
+    this.floor = db < this.floor ? this.floor + 0.3 * (db - this.floor) : this.floor + 0.01 * (db - this.floor);
+    const hot = db > this.floor + 6 + this.offsetDb;
+    this.votes.push(hot ? 1 : 0);
+    if (this.votes.length > this.votesWindow) this.votes.shift();
+    if (this.votes.reduce((a, b) => a + b, 0) >= this.votesNeeded) this.hangUntil = this.t + 1.5;
+  };
+  // v0.6 (ohf-rig busy.rs set_exclude_band_hz): leave an audio band out of BUSY — the OHFD beacons'
+  // 2480-2720 Hz in narrow mode. The block's power then comes from a Hann-windowed FFT without the
+  // bins that touch the band (scaled so that noise reads as the plain mean square); null = all of it.
+  BusyDetector.prototype.setExcludeBand = function (band) {
+    const b = band && Number.isFinite(+band[0]) && Number.isFinite(+band[1]) && +band[1] > +band[0] ? [+band[0], +band[1]] : null;
+    const key = b ? b.join("-") : "";
+    if (key === (this.excludeKey || "")) return;
+    this.excludeKey = key; this.exclude = null;
+    this.acc = 0; this.cnt = 0; this.clearHang();
+    if (!b) return;
+    let n = 1;
+    while (n < this.block) n <<= 1;
+    const df = this.fs / n, half = n >> 1, w = new Float64Array(this.block);
+    let w2 = 0;
+    for (let i = 0; i < this.block; i++) { w[i] = 0.5 - 0.5 * Math.cos(TWO_PI * i / (this.block - 1)); w2 += w[i] * w[i]; }
+    const keep = new Float64Array(half + 1);   // 0 = excluded, else the bin's weight in a one-sided sum
+    let kept = 0;
+    for (let k = 0; k <= half; k++) {
+      const touches = k * df + 0.5 * df >= b[0] && k * df - 0.5 * df <= b[1];
+      keep[k] = touches ? 0 : (k === 0 || k === half ? 1 : 2);
+      if (keep[k]) kept++;
+    }
+    if (!kept) return;                 // never leave every bin out
+    this.exclude = {band: b, n, w, scale: 1 / (n * w2), keep, re: new Float64Array(n), im: new Float64Array(n)};
+  };
+  BusyDetector.prototype.pushExcluding = function (chunk) {
+    const x = this.exclude;
+    for (let i = 0; i < chunk.length; i++) {
+      x.re[this.cnt++] = chunk[i];
+      if (this.cnt < this.block) continue;
+      this.cnt = 0;
+      for (let j = 0; j < this.block; j++) x.re[j] *= x.w[j];
+      x.re.fill(0, this.block); x.im.fill(0);
+      C.fftPow2(x.re, x.im, false);
+      let p = 0;
+      for (let k = 0; k < x.keep.length; k++) if (x.keep[k]) p += x.keep[k] * (x.re[k] * x.re[k] + x.im[k] * x.im[k]);
+      this.onBlock(p * x.scale);
     }
   };
   Object.defineProperty(BusyDetector.prototype, "isBusy", {get() { return this.t < this.hangUntil; }});
   BusyDetector.prototype.clearHang = function () { this.hangUntil = 0; this.votes = []; };
   BusyDetector.prototype.resetTransient = function () { this.votes = []; this.acc = 0; this.cnt = 0; };
+  Object.defineProperty(BusyDetector.prototype, "excludeBand", {get() { return this.exclude ? this.exclude.band.slice() : null; }});
   BusyDetector.prototype.levels = function () { return {levelDb: this.lastDb, floorDb: this.floor == null ? -120 : this.floor, busy: this.isBusy}; };
 
   // ── streaming burst detector (rig_io.StreamingBurstDetector) ───────────

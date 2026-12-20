@@ -7,8 +7,9 @@ NT7S, MIT licence): an open HF data modem for a 2.8 kHz SSB channel. Bursts are 
 a frequency-domain equaliser and LDPC coding; repeats are combined (incremental redundancy), and
 the link adapts its speed in steps called **gears** — about 80 b/s on the most robust to
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
-is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`; v0.6.0-beta.3
-changes nothing on the air but adds the OHFD beacons, and its calling frequencies are the page's) and is tested
+is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`; v0.6 up to
+v0.6.1 changes nothing on the air but adds the OHFD beacons; its calling frequencies and link
+fixes are the page's, and the page passes v0.6.1's published conformance vectors) and is tested
 against both the upstream Python daemon and the Rust `ohf-modemd`, so a WIFILT station works
 stations running either. The author explains the design in
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -216,7 +217,8 @@ locator and power. · **3** In HEARD. · **4** BEACON sends your own one now.
 9. **TX HOLD** — nothing keys while it is on; queued frames wait (and expire after the queue
    time). Click to toggle.
 10. **CLEAR / BUSY** — listen before talk: frames wait while the channel is busy. Click to
-    override (it still waits for a burst being received).
+    override (it still waits for a burst being received). On 500 Hz, OHFD beacons at
+    2.5–2.7 kHz above the dial do not count as busy: they share the calling channels.
 11. **RX** — bursts detected / headers / payloads decoded.
 
 When an add-on is attached to the link (for example a mail client bridge), a further pill shows

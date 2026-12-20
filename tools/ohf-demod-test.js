@@ -171,5 +171,30 @@ if (want("narrow-uw")) {
   log("narrow UW: mean SNR", mean.toFixed(2), "side", sideRel.toFixed(4), "taps", avg.map(v => v.toFixed(3)).join(" "));
 }
 
+// v0.6.0-beta.3 (#93, rig_and_busy_tests busy_excludes_ohfd_subband_only_when_configured_for_narrow_mode):
+// a strong 2600 Hz OHFD beacon trips BUSY in wide mode, not with 2480-2720 Hz left out; QRM at 1150 Hz still does
+for (const fs of [16000, 48000]) {
+  const noise = n => Float64Array.from({length: n}, () => 0.01 * gauss());
+  const tone = (hz, amp, n) => Float64Array.from({length: n}, (_, i) => 0.01 * gauss() + amp * Math.sin(2 * Math.PI * hz * i / fs));
+  const det = new D.BusyDetector(fs);
+  det.push(noise(3 * fs));
+  const ohfd = tone(2600, 0.03, 2 * fs);
+  det.push(ohfd);
+  check(`busy ${fs / 1000}k: an OHFD beacon at 2600 Hz trips BUSY in wide mode`, det.isBusy);
+  det.setExcludeBand([2480, 2720]);
+  check(`busy ${fs / 1000}k: the guard band is set`, JSON.stringify(det.excludeBand) === "[2480,2720]");
+  det.push(ohfd);
+  check(`busy ${fs / 1000}k: not with 2480-2720 Hz left out (500 Hz slots stay free)`, !det.isBusy, det.levels());
+  det.push(tone(1150, 0.03, 2 * fs));
+  check(`busy ${fs / 1000}k: 1150 Hz QRM in slot 2 still trips it`, det.isBusy);
+  det.setExcludeBand(null);
+  check(`busy ${fs / 1000}k: null puts the whole passband back`, det.excludeBand === null);
+  const quiet = new D.BusyDetector(fs);
+  quiet.setExcludeBand([2480, 2720]);
+  quiet.push(noise(3 * fs));
+  const floorEx = quiet.levels().floorDb;
+  check(`busy ${fs / 1000}k: noise reads the same with the band left out (mean square, ±1 dB)`, Math.abs(floorEx - 10 * Math.log10(1e-4)) < 1.0, floorEx.toFixed(2));
+}
+
 console.log(pass + "/" + (pass + fail) + " checks passed (" + ((Date.now() - t0) / 1000).toFixed(1) + " s)");
 process.exit(fail ? 1 : 0);

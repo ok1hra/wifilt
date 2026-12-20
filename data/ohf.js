@@ -256,12 +256,17 @@
   }
   async function requestFrequency(hz, narrow) {
     closeFrequencyMenu();
+    let width = null;
     if (narrow != null && Boolean(narrow) !== settings.narrowOnly) {
       if (engine && engine.state !== "IDLE") chatSys("Width unchanged: close the link before changing it.");
-      else changeSettings(s => { s.narrowOnly = Boolean(narrow); }, {receiver: true});
+      else width = Boolean(narrow);
     }
+    const setWidth = () => changeSettings(s => { s.narrowOnly = width; }, {receiver: true});
+    // upstream v0.6.0-beta.4 (#97): 500 Hz before the QSY, 2.8 kHz only once the radio took it
+    if (width === true) setWidth();
     try { await command({type: "setFrequency", frequency: String(hz)}); }
-    catch (_error) { /* pollState shows what the radio did */ }
+    catch (_error) { return; /* pollState shows what the radio did */ }
+    if (width === false) setWidth();
   }
 
   // ── AUD1 ────────────────────────────────────────────────────────────────
@@ -419,6 +424,9 @@
     dialHz: () => (state.radio.connected && state.radio.frequency ? state.radio.frequency : null),
     notifyPeerFrameDecoded: () => receiver.busyControl("clearHang"),
     resetBusyBaseline: () => receiver.busyControl("relearn"),
+    // v0.6: OHFD's sub-band out of BUSY in narrow mode (the engine decides when; no slot of
+    // ohf-settings' SLOTS_HZ reaches into it, so no narrowSlotsHz here)
+    setBusyExcludeBand: band => receiver.busyControl("exclude", band),
     clearHarqEntry: (call, seq) => receiver.clearHarq(call, seq),
     clearPeerEntries: call => receiver.clearHarq(call),
     abortTx: () => ohfTx.abort("TX hold"),
@@ -535,13 +543,14 @@
 
   function applyEngineSettings() {
     if (!engine) return;
+    // before a width change: going wide builds the ACM from engine.init (upstream #90)
+    engine.init.maxGear = settings.maxGear;
     if (settings.narrowOnly !== engine.baseNarrowOnly || settings.narrowOnly !== engine.narrowLocked) {
       engine.narrowLocked = false;
       engine.setNarrowOnly(settings.narrowOnly);
       engine.setNarrowLocked(settings.narrowOnly);
     }
     if (!settings.narrowOnly) {
-      engine.init.maxGear = settings.maxGear;
       const acm = engine.acm;
       if (!acm.narrowOnly) acm.maxIdx = Math.min(acm.ladder.length - 1, acm.indexMap[settings.maxGear]);
       if (acm.currentIdx > acm.maxIdx) acm.currentIdx = acm.maxIdx;

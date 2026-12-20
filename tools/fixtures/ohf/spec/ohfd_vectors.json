@@ -1,0 +1,191 @@
+{
+  "spec": "OHF-002",
+  "vectors": [
+    {
+      "callsign": "NT7S",
+      "codeword_54b_hex": "a5228a80540057a264c60ada65e2eac2f76fa2f6c2793b5bc53ce0a579b32439393efd3d221cedf0f29e6037d57c9fc49f0d556512fd",
+      "crc24q_3b_hex": "c2f76f",
+      "full_callsign": "NT7S",
+      "grid": "CN85kc",
+      "info_15b_hex": "a5228a80540057a264c60ada65e2ea",
+      "msg_18b_hex": "a5228a80540057a264c60ada65e2eac2f76f",
+      "name": "schema0_beacon_ohfd30",
+      "payload": {
+        "caps": 43,
+        "tag": "POTA!"
+      },
+      "power_dbm": 10,
+      "schema": 0,
+      "seq": 3,
+      "ssid": 0,
+      "symbols_172": "0153624115454637611267535327226441456315730353577271011015362457303747754612277026411020171556317344714207661101536246202135572020577214537147272362731103223223175060153624",
+      "tier": "OHFD30",
+      "whitened_interleaved_54b_hex": "277de2b0972e593adcfcfd11d50596b5d209d5057dbbc2dda1ce4860d3b446afe9ec59098c32b6ac31ad67e54faeb51d4484da6d1b84"
+    },
+    {
+      "callsign": "VK2FABC",
+      "codeword_54b_hex": "d8cfd85c31ae0408a66e57b3831b8dcd0af8e72d981085234c7561279fc4b35b611bcf5fdfda265230503cbde2134d7362d9c68e97bb",
+      "crc24q_3b_hex": "cd0af8",
+      "full_callsign": "VK2FABC-11",
+      "grid": "QF56od",
+      "info_15b_hex": "d8cfd85c31ae0408a66e57b3831b8d",
+      "msg_18b_hex": "d8cfd85c31ae0408a66e57b3831b8dcd0af8",
+      "name": "schema1_balloon_ohfd60",
+      "payload": {
+        "altitude_m": 12360,
+        "gps_live": true,
+        "grid8_suffix": 47,
+        "speed_kt": 85,
+        "status_bits": 1,
+        "temp_c": -52,
+        "voltage_mv": 3420
+      },
+      "power_dbm": -10,
+      "schema": 1,
+      "seq": 7,
+      "ssid": 11,
+      "symbols_172": "0164352455305024256236614631666026172352444164371073575016435262477107576313612723774752207515521403124373025601643521027644277456764525146326020330714216465402604540164352",
+      "tier": "OHFD60",
+      "whitened_interleaved_54b_hex": "fb2183ef46a43e23240e1ad67ff33aa455ae8fda45d622a175ab7dcd8b8eccf08beaa0f421d9fbb7e967cf1f138184853d99e6e1c1f7"
+    },
+    {
+      "callsign": "4U1UN",
+      "codeword_54b_hex": "26bed44dcc37fffffff0a021bb11c54be76cbfc58d32ac95a7ee17270e52b6b83a0463c4ef5e2c4d5d01f05e23d5d5043001f75c100d",
+      "crc24q_3b_hex": "4be76c",
+      "full_callsign": "4U1UN-13",
+      "grid": null,
+      "info_15b_hex": "26bed44dcc37fffffff0a021bb11c5",
+      "msg_18b_hex": "26bed44dcc37fffffff0a021bb11c54be76c",
+      "name": "schema2_weather_nofix_ohfd120",
+      "payload": {
+        "alarm_flags": 5,
+        "humidity_pct": 68,
+        "pressure_hpa": 1013,
+        "temp_c": -12,
+        "voltage_dv": 128,
+        "wind_kt": 14
+      },
+      "power_dbm": null,
+      "schema": 2,
+      "seq": 0,
+      "ssid": 13,
+      "symbols_172": "1325604070042345254205756345000341577607425707561532260132560452330375316703543462772027163305205461304551324513256042455764042011261021346365545374156753550644701261325604",
+      "tier": "OHFD120",
+      "whitened_interleaved_54b_hex": "140ed7cf7635d17c005ceb60bdea2e8726e0cd20ae4650b75e3b5874c486637850fb14fe7f6b38ec12e10caf14dbe579d2e5b09fd05c"
+    },
+    {
+      "callsign": "W0/AA0NT",
+      "codeword_54b_hex": "dc1f6de71a9c7569ba04c3203fc02a416a64cfe07ad53ac93c4f8fb73aa9f6ca47f2a578217136ff32ad159d5a0089f3aa4d9aa245dc",
+      "crc24q_3b_hex": "416a64",
+      "full_callsign": "W0/AA0NT-7",
+      "grid": "DM79lv",
+      "info_15b_hex": "dc1f6de71a9c7569ba04c3203fc02a",
+      "msg_18b_hex": "dc1f6de71a9c7569ba04c3203fc02a416a64",
+      "name": "schema3_aprs_telem_ohfd30",
+      "payload": {
+        "ch": [
+          12,
+          128,
+          255,
+          0
+        ],
+        "digital_bits": 42
+      },
+      "power_dbm": -30,
+      "schema": 3,
+      "seq": 2,
+      "ssid": 7,
+      "symbols_172": "0153624222133025624474020364364145120462546404455521557015362410465647500731054716241253106543663560104105476701536247650315467625352745154741047046516557072253712040153624",
+      "tier": "OHFD30",
+      "whitened_interleaved_54b_hex": "6d9483d1ff78614ea73f163c7bce3fdb33b523cd3dc05446f4c7cbc889ba916808e46f65b30477963cb3bf1def23d1e6336a2b7952c7"
+    },
+    {
+      "callsign": "DL0NGCAT",
+      "codeword_54b_hex": "6119f3f7d33d367a19bb17dd102247752a1b85e326d9a0970da923f0f44247778294fa60dd4849ce74944251633f8996f4bae27e330c",
+      "crc24q_3b_hex": "752a1b",
+      "full_callsign": "DL0NGCAT-15",
+      "grid": "JO62qm",
+      "info_15b_hex": "6119f3f7d33d367a19bb17dd102247",
+      "msg_18b_hex": "6119f3f7d33d367a19bb17dd102247752a1b",
+      "name": "schema4_short_text_ohfd60",
+      "payload": {
+        "category": 1,
+        "text": "US3186"
+      },
+      "power_dbm": 60,
+      "schema": 4,
+      "seq": 5,
+      "ssid": 15,
+      "symbols_172": "0164352455550303653113477742736547011372340613526543353016435215017415724530546454236277155656170635057575616001643523441652533022721562177060226764766263160501726010164352",
+      "tier": "OHFD60",
+      "whitened_interleaved_54b_hex": "fb6c10532257b6f754de82556b88567374b2381bceafe4379f76a3b4ed34344586bae8605f999e483759d19b440dcb3d91c460c0d701"
+    },
+    {
+      "callsign": "VP2E/W1A",
+      "codeword_54b_hex": "d9b02b0430fcb1561b435252105234524fc8cb8db4b2b3cf9fdbae06fd28b7cfb398018616c7e7c38a6cece334988c15e48814be394a",
+      "crc24q_3b_hex": "524fc8",
+      "full_callsign": "VP2E/W1AB/P-15",
+      "grid": "FK88lf",
+      "info_15b_hex": "d9b02b0430fcb1561b435252105234",
+      "msg_18b_hex": "d9b02b0430fcb1561b435252105234524fc8",
+      "name": "schema5_extended_call_ohfd120",
+      "payload": {
+        "aux14": 4660,
+        "call_suffix": "B/P",
+        "caps": 65
+      },
+      "power_dbm": 37,
+      "schema": 5,
+      "seq": 1,
+      "ssid": 15,
+      "symbols_172": "1325604133534103006333121062010733740706276450211462534132560476477534024022124252601135416506242130564616175713256043556353437644624420466135663210370273146442450141325604",
+      "tier": "OHFD120",
+      "whitened_interleaved_54b_hex": "2965c8404491644608a95e288ecf8327c797b3db970f86cbef38095b99847d9434f0c3755b4597567f1fec790ad22642a1d47cfdfc0f"
+    },
+    {
+      "callsign": "GB100BBC",
+      "codeword_54b_hex": "7354843f8b651759b909a69fb529e7807fe57ca5eaf526daa7626353b15f897d7961f84fcb8c26e1e7e4c66339330096e2cb819e3a78",
+      "crc24q_3b_hex": "807fe5",
+      "full_callsign": "GB100BBC-9",
+      "grid": "IO91wm",
+      "info_15b_hex": "7354843f8b651759b909a69fb529e7",
+      "msg_18b_hex": "7354843f8b651759b909a69fb529e7807fe5",
+      "name": "schema6_precision_pos_ohfd30",
+      "payload": {
+        "course_deg6": 45,
+        "lat_sub7": 77,
+        "lon_sub7": 31,
+        "speed_kt": 18,
+        "temp_c": 14,
+        "voltage_mv": 4140
+      },
+      "power_dbm": 23,
+      "schema": 6,
+      "seq": 4,
+      "ssid": 9,
+      "symbols_172": "0153624450032241725521566120606330325474673672516672320015362402176605705454732405652315146676137322356416615201536244732576702267564633447154212467654373631623473750153624",
+      "tier": "OHFD30",
+      "whitened_interleaved_54b_hex": "f804df35ecce90b1044827bdf2a95e3256980cd906a37dea7c699a38f92c2aa6d69cc873f53d650dcba7897f4eecbf2cdd55118d7aae"
+    },
+    {
+      "callsign": "K1ABC/P",
+      "codeword_54b_hex": "8c4287d9fa04b5cc4a9dea55aa1234ba952c71eea3d9552fdf8ae76e5e40ea6c977a51a8546313a42d8871e39e776daf6320e2d6955c",
+      "crc24q_3b_hex": "ba952c",
+      "full_callsign": "K1ABC/P-1",
+      "grid": "FN42gv",
+      "info_15b_hex": "8c4287d9fa04b5cc4a9dea55aa1234",
+      "msg_18b_hex": "8c4287d9fa04b5cc4a9dea55aa1234ba952c",
+      "name": "schema7_raw_ohfd60",
+      "payload": {
+        "bits38": 181825835572
+      },
+      "power_dbm": 0,
+      "schema": 7,
+      "seq": 6,
+      "ssid": 1,
+      "symbols_172": "0164352033507663437610376062716672020364236056327257522016435274463043353756712411343756402762573627637437747401643520302611200100204711353405714775445150757462637100164352",
+      "tier": "OHFD60",
+      "whitened_interleaved_54b_hex": "0961645d5842b0474c958614ed41a275eb9bbfc43a595d297c95d5d38763d54762bd5bef08384b0080c7a4acb8d4fb77f8e175f1c548"
+    }
+  ]
+}

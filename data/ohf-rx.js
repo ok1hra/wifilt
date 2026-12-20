@@ -95,7 +95,13 @@
       if (worker) worker.postMessage({type: "harq.clear", call, seq});
       else inline.clearHarq(call, seq);
     }
-    function busyControl(what) {
+    function busyControl(what, band) {
+      if (what === "exclude") {
+        const b = band ? [Number(band[0]), Number(band[1])] : null;
+        if (worker) worker.postMessage({type: "busy.exclude", band: b});
+        else inline.setBusyExclude(b);
+        return;
+      }
       if (worker) worker.postMessage({type: what === "relearn" ? "busy.relearn" : "busy.clearHang"});
       else if (what === "relearn") inline.relearnBusy(); else inline.clearBusyHang();
     }

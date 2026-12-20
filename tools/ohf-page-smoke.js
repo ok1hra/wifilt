@@ -38,6 +38,8 @@ const RX_RATE = 8000, PACKET = 160;
 let finished = false, chrome = null, timer = null;
 const sessionClaims = [], profilePosts = [], watchPosts = [];
 const cmds = [];
+// The dial /state reports: 14.105 for the test; with OHF_SMOKE_SERVE (pictures) it follows setFrequency.
+let fixtureDialHz = 14105000;
 const log = [];
 
 function finish(result) {
@@ -153,7 +155,7 @@ const server = http.createServer((request, response) => {
   if (url.pathname === "/result" && request.method === "POST")
     return readBody(body => { response.writeHead(204).end(); finish(JSON.parse(body)); });
   if (url.pathname === "/setup-data.json") return json({trx1transport: "lan", trx1lanip: "192.168.1.50", trx1lanuser: "user", trx1lanpass: "pass", trx1model: "IC-705"});
-  if (url.pathname === "/state") return json({connected: true, power: true, frequency: 14105000, mode: "USB-D", filter: 1, tx: station.pageTx,
+  if (url.pathname === "/state") return json({connected: true, power: true, frequency: fixtureDialHz, mode: "USB-D", filter: 1, tx: station.pageTx,
     rfPower: 128, rfPowerSeen: true, radioName: "IC-705", radioNameSeen: true, transceiverType: "IC-705", lanStatus: "linked",
     catHealthy: true, audioReady: true, smeterRaw: 0, powerMeterRaw: 0, swr: 1.0});
   if (url.pathname.startsWith("/js8/session")) {
@@ -172,7 +174,14 @@ const server = http.createServer((request, response) => {
       mail: watchPosts.some(p => /Hello over OHF|First PAT message|From NT7S/.test(p.body))});
   }
   if (url.pathname === "/fixture/prepares") return json(prepares.map(p => ({txId: p.txId, samples: p.samples, mode: p.mode, peak: p.peak})));
-  if (url.pathname === "/cmd" && request.method === "POST") return readBody(body => { try { cmds.push(JSON.parse(body)); } catch (_e) {} json({ok: true}); });
+  if (url.pathname === "/cmd" && request.method === "POST") return readBody(body => {
+    try {
+      const c = JSON.parse(body);
+      cmds.push(c);
+      if (SERVE_ONLY && c.type === "setFrequency" && Number(c.frequency) > 0) fixtureDialHz = Number(c.frequency);
+    } catch (_e) {}
+    json({ok: true});
+  });
   if (url.pathname === "/fixture/cmds") return json(cmds);
   if (url.pathname === "/inject/qso") {   // NT7S calls us: structured, narrow, on slot 1150
     engine.sendDatagram("OK1HRA", Q.pack({stage: "CALL", exchange: "599 DN31", ref: "US-1234"}), {streamId: Q.STREAM_QSO, gearId: "N2", carrierHz: 1150});
@@ -218,8 +227,11 @@ const server = http.createServer((request, response) => {
     dgrams: station.dgrams, chat: station.chat, files: station.files.map(f => ({name: f.name, size: f.size, shaOk: f.shaOk})),
     txCount: station.txCount, decoded: station.decoded, gear: engine.acm.currentGear.gearId,
     stream5: station.stream5.join(""), peerCaps: engine.peerCapabilities});
-  if (url.pathname === "/txgain.json") return json({v: 1, entries: {}});
-  if (url.pathname === "/txgain-plan.json") return json({});
+  // Pictures (OHF_SMOKE_SERVE): a station that has run CAL PLAN (12 cells, this IC-705 at 50 % on 20 m
+  // among them), so the radio bar reads as it does on the air; the test keeps an empty table.
+  if (url.pathname === "/txgain.json") return json(SERVE_ONLY ? {v: 2, entries: {"IC-705|20m|50": {gain: 0.42}}} : {v: 1, entries: {}});
+  if (url.pathname === "/txgain-plan.json") return json(SERVE_ONLY ? {powers: [25, 50, 100], rows: [["40m", 7058000], ["30m", 10145000],
+    ["20m", 14145000], ["17m", 18122000]].map(([band, hz]) => ({band, hz, cells: [1, 1, 1]}))} : {});
   if (url.pathname === "/trxnet-peers.json") return json([]);
   if (url.pathname === "/identity") return json({call: "OK1HRA", grid: "JO70FD"});
   if (url.pathname === "/js8-config.json") {
@@ -568,16 +580,27 @@ const PAGE_SCRIPT = `
     check("and 40m Wide on 7.058", /40m Wide/.test((menu.querySelector('[data-frequency="7058000"]') || {}).textContent || "") &&
       !menu.querySelector('[data-frequency="7055000"]'));
     menu.querySelector('[data-frequency="14085000"]').click();
+    // upstream v0.6.0-beta.4 (#97): 500 Hz before the QSY
+    check("a N preset turns 500 Hz on before the QSY", OhfPage.settings().narrowOnly);
     await waitFor(async () => (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14085000"), 3000);
     check("a N preset tunes the TRX and turns 500 Hz on", (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14085000") &&
       OhfPage.settings().narrowOnly && menu.hidden);
+    // upstream v0.6.0-beta.3 (#93): in 500 Hz BUSY leaves OHFD's sub-band out (the worker reports it)
+    await waitFor(() => JSON.stringify(OhfPage.state.rxStats.busyExclude) === "[2480,2720]", 5000);
+    check("500 Hz: BUSY leaves the OHFD band 2480-2720 Hz out", JSON.stringify(OhfPage.state.rxStats.busyExclude) === "[2480,2720]",
+      JSON.stringify(OhfPage.state.rxStats.busyExclude));
     $("trxFrequency").click();
     const pick = menu.querySelector("[data-bandplan]");
     pick.value = "us-fcc"; pick.dispatchEvent(new Event("change", {bubbles: true}));
     check("choosing a profile shows its presets and is saved", OhfPage.settings().bandplan === "us-fcc" && Boolean(menu.querySelector('[data-frequency="14145000"]')) &&
       Boolean(menu.querySelector('[data-frequency="7088000"]')) && !menu.querySelector('[data-frequency="7058000"]'), OhfPage.settings().bandplan);
     menu.querySelector('[data-frequency="14145000"]').click();
-    check("a wide preset turns 500 Hz off again", !OhfPage.settings().narrowOnly);
+    check("a wide preset keeps 500 Hz until the radio took the QSY", OhfPage.settings().narrowOnly);
+    await waitFor(() => !OhfPage.settings().narrowOnly, 3000);
+    check("a wide preset turns 500 Hz off again", !OhfPage.settings().narrowOnly &&
+      (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14145000"));
+    await waitFor(() => OhfPage.state.rxStats.busyExclude === null, 5000);
+    check("2.8 kHz: BUSY watches the whole passband again", OhfPage.state.rxStats.busyExclude === null, JSON.stringify(OhfPage.state.rxStats.busyExclude));
     $("trxFrequency").click();
     pick.value = ""; menu.querySelector("[data-bandplan]").value = "";
     menu.querySelector("[data-bandplan]").dispatchEvent(new Event("change", {bubbles: true}));

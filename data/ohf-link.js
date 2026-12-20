@@ -1,7 +1,10 @@
 // OHF link engine: the half-duplex layer 2 of open-hf-2800 (NT7S, MIT), ported
 // from upstream v0.5.2-beta.3 (915d574) modem/open_hf_l2/{link_engine,acm,tx_quality}.py
 // and callsign.StationIDTracker, with v0.5.3's file transfer abort (v0.5.4-beta.1, c1f4a3d:
-// STREAM_RESUME {abort, side, epoch}, FLAG_STREAM_ABORT_CAP, re-sent until SACKed).
+// STREAM_RESUME {abort, side, epoch}, FLAG_STREAM_ABORT_CAP, re-sent until SACKed) and
+// v0.6's link fixes (checked up to v0.6.1, 7e567c0): a width command keeps the ACM or
+// rebuilds it from the configured gears (#90), abort re-sends wait while a frame is in flight
+// (#93), and in 500 Hz the OHFD sub-band is left out of BUSY (#93). Not ported: coordinated QSY.
 // 1-RTT CONNECT/CONN_ACK, CONN_BUSY, IR-HARQ
 // repair (RV0 -> RV1 -> RV2 -> RV3), ACM over the wide and narrow ladders,
 // multiplexed reliable streams (URGENT preempts bulk) with DATA_BURST
@@ -25,6 +28,8 @@
 //   dialHz()         VFO in Hz or null
 //   notifyPeerFrameDecoded(), clearHarqEntry(call, seq), clearPeerEntries(call),
 //   abortTx(), isTxActive(), resetBusyBaseline()  (all optional)
+//   setBusyExcludeBand([loHz, hiHz] | null)  BUSY leaves this audio band out (optional)
+//   narrowSlotsHz()  the receiver's 500 Hz slots (optional; DEFAULT_NARROW_SLOTS_HZ)
 //   rxTurnaroundGuardSec()  min. time from the end of a received burst to keying
 //   postSackYieldSec()      how long to stay quiet after SACKing a mid-transfer burst
 //                    (both optional, 0 by default: upstream's sim/UDP values;
@@ -221,6 +226,16 @@
   const NARROW_SNR_OFFSET_DB = 7.8, NARROW_EST_SNR_FOR_G1_DB = 10.0, NARROW_EST_SNR_FOR_N1_DB = 6.0;
   const PEER_SILENT_PROBE_SEC = 30.0, PEER_PROBE_ATTEMPTS = 3, CONN_BUSY_COOLDOWN_SEC = 4.0, ID_DROP_RETRY_SEC = 15.0;
   const DISCONNECT_MAX_HOLD_SEC = 30.0, BUSY_RELEARN_QSY_HZ = 100.0;
+  // OHFD (v0.6): its beacons sit at 2600 Hz +/- 100 over the dial, on the same calling channels as
+  // 500 Hz QSOs. In narrow mode BUSY leaves the guard band out unless one of our slots reaches into
+  // it (ohf-modemd: on by default, OHFD_GUARD_HALF_BW_HZ 120); wide mode watches the whole passband.
+  const OHFD_GUARD_BAND_HZ = [2480, 2720], NARROW_SLOT_OCC_HALF_HZ = 200, DEFAULT_SLOTS_HZ = [600, 1150, 1700, 2250];
+  function effectiveBusyExcludeBand(narrow, guard, slotsHz) {
+    if (!narrow || !guard) return null;
+    const [lo, hi] = guard;
+    const overlaps = (slotsHz || []).some(f => f + NARROW_SLOT_OCC_HALF_HZ > lo && f - NARROW_SLOT_OCC_HALF_HZ < hi);
+    return overlaps ? null : [lo, hi];
+  }
   // v0.5.x: our outbound-path SNR (the peer's reports on our bursts) is trusted for the asymmetric
   // SACK upgrade only this long; zero-response timeout cycles retry RV0+RV3 only.
   const SACK_UPGRADE_MAX_REPORT_AGE_SEC = 120.0, SILENT_CYCLE_HARQ_ATTEMPTS = 2;
@@ -267,6 +282,9 @@
     this.sessionForcedNarrow = false;
     this.narrowLocked = opts.narrowLocked == null ? this.narrowOnly : Boolean(opts.narrowLocked);
     this.ignoreBusy = Boolean(opts.ignoreBusy);
+    // null: no OHFD guard (upstream --no-ohfd); the band BUSY leaves out is pushed by checkBusyContext
+    this.ohfdGuardBandHz = opts.ohfdGuardBandHz === undefined ? OHFD_GUARD_BAND_HZ.slice() : opts.ohfdGuardBandHz;
+    this.busyExclude = undefined;
     this.regulatoryBlocks = 0;
     this.lastInterrogation = -1e9; this.lastPeerRx = 0; this.busyTxWaitSince = 0; this.idRetryAfter = 0; this.busyCtx = null;
     this.init = {initialGear: opts.initialGear || "G2", minGear: opts.minGear || "G0", maxGear: opts.maxGear || "G7", controlGear: opts.controlGear || "G1"};
@@ -434,10 +452,20 @@
   E.setNarrowOnly = function (enabled) {
     const want = Boolean(enabled);
     if (!want && this.narrowLocked) { this.regulatoryBlocks++; this.trace("[REGULATORY] Wide mode refused: the narrow-only ceiling is locked (<=500 Hz)."); return false; }
+    const was = this.narrowOnly;
     this.narrowOnly = want; this.baseNarrowOnly = want; this.sessionForcedNarrow = false;
-    if (want) { this.acm = new Acm({initialGear: "N1", minGear: "G0", maxGear: "N3", narrowOnly: true}); this.controlGear = "N1"; }
-    else { this.acm = new Acm({initialGear: "G2", minGear: "G0", maxGear: "G7"}); this.controlGear = "G1"; }
+    // v0.6.0-beta.2 (#90): a width command that changes nothing (a client's BW2750 while wide)
+    // keeps the ACM as it is; going wide builds it from the configured gears, not G2..G7.
+    if (want !== was) {
+      if (want) { this.acm = new Acm({initialGear: "N1", minGear: "G0", maxGear: "N3", narrowOnly: true}); this.controlGear = "N1"; }
+      else this.resetWideAcm();
+    }
     return true;
+  };
+  E.resetWideAcm = function () {
+    this.acm = new Acm({initialGear: this.init.initialGear, minGear: this.init.minGear, maxGear: this.init.maxGear});
+    // only the 500 Hz N gears are wrong on the wide ladder; G0 stays a valid control gear
+    this.controlGear = /^N[123]$/i.test(String(this.init.controlGear).trim()) ? "G1" : this.init.controlGear;
   };
   E.setNarrowLocked = function (locked) {
     this.narrowLocked = Boolean(locked);
@@ -536,6 +564,9 @@
   E.serviceAbortRetries = function (now) {
     if (!this.unackedAborts.length) return;
     if (this.state !== "CONNECTED") { this.unackedAborts = []; return; }
+    // v0.6.0-beta.3 (#93): not while a frame is in flight, its SACK would come back into the
+    // re-sent abort (half duplex). The SACK clears inFlight before the next tick gets here.
+    if (this.inFlight) return;
     const timeout = Math.max(1.0, this.ackTimeoutSec * 2.0);
     const queued = new Set(this.pendingControl.filter(p => p.frame.ftype === FT.STREAM_RESUME).map(p => p.frame.seq));
     const keep = [], resend = [];
@@ -689,7 +720,20 @@
       txWaitingSec: r1(Math.max(0, this.now() - this.busyHoldStarted))};
   };
 
+  // The BUSY exclusion for the mode now (ohf-l2 sync_busy_ohfd_guard): pushed only when it changes,
+  // before a wide/narrow change relearns the floor below.
+  E.syncBusyOhfdGuard = function () {
+    const slots = this.b("narrowSlotsHz") || DEFAULT_SLOTS_HZ;
+    const band = effectiveBusyExcludeBand(this.narrowOnly, this.ohfdGuardBandHz, slots);
+    const key = band ? band.join("-") : "";
+    if (this.busyExclude === key) return;
+    this.busyExclude = key;
+    this.b("setBusyExcludeBand", band);
+  };
+  E.setOhfdGuardBand = function (band) { this.ohfdGuardBandHz = band ? [Number(band[0]), Number(band[1])] : null; this.syncBusyOhfdGuard(); };
+
   E.checkBusyContext = function () {
+    this.syncBusyOhfdGuard();
     const dial = this.dial(), narrow = this.narrowOnly, prev = this.busyCtx;
     if (!prev) { this.busyCtx = {dial, narrow}; return; }
     let pDial = prev.dial;
@@ -1888,5 +1932,6 @@
   function capsNames(caps) { return CAPS.filter(([b]) => caps & b).map(([, n]) => n); }
 
   return {Engine, Acm, IdTracker, TxQuality, GEAR_LADDER, NARROW_GEAR_LADDER, ALL_GEARS, isNarrowGear, recommendNarrowGearForSnr,
-    capsNames, CAPS, NARROW_SNR_OFFSET_DB, CLEAN_EVM_DB, addrEq, CAP_STREAM_ABORT, FLAG_STREAM_ABORT_CAP};
+    capsNames, CAPS, NARROW_SNR_OFFSET_DB, CLEAN_EVM_DB, addrEq, CAP_STREAM_ABORT, FLAG_STREAM_ABORT_CAP,
+    effectiveBusyExcludeBand, OHFD_GUARD_BAND_HZ};
 }));

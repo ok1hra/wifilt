@@ -48,7 +48,13 @@
     return Array.from(h, x => x.toString(16).padStart(8, "0")).join("");
   }
 
-  const baseName = name => String(name || "").split(/[\\/]/).pop() || "received_file.bin";
+  // A bare file name from the peer's (v0.6.0-beta.4 _sanitize_filename / ohf-l2 sanitize_filename):
+  // the last non-empty part between slashes or backslashes, a drive prefix (C:) dropped, never . or ..
+  function baseName(name) {
+    let base = String(name || "").replace(/\\/g, "/").split("/").filter(Boolean).pop() || "";
+    if (/^[A-Za-z]:/.test(base)) base = base.slice(2);
+    return !base || base === "." || base === ".." ? "received_file.bin" : base;
+  }
 
   // -> {bytes, sha256}
   function pack(name, data) {
@@ -124,5 +130,5 @@
     } finally { this.reset(); }
   };
 
-  return {pack, peekHeader, Receiver, sha256Hex, STREAM: L.STREAM.FILE};
+  return {pack, peekHeader, Receiver, sha256Hex, baseName, STREAM: L.STREAM.FILE};
 }));
