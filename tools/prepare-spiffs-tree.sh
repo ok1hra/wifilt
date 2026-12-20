@@ -65,7 +65,9 @@ while IFS= read -r -d '' file; do
     # QRPlog's CW palette (log-cw-panel.js) runs DeepCW (deepcw-net.js,
     # -worker.js and the 800 KB weights deepcw-net.bin): PC/RPi/Windows only
     # (CAP_DEEP_CW).
-    watch.html*|watch.js*|watch.css*|ohf-watch.js*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*)
+    # OHFD's receiver (ohf-deep.js, 75 kB) has no page here yet (IonoSpotter
+    # runs it); on the box it would only cost flash.
+    watch.html*|watch.js*|watch.css*|ohf-watch.js*|ohf-deep.js*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*)
       [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || continue ;;
   esac
   case "$file" in

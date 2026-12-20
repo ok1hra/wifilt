@@ -7,7 +7,8 @@ NT7S, MIT licence): an open HF data modem for a 2.8 kHz SSB channel. Bursts are 
 a frequency-domain equaliser and LDPC coding; repeats are combined (incremental redundancy), and
 the link adapts its speed in steps called **gears** — about 80 b/s on the most robust to
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
-is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`) and is tested
+is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`; v0.6.0-beta.3
+changes nothing on the air but adds the OHFD beacons, and its calling frequencies are the page's) and is tested
 against both the upstream Python daemon and the Rust `ohf-modemd`, so a WIFILT station works
 stations running either. The author explains the design in
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).

@@ -562,7 +562,11 @@ const PAGE_SCRIPT = `
     const p20 = menu.querySelector('[data-frequency="14145000"]');
     check("20m Wide is 14.145, not current on the 14.105 dial", p20 && !p20.classList.contains("current") && /20m Wide/.test(p20.textContent) &&
       !menu.querySelector('[data-frequency="14105000"]') && !menu.querySelector(".frequency-preset.current"), p20 && p20.outerHTML);
-    check("and the R1 list has the 30 m 500 Hz channel", Boolean(menu.querySelector('[data-frequency="10133000"][data-narrow="1"]')));
+    // upstream v0.6.0-beta.3: 500 Hz + OHFD calling apart from the wide ones (30 m 10.133 -> 10.145, 40 m wide 7.055 -> 7.058)
+    check("and the R1 list has the 30 m 500 Hz + OHFD channel", Boolean(menu.querySelector('[data-frequency="10145000"][data-narrow="1"]')) &&
+      !menu.querySelector('[data-frequency="10133000"]'));
+    check("and 40m Wide on 7.058", /40m Wide/.test((menu.querySelector('[data-frequency="7058000"]') || {}).textContent || "") &&
+      !menu.querySelector('[data-frequency="7055000"]'));
     menu.querySelector('[data-frequency="14085000"]').click();
     await waitFor(async () => (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14085000"), 3000);
     check("a N preset tunes the TRX and turns 500 Hz on", (await (await fetch("/fixture/cmds")).json()).some(c => c.type === "setFrequency" && c.frequency === "14085000") &&
@@ -571,7 +575,7 @@ const PAGE_SCRIPT = `
     const pick = menu.querySelector("[data-bandplan]");
     pick.value = "us-fcc"; pick.dispatchEvent(new Event("change", {bubbles: true}));
     check("choosing a profile shows its presets and is saved", OhfPage.settings().bandplan === "us-fcc" && Boolean(menu.querySelector('[data-frequency="14145000"]')) &&
-      !menu.querySelector('[data-frequency="14085000"]'), OhfPage.settings().bandplan);
+      Boolean(menu.querySelector('[data-frequency="7088000"]')) && !menu.querySelector('[data-frequency="7058000"]'), OhfPage.settings().bandplan);
     menu.querySelector('[data-frequency="14145000"]').click();
     check("a wide preset turns 500 Hz off again", !OhfPage.settings().narrowOnly);
     $("trxFrequency").click();

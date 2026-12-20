@@ -12,13 +12,24 @@
 //
 // Transmitter: payload / beacon -> 48 kHz float audio for js8-tx.js
 // packetizing (TX_ULAW or TX_PCM16 on the wire).
+//
+// OHFD (open-hf-2800 0.6's Deep-SNR beacons): with `deep: true` and
+// ohf-deep.js loaded (one more of init's scripts) the same audio also goes to
+// OhfDeep.Scanner — the last 130 s scanned every 15 s — and each frame comes
+// back once as an "ohfd" event. `bursts: false` leaves the burst detector out:
+// OHFD in a worker of its own, so a scan of seconds never holds the bursts up.
 (function (root, factory) {
   const isWorker = typeof importScripts === "function" && typeof document === "undefined";
   let api = null;
   const build = () => api || (api = factory(
     root.OhfCore || (typeof require === "function" ? require("./ohf-core.js") : null),
     root.OhfPhy || (typeof require === "function" ? require("./ohf-phy.js") : null),
-    root.OhfDemod || (typeof require === "function" ? require("./ohf-demod.js") : null)));
+    root.OhfDemod || (typeof require === "function" ? require("./ohf-demod.js") : null),
+    root.OhfDeep || optional("./ohf-deep.js")));
+  function optional(path) {
+    if (typeof require !== "function") return null;
+    try { return require(path); } catch (e) { return null; }
+  }
   if (typeof module === "object" && module.exports) { module.exports = build(); return; }
   if (!isWorker) { Object.defineProperty(root, "OhfModem", {get: build, configurable: true}); return; }
   let receiver = null;
@@ -58,7 +69,7 @@
       post({type: "error", id: m && m.id, message: String(error && error.stack || error)});
     }
   };
-})(typeof globalThis !== "undefined" ? globalThis : self, function (C, P, D) {
+})(typeof globalThis !== "undefined" ? globalThis : self, function (C, P, D, Dp) {
   "use strict";
   if (!C || !P || !D) throw new Error("ohf-modem.js needs ohf-core.js, ohf-phy.js and ohf-demod.js");
 
@@ -72,6 +83,10 @@
     turboPasses: 3,
     busyOffsetDb: 0,
     constellationPoints: 384,
+    bursts: true,           // the burst detector and decoder
+    deep: false,            // OHFD frames too (needs ohf-deep.js)
+    deepCenterHz: 2600,     // the OHFD sub-band's centre in the audio (2500-2700 Hz over the dial)
+    deepFixedSec: 0,        // 0: a scan every 15 s or 2.5 x the last one's time (<= 60 s); else every this many s
   };
 
   function headerView(h) {
@@ -95,9 +110,26 @@
     });
     if (!this.harq) this.harq = new D.HarqRx({turboPasses: o.turboPasses});
     this.harq.turboPasses = o.turboPasses;
-    this.counters = this.counters || {bursts: 0, headers: 0, payloads: 0, decodeMs: 0, samples: 0};
+    this.counters = this.counters || {bursts: 0, headers: 0, payloads: 0, decodeMs: 0, samples: 0, deepFrames: 0};
+    if (o.deep && !Dp) throw new Error("deep: ohf-deep.js is not loaded");
+    const key = o.deep ? `${o.fsAudio}:${o.deepCenterHz}:${o.deepFixedSec}` : "";
+    if (key !== this.deepKey) {
+      this.deepKey = key;
+      this.dscan = o.deep ? this.newScanner() : null;
+    }
   };
-  Receiver.prototype.reset = function () { this.det.reset(); };
+  Receiver.prototype.newScanner = function () {
+    const o = this.opts;
+    return new Dp.Scanner({fsAudio: o.fsAudio, centerHz: o.deepCenterHz, fixedSec: o.deepFixedSec || undefined});
+  };
+  Receiver.prototype.reset = function () {
+    this.det.reset();
+    if (this.dscan) this.dscan = this.newScanner();
+  };
+  Receiver.prototype.deepEvents = function (frames) {
+    this.counters.deepFrames += frames.length;
+    return frames.map(f => Object.assign({type: "ohfd"}, f));
+  };
   Receiver.prototype.clearHarq = function (call, seq) {
     if (call == null) this.harq.soft.clear();
     else if (seq == null) this.harq.clearPeer(call);
@@ -109,11 +141,16 @@
   Receiver.prototype.relearnBusy = function () { this.det.busy.floor = null; this.det.busy.clearHang(); };
   Receiver.prototype.push = function (samples) {
     this.counters.samples += samples.length;
-    const pkts = this.det.push(samples instanceof Float64Array ? samples : Float64Array.from(samples));
-    return pkts.map(p => this.decodePacket(p));
+    const out = this.opts.bursts
+      ? this.det.push(samples instanceof Float64Array ? samples : Float64Array.from(samples)).map(p => this.decodePacket(p)) : [];
+    if (this.dscan) out.push(...this.deepEvents(this.dscan.push(samples)));
+    return out;
   };
-  // Own TX: the detector's clock advances on silence, no scans, no decodes.
+  // Own TX: the detector's clock advances on silence, no scans, no decodes;
+  // OHFD's window starts again after it (its clock on by the gap).
   Receiver.prototype.gap = function (count) {
+    if (this.dscan) this.dscan.reset(count / this.opts.fsAudio);
+    if (!this.opts.bursts) return [];
     const out = [], step = Math.max(1, Math.round(this.opts.fsAudio / 50));
     for (let left = count; left > 0; left -= step) {
       const pk = this.det.push(new Float64Array(Math.min(step, left)), true);
@@ -153,7 +190,7 @@
   Receiver.prototype.stats = function () {
     const b = this.det.busy.levels();
     return Object.assign({}, this.counters, {busy: this.det.isBusy, channelBusy: b.busy, levelDb: b.levelDb, floorDb: b.floorDb,
-      active: this.det.isActive, harqEntries: this.harq.soft.size});
+      active: this.det.isActive, harqEntries: this.harq.soft.size, deep: this.dscan ? this.dscan.stats() : null});
   };
 
   // ── TX ──
