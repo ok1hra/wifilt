@@ -48,7 +48,9 @@ plans are the same as in beta.3):
   peer's header call is learned for HARQ NACKs, the ACM starts each session anew.
 - #124: the transmitter check judges distortion from strong reports only.
 
-Two deliberate differences: "Highest gear" (a wide gear) does not cap the 500 Hz
+Three deliberate differences: a transfer put behind one that is not fully
+acknowledged is refused (upstream's `send_stream_data` appends it to the closed
+stream, where the peer ACKs and drops it); "Highest gear" (a wide gear) does not cap the 500 Hz
 ladder, where upstream maps G2 to N1 and G5 to N4; and in #110 the session's
 width comes from the burst that was heard, not from L2 flag 0x80, which on DATA
 is the TX epoch (upstream takes a wide DATA of epoch 1 for a 500 Hz session).

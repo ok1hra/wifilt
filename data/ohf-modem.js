@@ -146,7 +146,7 @@
   // The peer's own burst just decoded: its tail must not hold our reply (LBT hang).
   Receiver.prototype.clearBusyHang = function () { this.det.busy.clearHang(); };
   // After a QSY or wide/narrow change: learn the noise floor again.
-  Receiver.prototype.relearnBusy = function () { this.det.busy.floor = null; this.det.busy.clearHang(); };
+  Receiver.prototype.relearnBusy = function () { this.det.busy.floor = null; this.det.busy.recent = []; this.det.busy.clearHang(); };
   // The engine's BUSY exclusion (OHFD's sub-band in narrow mode, null = none); kept over configure().
   Receiver.prototype.setBusyExclude = function (band) {
     this.busyExclude = band ? [Number(band[0]), Number(band[1])] : null;

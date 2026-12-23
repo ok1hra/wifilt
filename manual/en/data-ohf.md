@@ -100,7 +100,8 @@ The same link at OK4DC, the station that was called: **1** CONNECTED, with the c
 ### Send a file
 
 1. Set up a link (above).
-2. **FILES → Choose file → SEND FILE.** Progress is in the transmit log and in CHAT.
+2. **FILES → Choose file → SEND FILE.** Progress is in the transmit log and in CHAT. SEND FILE is
+   grey until the other station has acknowledged the whole previous file.
 3. The other station sees the file in FILES with a ✓ when the SHA-256 matches; a click downloads
    it.
 4. Big files want a good signal: G1 is 600 b/s, G4–G5 around 2–2.6 kb/s.

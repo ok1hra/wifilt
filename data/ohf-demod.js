@@ -1520,6 +1520,7 @@
     this.fs = fsAudio; this.block = Math.round(0.1 * fsAudio);
     this.offsetDb = opts.offsetDb || 0; this.votesNeeded = opts.votesNeeded || 5; this.votesWindow = opts.votesWindow || 7;
     this.floor = null; this.acc = 0; this.cnt = 0; this.votes = []; this.hangUntil = 0; this.t = 0; this.lastDb = -120;
+    this.recent = [];   // the last 0.5 s of block levels
   }
   BusyDetector.prototype.push = function (chunk) {
     if (this.exclude) return this.pushExcluding(chunk);
@@ -1539,9 +1540,17 @@
     // zeros) is not the band: learning it would sink the floor and make
     // the noise itself look busy afterwards.
     if (db < -100) return;
-    if (this.floor == null) this.floor = db;
-    // slow rise, fast fall floor tracker
-    this.floor = db < this.floor ? this.floor + 0.3 * (db - this.floor) : this.floor + 0.01 * (db - this.floor);
+    // Slow rise, fast fall floor tracker. It falls only to a level that lasted 0.5 s: a radio's
+    // audio fades in after its own TX, and its AGC lets the noise back up slowly after a strong
+    // burst. Learning that dip put the floor 5-6 dB under the noise, and BUSY then held the next
+    // SACK for up to 10 s (on the air 2026-12-24; upstream's busy.rs: agc_settle_until).
+    this.recent.push(db);
+    if (this.recent.length > 5) this.recent.shift();
+    if (this.recent.length < 5) return;
+    const lasting = Math.max(...this.recent);
+    if (this.floor == null) this.floor = lasting;
+    if (lasting < this.floor) this.floor += 0.3 * (lasting - this.floor);
+    else if (db > this.floor) this.floor += 0.01 * (db - this.floor);
     const hot = db > this.floor + 6 + this.offsetDb;
     this.votes.push(hot ? 1 : 0);
     if (this.votes.length > this.votesWindow) this.votes.shift();

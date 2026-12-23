@@ -1010,7 +1010,7 @@
 
   function renderFiles() {
     const linked = engine && engine.state === "CONNECTED";
-    dom.ohfFileSend.disabled = !linked || !(dom.ohfFileInput.files && dom.ohfFileInput.files.length);
+    dom.ohfFileSend.disabled = !linked || engine.streamTxUnackedBytes(STREAM.FILE) > 0 || !(dom.ohfFileInput.files && dom.ohfFileInput.files.length);
     if (fileTx && engine) {
       const st = engine.streams.get(STREAM.FILE);
       const acked = st ? Math.max(0, st.txAckedOffset - fileTx.start) : 0;

@@ -324,5 +324,22 @@ for (const fs of [16000, 48000]) {
   check(`busy ${fs / 1000}k: noise reads the same with the band left out (mean square, ±1 dB)`, Math.abs(floorEx - 10 * Math.log10(1e-4)) < 1.0, floorEx.toFixed(2));
 }
 
+// On the air 2026-12-24 (IC-705, IC-7610): the receiver comes back from its own TX, or from a strong
+// burst, through ~0.3 s of near silence. That dip must not become the noise floor.
+{
+  const fs = 8000, amp = 0.012, det = new D.BusyDetector(fs);
+  const noise = (sec, a) => Float64Array.from({length: Math.round(sec * fs)}, (_, i) => (typeof a === "function" ? a(i / fs) : a) * gauss());
+  const feed = x => { let busy = 0; for (let i = 0; i + 800 <= x.length; i += 800) { det.push(x.subarray(i, i + 800)); if (det.isBusy) busy += 0.1; } return busy; };
+  feed(noise(4, amp));
+  const before = det.levels().floorDb;
+  let busy = 0;
+  for (let k = 0; k < 4; k++) { feed(noise(0.4, t => amp * (0.02 + t))); busy += feed(noise(5, amp)); }
+  check("busy: the fade-in after TX leaves the noise floor alone", Math.abs(det.levels().floorDb - before) < 1.5, [before, det.levels().floorDb]);
+  check("busy: noise after the fade-in never reads BUSY", busy === 0, busy);
+  feed(noise(3, amp / 10));
+  check("busy: a band that really went quiet is followed within 3 s", det.levels().floorDb < before - 18, det.levels().floorDb);
+  check("busy: a signal 10 dB over the new floor trips it", feed(noise(1.5, amp / 3)) > 0);
+}
+
 console.log(pass + "/" + (pass + fail) + " checks passed (" + ((Date.now() - t0) / 1000).toFixed(1) + " s)");
 process.exit(fail ? 1 : 0);

@@ -615,6 +615,8 @@
     let st = this.streams.get(sid);
     if (!st) st = this.openStream(sid, {compressible: o.compressible == null ? true : o.compressible, urgent: o.urgent == null ? false : o.urgent});
     else if (st.txClosed && !st.txBuf.length && this.streamTxUnackedBytes(sid) === 0) { st.txOffset = 0; st.txAckedOffset = 0; st.txClosed = false; st.txEpoch ^= 1; }
+    // Bytes put behind a FIN are ACKed by the peer and dropped (upstream does that silently).
+    else if (st.txClosed) throw new Error("the previous transfer is not acknowledged yet");
     if (o.urgent != null) st.urgent = Boolean(o.urgent);
     if (o.compressible != null) st.compressible = Boolean(o.compressible);
     st.txBuf = concat(st.txBuf, data instanceof Uint8Array ? data : Uint8Array.from(data));

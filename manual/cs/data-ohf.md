@@ -97,6 +97,7 @@ se navázalo samo. · **3** *To* je volající.
 
 1. Navažte spojení (výše).
 2. **FILES → Choose file → SEND FILE.** Průběh je ve výpisu vysílání a v CHAT.
+   SEND FILE je šedé, dokud protistanice nepotvrdí celý předchozí soubor.
 3. Protistanice uvidí soubor v FILES se ✓, když sedí SHA-256; kliknutím ho stáhne.
 4. Velké soubory chtějí dobrý signál: při G1 je to 600 b/s, při G4–G5 kolem 2–2,6 kb/s.
 5. **STOP** vedle průběhu zastaví odesílání, **STOP RECEIVING** pod soubory zastaví příchozí

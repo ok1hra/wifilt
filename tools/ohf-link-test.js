@@ -94,6 +94,19 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     await sim.run(60, () => streamBytes(b, L.STREAM.FILE).fin);
     check("second file on same stream", eq(streamBytes(b, L.STREAM.FILE).bytes, file2) && streamBytes(b, L.STREAM.FILE).parts[0].off === 0);
 
+    // a transfer put behind one not yet ACKed was ACKed and dropped by the peer: refused now
+    b.events.streamData.length = 0;
+    a.engine.sendStreamData(L.STREAM.FILE, file2, {fin: true});
+    let refused = "";
+    try { a.engine.sendStreamData(L.STREAM.FILE, file, {fin: true}); } catch (e) { refused = e.message; }
+    check("a file behind an unacknowledged one is refused", /not acknowledged/.test(refused), refused);
+    await sim.run(60, () => a.engine.streamTxUnackedBytes(L.STREAM.FILE) === 0);
+    check("the first one is whole", eq(streamBytes(b, L.STREAM.FILE).bytes, file2));
+    b.events.streamData.length = 0;
+    a.engine.sendStreamData(L.STREAM.FILE, file, {fin: true});
+    await sim.run(400, () => streamBytes(b, L.STREAM.FILE).fin);
+    check("once acknowledged, the next file goes whole", eq(streamBytes(b, L.STREAM.FILE).bytes, file));
+
     a.engine.disconnect();
     await sim.run(30, () => a.engine.state === "IDLE" && b.engine.state === "IDLE");
     check("disconnect: both IDLE", a.engine.state === "IDLE" && b.engine.state === "IDLE", [a.engine.state, b.engine.state]);
