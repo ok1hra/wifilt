@@ -1830,7 +1830,7 @@
         var entries = (doc && doc.entries) || {};
         var keys = Object.keys(entries);
         var mercuryCount = mercury && mercury.entries ? Object.keys(mercury.entries).length : 0;
-        var mercuryLine = '<p class="txgain-mercury"><b>Mercury</b> keeps its own table'
+        var mercuryLine = '<p class="txgain-mercury" data-page="/mercury.html"><b>Mercury</b> keeps its own table'
           + (mercuryCount ? ' (' + mercuryCount + ' measured)' : ' (nothing measured)')
           + ': its data bursts peak about 7.5 dB above a steady tone, so a tone '
           + 'calibration would overdrive them. CAL PLAN on the Mercury page measures it.</p>';
@@ -3099,5 +3099,6 @@
       }());
 
     </script>
+    <script src="/addon-tabs.js?v=aad394da" defer></script>
 </body>
 </html>

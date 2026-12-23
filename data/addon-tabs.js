@@ -14,7 +14,11 @@
 //
 //   {"script": "/x-host.js", "page": "/ohf.html"}
 //
-// It is loaded only there, after the page's own scripts (this file is defer),
+// {"hide": "/x.html"} names a core page this image was built without
+// (tools/prepare-spiffs-tree.sh, spiffs-omit): its links, and anything marked
+// data-page="/x.html", are not shown.
+//
+// It (the script) is loaded only there, after the page's own scripts (this file is defer),
 // and fetched with revalidation, so a reflashed add-on is never a stale copy.
 (function () {
   function addScripts(list) {
@@ -36,6 +40,17 @@
         })
         .catch(() => {});
     }
+  }
+
+  function hidePages(list) {
+    if (!Array.isArray(list)) return;
+    const pages = list.map(entry => entry && entry.hide).filter(p => typeof p === "string" && /^\/[\w.-]+\.html$/.test(p));
+    if (!pages.length) return;
+    // a style, not a removal: it also covers what a page renders later, and a
+    // tab's `before` still finds its place
+    const el = document.createElement("style");
+    el.textContent = pages.map(p => `a[href^="${p}"],[data-page="${p}"]`).join(",") + "{display:none!important}";
+    document.head.appendChild(el);
   }
 
   function addTabs(list) {
@@ -61,7 +76,7 @@
 
   fetch("/addon-tabs.json", {cache: "no-cache"})
     .then(response => response.ok ? response.json() : [])
-    .then(list => { addTabs(list); addScripts(list); })
+    .then(list => { hidePages(list); addTabs(list); addScripts(list); })
     .catch(() => {});
 
   // The TS480 pill at the end of the row (on/off, frequency, mode) when

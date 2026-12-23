@@ -104,7 +104,11 @@ done
 # An add-on that needs the room can leave core files out of the box image:
 # addons/<name>/spiffs-omit, one file name or shell glob per line (# comments).
 # The pages must cope without them; the PC build (native/) is not affected.
+# A page left out is also named in the image's addon-tabs.json as {"hide":
+# "/x.html"}, and data/addon-tabs.js takes the links to it off the other pages.
+hidden_pages=()
 for addon_data in ${ADDON_DIRS[@]+"${ADDON_DIRS[@]}"}; do
+  [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] && break
   omit="$(dirname "$addon_data")/spiffs-omit"
   [[ -f "$omit" ]] || continue
   while IFS= read -r pattern; do
@@ -113,10 +117,18 @@ for addon_data in ${ADDON_DIRS[@]+"${ADDON_DIRS[@]}"}; do
     for f in "$TARGET_DIR"/$pattern; do
       [[ -f "$f" ]] || continue
       rm -f "$f"
+      case "$f" in *.html|*.html.gz) f="${f%.gz}"; hidden_pages+=("/${f##*/}") ;; esac
       echo "==> Left out for $(basename "$(dirname "$addon_data")"): ${f#${TARGET_DIR}/}"
     done
   done < "$omit"
 done
+if (( ${#hidden_pages[@]} )); then
+  node -e '
+    const fs = require("fs"), [file, ...pages] = process.argv.slice(1);
+    const list = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
+    fs.writeFileSync(file, JSON.stringify(list.concat(pages.map(hide => ({hide})))) + "\n");
+  ' "$TARGET_DIR/addon-tabs.json" "${hidden_pages[@]}"
+fi
 
 bytes="$(du -sb "$TARGET_DIR" | awk '{print $1}')"
 echo "==> Filesystem deployment tree: $TARGET_DIR ($bytes bytes)"
