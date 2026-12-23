@@ -329,6 +329,21 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
       for (let k = 0; k < 12; k++) { e.serviceAbortRetries(2000 + 10 * k); e.pendingControl = []; }
       check("abort: retries end after three re-sends", !e.unackedAborts.length);
     }
+    // v0.6.1-beta.3: a Compact Narrow Short-SACK two other stations exchanged is logged, never taken as
+    // an L2 frame or an answer to us; a compact SACK naming a Phase B rec gear is not followed either
+    {
+      const st = lone(), e = st.engine, before = e.framesRx;
+      e.pendingControl = [];
+      const ss = {sessionId: 0x4242, ackSeq: 19, ok: true, nextRv: 0, subCount: 5, ackBitmap: 0, recGear: "N1H", snrDb: 11.5, evmDb: -14, robust: false};
+      e.handleRx({type: "burst", detected: true, headerOk: true, payloadOk: true, carrierHz: 1150, cfoHz: 0, snrDb: 9, evmDb: -15, humHz: 0, delaySpreadMs: 0,
+        dopplerCoherence: 0.99, rv: 0, harqCombined: false, harqRvCount: 1, payload: new Uint8Array(0), shortSack: ss,
+        header: {gearId: "N0", narrow: true, callsign: "", seqNum: 19, rv: 0, payloadLen: 12, nPayloadBlocks: 8, isBeacon: false}});
+      check("short-sack: overheard, logged, nothing answered", e.framesRx === before && !e.pendingControl.length && st.events.trace.some(m => /SHORT-SACK overheard/.test(m)),
+        st.events.trace.slice(-2));
+      e.handleRx(rxOf(k5po(L.FT.SACK, 400, {streamId: 0, flags: L.makeFlags({narrow: true}), meta: {ackSeq: 1, ok: true, recGear: "N2H"}})));
+      check("short-sack: a compact SACK's Phase B rec gear read, not followed", st.events.trace.some(m => /Ignoring unparseable SACK rec_gear="N2H"/.test(m)),
+        st.events.trace.slice(-2));
+    }
     // v0.6.0-beta.3 (#93, test_abort_retries_defer_while_in_flight_is_active_pr93): no abort re-send
     // while a frame is in flight, on schedule again once it clears
     {

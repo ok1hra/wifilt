@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The OHF port against open-hf-2800's public Open Specification (OHF-001..004,
-// upstream v0.6.1, 7e567c0): its machine-readable tables and golden vectors in
+// upstream v0.6.1-beta.3, 50a75f4: 16 gears, the Short-SACK): its machine-readable tables and golden vectors in
 // tools/fixtures/ohf/spec/, copied verbatim from upstream spec/{tables,vectors}.
 //
 //   node tools/ohf-spec-test.js            (OHF_SPEC=<checkout>/spec to use another copy)

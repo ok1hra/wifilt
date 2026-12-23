@@ -79,5 +79,16 @@ check("inflates Python zlib", new TextDecoder().decode(L.decompressPayload(py, L
   check("decompress: raw payload past 16 KiB is refused", threw);
 }
 
+// v0.6.1-beta.3 frames.py: a compact SACK's Phase B rec gear (N0/N1H/N2H/N4/N5) rides on NARROW | NARROW_V2
+// (0x20) with codes 0..4; the legacy names keep 0x20 clear. WIFILT never recommends one, it only reads them.
+{
+  const A = L.address("NT7S"), B = L.address("K5PO");
+  for (const [rg, flags] of [["N0", 0xA0], ["N1H", 0xA0], ["N2H", 0xA0], ["N4", 0xA0], ["N5", 0xA0], ["N1", 0x80], ["N3", 0x80], ["G0", 0x00], ["G4", 0x00]]) {
+    const fr = {ftype: L.FT.SACK, src: A, dst: B, seq: 7, sessionId: 0x5150, flags: 0, meta: {ackSeq: 73, ackBitmap: 0x1F, subCount: 5, ok: true, nextRv: 0, recGear: rg}};
+    const raw = L.packFrame(fr), back = L.unpackFrame(raw);
+    check("compact SACK rec gear " + rg, (back.flags & 0xA0) === flags && back.meta.recGear === rg, (back.flags & 0xA0).toString(16) + " " + back.meta.recGear);
+  }
+}
+
 console.log(pass + "/" + (pass + fail) + " checks passed");
 process.exit(fail ? 1 : 0);

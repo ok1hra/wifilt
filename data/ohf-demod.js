@@ -1,6 +1,9 @@
 // OHF receiver: blind UW-SC-FDE demodulator + streaming burst detector of
 // open-hf-2800 (NT7S, MIT), ported from upstream commit 5ae4fb7, receiver fixes from v0.5.2-beta.3 and v0.5.4-beta.1,
-// v0.6's BUSY exclusion of the OHFD sub-band:
+// v0.6's BUSY exclusion of the OHFD sub-band, and v0.6.1-beta.3's (50a75f4) receiver: the split-geometry
+// narrow gears N0..N5, the Compact Narrow Short-SACK, Re()-based coherence after CFO removal, the TV-MMSE
+// boxcar gate at 0.996, the wide 25-tap preamble CIR fallback (PRE25) and its CW-notch transfer function
+// (native/crates/ohf-phy/src/{modem,equalizer,hum}.rs and ohf-rig/src/detector.rs, Rust as the reference):
 // bench/open_hf_bench/{sync,modem,audio_io}.py (acquisition, UW channel
 // estimation, TV-MMSE / FFT Turbo-FDE, hum canceller, channel metrics),
 // sim/open_hf_sim/blanker.py, modem/open_hf_l2/phy_bridge.py (HARQ-aware
@@ -208,7 +211,9 @@
         den += Math.hypot(a.re[t], a.im[t]) * Math.hypot(b.re[t], b.im[t]);
       }
     }
-    return Math.hypot(nr, ni) / Math.max(den, 1e-12);
+    // v0.6.1-beta.3: after CFO removal Re(sum)^+, not |sum|: a residual per-block rotation
+    // (a mid-burst CFO step, TCXO drift) lowers it by cos(dphi) instead of reading ~1.0
+    return Math.max(0, nr) / Math.max(den, 1e-12);
   }
 
   // _estimate_uw_cirs
@@ -226,8 +231,8 @@
     const sigRaw = Math.max(median(sigp), 1e-18);
     const noise = Math.max(median(resid), sigRaw * 1e-6, 1e-18);
     let snrDb, pl;
-    if (nData <= 32) {
-      // v0.5.3 (57656a8): narrow (16-symbol UW, 6 taps, 11 observations, 5 dof) - the LS
+    if (nData <= 48) {
+      // v0.5.3 (57656a8), 48 since v0.6.1-beta.3's 48/16 payload blocks: narrow (16-symbol UW, 6 taps, 11 observations, 5 dof) - the LS
       // noise-projection bias taken out of the SNR and of an Empirical-Bayes per-tap prior,
       // so empty taps bring no noise into the TV-MMSE and real multipath taps stay intact
       const gain = new Float64Array(m.nTaps);
@@ -279,7 +284,7 @@
     const out = [];
     for (let k = 0; k < nBlocks; k++) {
       const hr = new Float64Array(nY * nTaps), hi_ = new Float64Array(nY * nTaps);
-      const mean = (coh > 0.985 && nBlocks >= 4);
+      const mean = (coh > 0.996 && nBlocks >= 4);   // v0.6.1-beta.3: 0.985 -> 0.996
       let avg = null;
       if (mean) {
         const lo = Math.max(0, k - 2), hi = Math.min(nBlocks + 1, k + 4);
@@ -424,11 +429,11 @@
     return 10 * Math.log10(Math.max(e / n, 1e-12));
   }
 
-  // equalize_blocks_to_llrs (1 pass)
-  function equalizeToLlrs(rx, nBlocks, nData, nUw, lPre, lPost, constName, llrClip) {
+  // equalize_blocks_to_llrs (1 pass); cir = a precomputed estimate (equalize_blocks_to_llrs_with_cir)
+  function equalizeToLlrs(rx, nBlocks, nData, nUw, lPre, lPost, constName, llrClip, cir) {
     const cst = C.getConstellation(constName);
-    const est = estimateUwCirs(rx, nBlocks, nData, nUw, lPre, lPost);
-    const useTv = nData <= 32 || (est.coh <= 0.96 && est.snrDb >= 6);
+    const est = cir || estimateUwCirs(rx, nBlocks, nData, nUw, lPre, lPost);
+    const useTv = nData <= 48 || (est.coh <= 0.96 && est.snrDb >= 6);
     let eq, ev;
     if (useTv) {
       const blks = buildTvBlocks(rx, est, nBlocks, nData, nUw, lPre, lPost);
@@ -436,16 +441,17 @@
       blks.forEach((b, k) => { const r = tvPass0(b, est.noise, nData); eq.re.set(r.xr, k * nData); eq.im.set(r.xi, k * nData); ev.set(r.v, k * nData); });
     } else ({eq, ev} = fdePass(rx, est, nBlocks, nData, nUw, null));
     const llrs = C.demapLlr(eq, ev, cst, 0, llrClip);
-    return {llrs, eq, noise: est.noise, snrDb: est.snrDb, evmDb: evmDb(eq, cst), Hb: est.Hb};
+    return {llrs, eq, noise: est.noise, snrDb: est.snrDb, evmDb: evmDb(eq, cst), Hb: est.Hb,
+      hProfileDb: summarizeHProfileDb(est.Hb, nBlocks, nData + nUw)};
   }
 
   // _equalize_and_decode_blocks: Turbo TV-MMSE / FDE + QC-LDPC
-  function equalizeAndDecode(rx, nBlocks, nData, nUw, lPre, lPost, constName, codeRate, nCw, tag, turboPasses, llrClip, maxIter) {
+  function equalizeAndDecode(rx, nBlocks, nData, nUw, lPre, lPost, constName, codeRate, nCw, tag, turboPasses, llrClip, maxIter, cir) {
     const nBlock = nData + nUw, cst = C.getConstellation(constName), ldpc = C.getLdpc(codeRate);
-    const est = estimateUwCirs(rx, nBlocks, nData, nUw, lPre, lPost);
+    const est = cir || estimateUwCirs(rx, nBlocks, nData, nUw, lPre, lPost);
     const total = nCw * ldpc.nBits, {perm, inv} = C.interleaver(total, tag);
     const slotBits = nBlocks * nData * cst.bitsPerSymbol, m = cst.bitsPerSymbol;
-    const useTv = nData <= 32 || (est.coh <= 0.96 && est.snrDb >= 6);
+    const useTv = nData <= 48 || (est.coh <= 0.96 && est.snrDb >= 6);
     const iters = Math.max(25, maxIter || 15);
     let eq = cplx(nBlocks * nData), ev = new Float64Array(nBlocks * nData), info = [], conv = [];
     const blks = useTv ? buildTvBlocks(rx, est, nBlocks, nData, nUw, lPre, lPost) : null;
@@ -484,7 +490,124 @@
     }
     const bits = new Uint8Array(nCw * ldpc.kBits);
     info.forEach((b, c) => bits.set(b, c * ldpc.kBits));
-    return {bits, eq, converged: conv, snrDb: est.snrDb, evmDb: evmDb(eq, cst), Hb: est.Hb, m: m};
+    return {bits, eq, converged: conv, snrDb: est.snrDb, evmDb: evmDb(eq, cst), Hb: est.Hb, m: m,
+      hProfileDb: summarizeHProfileDb(est.Hb, nBlocks, nBlock)};
+  }
+
+  // summarize_h_profile_db: the channel's |H|^2 over the blocks, fftshifted, in 16 bins, dB about
+  // their median, 0.1 dB steps (Rust rounds half away from zero, as an f32)
+  const H_PROFILE_BINS = 16;
+  function summarizeHProfileDb(Hb, nBlocks, nBlock, bins) {
+    bins = bins || H_PROFILE_BINS;
+    if (!nBlocks || !nBlock || !Hb || Hb.length < nBlocks) return [];
+    const pwr = new Float64Array(nBlock);
+    for (let k = 0; k < nBlocks; k++) for (let f = 0; f < nBlock; f++) pwr[f] += (Hb[k].re[f] * Hb[k].re[f] + Hb[k].im[f] * Hb[k].im[f]) / nBlocks;
+    const half = nBlock >> 1, sh = new Float64Array(nBlock);
+    sh.set(pwr.subarray(half), 0); sh.set(pwr.subarray(0, half), nBlock - half);
+    const nb = Math.min(bins, nBlock), db = [];
+    for (let b = 0; b < nb; b++) {
+      const lo = Math.floor(b * nBlock / nb), hi = Math.min(nBlock, Math.max(lo + 1, Math.floor((b + 1) * nBlock / nb)));
+      let sm = 0; for (let i = lo; i < hi; i++) sm += sh[i];
+      db.push(10 * Math.log10(Math.max(sm / (hi - lo), 1e-12)));
+    }
+    const med = median(db), ra = x => (x < 0 ? -Math.round(-x) : Math.round(x));
+    return db.map(v => Math.fround(ra((v - med) * 10) / 10));
+  }
+  // both edges of the band 3 dB or more under the median: a band-limited (SSB filter) channel
+  function hasBothEdges(p) { return !!p && p.length >= 4 && -p[0] >= 3 && -p[p.length - 1] >= 3; }
+
+  // estimate_preamble_wide_cir (v0.6.1-beta.3): a 25-tap (-8..+16) wide CIR from the 256-symbol
+  // preamble, Empirical-Bayes per tap, times a per-UW complex gain g_k (preamble-to-payload AGC
+  // settle, slow phase wander). For a sharp ~2.4 kHz SSB filter or a long echo that rings past the
+  // 15-tap UW window. coh 0.99 sends the equalizer down the FDE path. null when degenerate or
+  // when the UW gains are not coherent (< 0.95: time-varying channels stay on the UW estimate).
+  function estimatePreambleWideCir(preRx, payRx, nBlocks, nData, nUw) {
+    const pre = C.preambleSymbols(false), nPre = pre.re.length;
+    if (!preRx || preRx.re.length < nPre || nData <= 48 || nBlocks === 0) return null;
+    const nBlock = nData + nUw;
+    if (payRx.re.length < nUw + nBlocks * nBlock) return null;
+    const lP = 8, lQ = 16, nTaps = lP + lQ + 1, rowLo = lQ, rowHi = Math.max(0, nPre - lP);
+    if (rowHi <= rowLo + nTaps) return null;
+    const nObs = rowHi - rowLo, A = cm(nObs, nTaps), y = cm(nObs, 1);
+    for (let r = 0; r < nObs; r++) {
+      const idx = rowLo + r;
+      y.re[r] = preRx.re[idx]; y.im[r] = preRx.im[idx];
+      for (let t = 0; t < nTaps; t++) { const src = idx - (t - lP); A.re[r * nTaps + t] = pre.re[src]; A.im[r * nTaps + t] = pre.im[src]; }
+    }
+    const Ah = herm(A), ahy0 = mulVec(Ah, y.re, y.im), ahy = cm(nTaps, 1);
+    ahy.re.set(ahy0.re); ahy.im.set(ahy0.im);
+    const gLs = gram(A, 1e-4), hLs = csolve(gLs, ahy), pred = mulVec(A, hLs.re, hLs.im);
+    const dof = Math.max(nObs - nTaps, 1);
+    let res2 = 0, sigP = 0;
+    for (let i = 0; i < nObs; i++) { const dr = y.re[i] - pred.re[i], di = y.im[i] - pred.im[i]; res2 += dr * dr + di * di; }
+    for (let t = 0; t < nTaps; t++) sigP += hLs.re[t] * hLs.re[t] + hLs.im[t] * hLs.im[t];
+    if (!Number.isFinite(sigP) || sigP <= 1e-18) return null;
+    const nvPre = Math.max(res2 / dof, sigP * 1e-6, 1e-18);
+    const gInv = csolve(gLs, cident(nTaps, 1)), gEb = gram(A, 0), tapFloor = Math.max(sigP * 1e-4, 1e-18);
+    for (let t = 0; t < nTaps; t++) {
+      const ng = Math.max(gInv.re[t * nTaps + t], 0);
+      const prior = Math.max(hLs.re[t] * hLs.re[t] + hLs.im[t] * hLs.im[t] - nvPre * ng, tapFloor);
+      gEb.re[t * nTaps + t] += clip(nvPre / prior, 1e-4, 50);
+    }
+    const hp = csolve(gEb, ahy);
+    // the predicted UW: g_k over [14, 29), the residual over the ISI-free [lQ, nUw - lP)
+    const uw = C.zadoffChu(nUw, C.ZC_ROOT), uh = cplx(nUw);
+    for (let i = 0; i < nUw; i++) for (let t = 0; t < nTaps; t++) {
+      const j = i - (t - lP);
+      if (j >= 0 && j < nUw) { uh.re[i] += hp.re[t] * uw.re[j] - hp.im[t] * uw.im[j]; uh.im[i] += hp.re[t] * uw.im[j] + hp.im[t] * uw.re[j]; }
+    }
+    const i0 = Math.min(14, nUw), i1 = Math.min(29, nUw), r0 = Math.min(lQ, nUw), r1 = Math.max(0, nUw - lP);
+    if (i1 <= i0 + 4 || r1 <= r0 + 4) return null;
+    let denom = 0;
+    for (let i = i0; i < i1; i++) denom += uh.re[i] * uh.re[i] + uh.im[i] * uh.im[i];
+    if (!Number.isFinite(denom) || denom <= 1e-18) return null;
+    const gk = [], ures = [];
+    for (let k = 0; k <= nBlocks; k++) {
+      const off = k * nBlock;
+      let nr = 0, ni = 0;
+      for (let i = i0; i < i1; i++) { const ur = uh.re[i], ui = uh.im[i], yr = payRx.re[off + i], yi = payRx.im[off + i]; nr += ur * yr + ui * yi; ni += ur * yi - ui * yr; }
+      const gr = nr / denom, gi = ni / denom;
+      let e2 = 0;
+      for (let i = r0; i < r1; i++) {
+        const dr = payRx.re[off + i] - (gr * uh.re[i] - gi * uh.im[i]), di = payRx.im[off + i] - (gr * uh.im[i] + gi * uh.re[i]);
+        e2 += dr * dr + di * di;
+      }
+      gk.push([gr, gi]); ures.push(e2 / (r1 - r0));
+    }
+    let gCoh = 1;
+    if (nBlocks >= 1) {
+      let nr = 0, den = 0;
+      for (let k = 0; k < nBlocks; k++) {
+        const [ar, ai] = gk[k], [br, bi] = gk[k + 1];
+        nr += ar * br + ai * bi; den += Math.hypot(ar, ai) * Math.hypot(br, bi);
+      }
+      gCoh = Math.max(0, nr / Math.max(den, 1e-12));
+      if (gCoh < 0.95) return null;
+    }
+    let meanG2 = 0;
+    for (const [gr, gi] of gk) meanG2 += gr * gr + gi * gi;
+    meanG2 /= gk.length;
+    if (!Number.isFinite(meanG2) || meanG2 <= 1e-18) return null;
+    const nvUw = Math.max(median(ures), nvPre * meanG2 * 0.25, 1e-18);
+    const circ = cplx(nBlock);
+    for (let t = 0; t < nTaps; t++) { const idx = (((t - lP) % nBlock) + nBlock) % nBlock; circ.re[idx] = hp.re[t]; circ.im[idx] = hp.im[t]; }
+    const hOne = C.fft(circ, false), Hb = [];
+    for (let k = 0; k < nBlocks; k++) {
+      let ar, ai;
+      if (gCoh >= 0.995) {
+        const lo = Math.max(0, k - 4), hi = Math.min(nBlocks + 1, k + 6);
+        ar = 0; ai = 0;
+        for (let j = lo; j < hi; j++) { ar += gk[j][0]; ai += gk[j][1]; }
+        ar /= (hi - lo); ai /= (hi - lo);
+      } else { ar = 0.5 * (gk[k][0] + gk[k + 1][0]); ai = 0.5 * (gk[k][1] + gk[k + 1][1]); }
+      const H = cplx(nBlock);
+      for (let f = 0; f < nBlock; f++) { H.re[f] = hOne.re[f] * ar - hOne.im[f] * ai; H.im[f] = hOne.re[f] * ai + hOne.im[f] * ar; }
+      Hb.push(H);
+    }
+    let hp2 = 0;
+    for (let t = 0; t < nTaps; t++) hp2 += hp.re[t] * hp.re[t] + hp.im[t] * hp.im[t];
+    const sig = Math.max(hp2 * meanG2, 1e-18);
+    return {hUws: null, Hb, noise: nvUw, snrDb: 10 * Math.log10(sig / nvUw), coh: 0.99, m: null, pre25: true};
   }
 
   // ── channel metrics + hum (BenchModem.measure_uw_channel_metrics etc.) ──
@@ -514,7 +637,8 @@
           pt += a.re[t] * a.re[t] + a.im[t] * a.im[t] + b.re[t] * b.re[t] + b.im[t] * b.im[t];
         }
       }
-      const numMean = Math.hypot(nr, ni) / nBlocks, pTot = 0.5 * pt / nBlocks;
+      void ni;   // v0.6.1-beta.3: Re(sum)^+ after CFO removal (the CFO tracker keeps |sum|)
+      const numMean = Math.max(0, nr) / nBlocks, pTot = 0.5 * pt / nBlocks;
       let tr = 0;
       for (const t of active) for (let j = 0; j < pls.c; j++) { const i = t * pls.c + j; tr += pls.re[i] * pls.re[i] + pls.im[i] * pls.im[i]; }
       coh = clip(numMean / Math.max(pTot - noise * tr, 0.15 * pTot, 1e-12), 0, 1);
@@ -947,11 +1071,30 @@
   // Spectral-outlier gated, at most two one-pole notches, wide 2400-baud streams only. It can fire on a
   // low-entropy payload (no TX scrambler): the decoder then also tries the stream un-notched.
   const QRM_HANN = Float64Array.from({length: 128}, (_, i) => 0.5 * (1 - Math.cos(2 * Math.PI * i / 128)));
+  const QRM_NOTCH_POLE_R = 0.86;
+  // apply_narrowband_notches (v0.6.1-beta.3): the notcher's causal one-pole notches at omegas
+  // (rad/symbol), so the preamble the PRE25 estimate reads goes through the same filter
+  function applyNarrowbandNotches(rx, omegas) {
+    const n = rx.re.length, cur = {re: Float64Array.from(rx.re), im: Float64Array.from(rx.im)}, gain = 0.5 * (1 + QRM_NOTCH_POLE_R);
+    for (const w0 of omegas) {
+      const zr = Math.cos(w0), zi = Math.sin(w0), pr = zr * QRM_NOTCH_POLE_R, pi = zi * QRM_NOTCH_POLE_R;
+      let xpr = 0, xpi = 0, ypr = 0, ypi = 0;
+      for (let i = 0; i < n; i++) {
+        const xr = cur.re[i], xi = cur.im[i];
+        const dr = xr - (zr * xpr - zi * xpi), di = xi - (zr * xpi + zi * xpr);
+        const yr = dr * gain + (pr * ypr - pi * ypi), yi = di * gain + (pr * ypi + pi * ypr);
+        xpr = xr; xpi = xi; ypr = yr; ypi = yi;
+        cur.re[i] = yr; cur.im[i] = yi;
+      }
+    }
+    return cur;
+  }
+  // -> {rx, notches, omegas}
   function suppressNarrowbandQrm(rx, narrow) {
-    const nFft = 128, hop = 64, poleR = 0.86, n = rx.re.length;
-    if (narrow || n < nFft * 4) return {rx, notches: 0};
-    const cur = {re: Float64Array.from(rx.re), im: Float64Array.from(rx.im)};
-    let notches = 0;
+    const nFft = 128, hop = 64, n = rx.re.length;
+    if (narrow || n < nFft * 4) return {rx, notches: 0, omegas: []};
+    let cur = {re: Float64Array.from(rx.re), im: Float64Array.from(rx.im)};
+    const omegas = [];
     for (let pass = 0; pass < 2; pass++) {
       const psd = new Float64Array(nFft), seg = {re: new Float64Array(nFft), im: new Float64Array(nFft)};
       let nSeg = 0;
@@ -974,35 +1117,47 @@
       const lg = v => Math.log(Math.max(v, 1e-30));
       const ym = lg(psd[(best - 1 + nFft) % nFft]), y0 = lg(psd[best]), yp = lg(psd[(best + 1) % nFft]);
       const den = ym - 2 * y0 + yp, delta = Math.abs(den) > 1e-12 ? clip(0.5 * (ym - yp) / den, -0.5, 0.5) : 0;
-      const w0 = 2 * Math.PI * (best + delta) / nFft, zr = Math.cos(w0), zi = Math.sin(w0), pr = zr * poleR, pi = zi * poleR, gain = 0.5 * (1 + poleR);
-      let xpr = 0, xpi = 0, ypr = 0, ypi = 0;
-      for (let i = 0; i < n; i++) {
-        const xr = cur.re[i], xi = cur.im[i];
-        const dr = xr - (zr * xpr - zi * xpi), di = xi - (zr * xpi + zi * xpr);
-        const yr = dr * gain + (pr * ypr - pi * ypi), yi = di * gain + (pr * ypi + pi * ypr);
-        xpr = xr; xpi = xi; ypr = yr; ypi = yi;
-        cur.re[i] = yr; cur.im[i] = yi;
-      }
-      notches++;
+      const w0 = 2 * Math.PI * (best + delta) / nFft;
+      cur = applyNarrowbandNotches(cur, [w0]);
+      omegas.push(w0);
     }
-    return {rx: cur, notches};
+    return {rx: cur, notches: omegas.length, omegas};
   }
 
   // header_is_consistent (v0.5): a CRC-valid header whose gear, mode or block count does not add up
-  // would index past the equalized LLR buffer, so it counts as a failed header.
-  function expectedPayloadBlocks(gear, payloadLen, rv, nData) {
+  // would index past the equalized LLR buffer, so it counts as a failed header. The blocks are the
+  // gear's own payload blocks (v0.6.1-beta.3: payload_geom, 32/40/48 data symbols for N0..N5).
+  function expectedPayloadBlocks(gear, payloadLen, rv) {
     const ldpc = C.getLdpc(gear.rate);
     const nCw = Math.max(1, Math.ceil((payloadLen + 4) * 8 / ldpc.kBits));
     const perCw = (rv === 0 || rv === 3) ? ldpc.nBits : C.IR_EXT_BITS;
     const syms = Math.ceil(nCw * perCw / C.getConstellation(gear.modulation).bitsPerSymbol);
-    return Math.max(1, Math.ceil(syms / nData));
+    return Math.max(1, Math.ceil(syms / C.payloadGeom(gear).nData));
   }
-  function headerIsConsistent(hdr, rxNarrow, nData) {
+  function headerIsConsistent(hdr, rxNarrow) {
     if (hdr.isBeacon || hdr.nPayloadBlocks === 0) return true;
     const gear = C.GEARS[hdr.gearId];
     if (!gear || !(hdr.rv >= 0 && hdr.rv <= 3)) return false;
     if (Boolean(gear.narrow) !== Boolean(rxNarrow) || Boolean(hdr.narrow) !== Boolean(rxNarrow)) return false;
-    return hdr.nPayloadBlocks === expectedPayloadBlocks(gear, hdr.payloadLen, hdr.rv, nData);
+    return hdr.nPayloadBlocks === expectedPayloadBlocks(gear, hdr.payloadLen, hdr.rv);
+  }
+
+  // try_decode_narrow_short_sack_syms (v0.6.1-beta.3): nUw + nBlk*40 matched-filtered narrow symbols
+  // -> {ss, snrDb, evmDb, noise} or null. The shortened codeword's missing info bits are known zeros
+  // (LLR +30); the robust bit must agree with the waveform tried.
+  function tryDecodeNarrowShortSackSyms(syms, robust, llrClip) {
+    const g = C.modeGeom(true), nBlk = robust ? C.SHORT_SACK_ROBUST_BLOCKS : C.SHORT_SACK_FAST_BLOCKS;
+    const need = g.nUw + nBlk * (g.nData + g.nUw);
+    if (syms.re.length < need) return null;
+    const e = equalizeToLlrs(slice(syms, 0, need), nBlk, g.nData, g.nUw, g.lPre, g.lPost, robust ? "pi2_bpsk" : "qpsk", llrClip);
+    const ldpc = C.getLdpc(robust ? "2/3" : "1/2"), m = ldpc.nBits - ldpc.kBits;
+    const {inv} = C.interleaver(96 + m, C.INTERLEAVER_TAG_HEADER), full = new Float64Array(ldpc.nBits).fill(30);
+    for (let i = 0; i < 96; i++) full[i] = e.llrs[inv[i]];
+    for (let i = 0; i < m; i++) full[ldpc.kBits + i] = e.llrs[inv[96 + i]];
+    const d = ldpc.decode(full, 50, 0.75, llrClip);
+    const ss = C.unpackShortSack(C.bitsToBytes(d.info.subarray(0, 96)));
+    if (!ss || ss.robust !== Boolean(robust)) return null;
+    return {ss, snrDb: e.snrDb, evmDb: e.evmDb, noise: e.noise};
   }
 
   // ── HARQ-aware burst decoder (phy_bridge.HARQPhyModem) ─────────────────
@@ -1014,7 +1169,7 @@
     this.turboPasses = opts.turboPasses || 3;
     this.now = opts.now || (() => Date.now() / 1000);
   }
-  HarqRx.HEADER_COMBINE_TTL_SEC = 25;
+  HarqRx.HEADER_COMBINE_TTL_SEC = 45;   // v0.6.1-beta.3: 25 -> 45 s
   HarqRx.prototype.clearPeer = function (call) {
     const cs = String(call).trim().toUpperCase();
     for (const k of Array.from(this.soft.keys())) if (k.split("|")[0].trim().toUpperCase() === cs) this.soft.delete(k);
@@ -1023,10 +1178,11 @@
     for (const k of Array.from(this.soft.keys())) { const p = k.split("|"); if (p[0] === call && +p[1] === seq) this.soft.delete(k); }
   };
 
+  const hdrSlotKey = (narrow, carrierHz) => (narrow ? "n" : "w") + Math.round(carrierHz / 50);
   HarqRx.prototype.decodeHeader = function (hdrSyms, g, narrow, carrierHz) {
     const r = equalizeAndDecode(hdrSyms, g.hdrBlocks, g.nData, g.nUw, g.lPre, g.lPost, "pi2_bpsk", "1/4", 1, C.INTERLEAVER_TAG_HEADER, 2, BLANKER.llrClip);
     let hdr = C.unpackHeader(C.bitsToBytes(r.bits));
-    const key = (narrow ? "n" : "w") + Math.round(carrierHz / 50);
+    const key = hdrSlotKey(narrow, carrierHz);
     if (hdr) { this.hdrSoft.delete(key); return {hdr, snrDb: r.snrDb, evmDb: r.evmDb}; }
     const e = equalizeToLlrs(hdrSyms, g.hdrBlocks, g.nData, g.nUw, g.lPre, g.lPost, "pi2_bpsk", BLANKER.llrClip);
     const ldpc = C.getLdpc("1/4"), {inv} = C.interleaver(ldpc.nBits, C.INTERLEAVER_TAG_HEADER);
@@ -1064,10 +1220,47 @@
     }
     const res = {detected: false, headerOk: false, payloadOk: false, header: null, payload: new Uint8Array(0), rv: 0,
       harqCombined: false, harqRvCount: 0, nextRvNeeded: 0, totalCfoHz: sync.cfoHz, sroPpm: 0, snrDb: -30, evmDb: 0,
-      humHz: 0, humGainDb: 0, delaySpreadMs: 0, dopplerCoherence: 0, carrierHz, sync, eqSymbols: null, rawDecoded: null};
+      humHz: 0, humGainDb: 0, delaySpreadMs: 0, dopplerCoherence: 0, carrierHz, sync, eqSymbols: null, rawDecoded: null,
+      shortSack: null, hProfileDb: null, notches: 0};
     if (!sync.detected) return res;
     res.detected = true;
     const narrow = sync.narrow, g = C.modeGeom(narrow), sps = g.sps, nBlock = g.nData + g.nUw;
+    const availSyms = Math.floor(Math.max(0, sig.re.length - Math.max(0, Math.floor(sync.payloadStart))) / sps);
+
+    // v0.6.1-beta.3: a Compact Narrow Short-SACK (8-block QPSK 1.48 s, 12-block pi/2-BPSK 1.88 s) has
+    // no BurstHeader. Its result: a synthetic header (N0 fast / G0 robust, 8/12 blocks, 12 B, no call,
+    // seq = ack_seq), payloadOk with an empty payload and res.shortSack -- never an L2 frame.
+    const tryShortSack = () => {
+      if (!narrow) return null;
+      for (const robust of [false, true]) {
+        const nBlk = robust ? C.SHORT_SACK_ROBUST_BLOCKS : C.SHORT_SACK_FAST_BLOCKS, need = g.nUw + nBlk * nBlock;
+        if (availSyms + 4 < need) continue;
+        const ss = {re: Float64Array.from(sig.re), im: Float64Array.from(sig.im)};
+        const lo = Math.max(0, Math.floor(sync.payloadStart) - 2 * sps);
+        const hi = Math.min(ss.re.length, Math.ceil(sync.payloadStart + (need + 4) * sps));
+        if (hi > lo + 64) blanker(ss, lo, hi);
+        const mfS = new LazyMF(rotate(ss, sync.cfoHz), sps, g.alpha);
+        const st = refineEarliestPath(mfS, sync.payloadStart, nBlk, g.nData, g.nUw, sps, g.lPre, g.lPost);
+        const trk = trackCfoSro(mfS, st, nBlk, g.nData, g.nUw, g.baud);
+        const tot = sync.cfoHz + ((trk.coherence >= 0.70 || Math.abs(trk.fineCfoHz) < 1.2) ? trk.fineCfoHz : 0);
+        // the CW notcher never fires on a narrow stream: no second, un-notched try
+        const syms = sampleSymbols(new LazyMF(rotate(ss, tot), sps, g.alpha), st, need, sps);
+        const d = tryDecodeNarrowShortSackSyms(syms, robust, BLANKER.llrClip);
+        if (!d) continue;
+        const cm_ = channelMetrics(syms, nBlk, g.nData, g.nUw, g.lPre, g.lPost, g.baud);
+        const hdr = {gearId: robust ? "G0" : "N0", narrow: true, nPayloadBlocks: nBlk, payloadLen: C.SHORT_SACK_BYTES, callsign: "",
+          seqNum: d.ss.ackSeq, version: C.PROTOCOL_VERSION, rv: 0, isBeacon: false, beacon: null};
+        return Object.assign(res, {headerOk: true, payloadOk: true, header: hdr, payload: new Uint8Array(0), rv: 0, harqRvCount: 1,
+          totalCfoHz: tot, sroPpm: trk.sroPpm, snrDb: d.snrDb, evmDb: d.evmDb, delaySpreadMs: cm_.tauMs, dopplerCoherence: cm_.coh, shortSack: d.ss});
+      }
+      return null;
+    };
+    // a capture too short for the 24 header blocks: a Short-SACK first
+    if (narrow && availSyms + 4 < g.nUw + g.hdrBlocks * nBlock) {
+      const r = tryShortSack();
+      if (r) return r;
+    }
+
     // header window blanking
     let clean = {re: Float64Array.from(sig.re), im: Float64Array.from(sig.im)};
     const hLo = Math.max(0, Math.floor(sync.payloadStart) - 2 * sps);
@@ -1081,55 +1274,95 @@
     const cfo1 = sync.cfoHz + fineH;
     const mfH = new LazyMF(rotate(clean, cfo1), sps, g.alpha);
     const hdrSyms = suppressNarrowbandQrm(sampleSymbols(mfH, hdrStart, g.nUw + g.hdrBlocks * nBlock, sps), narrow).rx;
+    // a Short-SACK decoded after a failed header must not leave its LLRs in the slot's Chase buffer
+    const slotKey = hdrSlotKey(narrow, carrierHz), prevHdrSoft = narrow && this.hdrSoft.has(slotKey) ? this.hdrSoft.get(slotKey).slice() : null;
     const hd = this.decodeHeader(hdrSyms, g, narrow, carrierHz);
     res.totalCfoHz = cfo1; res.sroPpm = trkH.sroPpm; res.snrDb = hd.snrDb;
-    if (!hd.hdr) return res;
+    if (!hd.hdr) {
+      const r = tryShortSack();
+      if (r) {
+        if (prevHdrSoft) this.hdrSoft.set(slotKey, prevHdrSoft); else this.hdrSoft.delete(slotKey);
+        return r;
+      }
+      return res;
+    }
     const hdr = hd.hdr;
     res.headerOk = true; res.header = hdr;
     if (hdr.isBeacon || hdr.nPayloadBlocks === 0) {
       const cm_ = channelMetrics(hdrSyms, g.hdrBlocks, g.nData, g.nUw, g.lPre, g.lPost, g.baud);
       return Object.assign(res, {payloadOk: true, harqRvCount: 1, evmDb: hd.evmDb, delaySpreadMs: cm_.tauMs, dopplerCoherence: cm_.coh});
     }
-    if (!headerIsConsistent(hdr, narrow, g.nData)) {
+    if (!headerIsConsistent(hdr, narrow)) {
       res.headerOk = false; res.header = null; res.evmDb = hd.evmDb;
       return res;
     }
-    // full burst
-    const nTot = g.hdrBlocks + hdr.nPayloadBlocks;
-    const bLo = Math.max(0, Math.floor(hdrStart) - 4 * sps);
-    const bHi = Math.min(sig.re.length, Math.ceil(hdrStart + (g.nUw + nTot * nBlock + 4) * sps));
+    // full burst. Split geometry (N0/N1H/N2H/N4/N5, v0.6.1-beta.3): the payload is tracked on its
+    // own blocks from the header's trailing UW (= the payload's leading UW); else header + payload.
+    const gear = C.GEARS[hdr.gearId], pg = C.payloadGeom(gear), split = pg.nData !== g.nData, nPay = hdr.nPayloadBlocks;
+    const trkGuess = split ? hdrStart + g.hdrBlocks * nBlock * sps : hdrStart;
+    const trkBlocks = split ? nPay : g.hdrBlocks + nPay, trkNData = split ? pg.nData : g.nData;
+    const trkNBlock = trkNData + g.nUw, payStart = split ? 0 : g.hdrBlocks * nBlock;
+    const bLo = Math.max(0, Math.floor(trkGuess) - 4 * sps);
+    const bHi = Math.min(sig.re.length, Math.ceil(trkGuess + (g.nUw + trkBlocks * trkNBlock + 4) * sps));
     clean = {re: Float64Array.from(sig.re), im: Float64Array.from(sig.im)};
     if (bHi > bLo + 64) blanker(clean, bLo, bHi);
     const c2 = rotate(clean, cfo1);
     const mf2 = new LazyMF(c2, sps, g.alpha);
-    const payOrigin = refineEarliestPath(mf2, hdrStart, nTot, g.nData, g.nUw, sps, g.lPre, g.lPost);
-    const trk = trackCfoSro(mf2, payOrigin, nTot, g.nData, g.nUw, g.baud);
+    const payOrigin = refineEarliestPath(mf2, trkGuess, trkBlocks, trkNData, g.nUw, sps, g.lPre, g.lPost);
+    const trk = trackCfoSro(mf2, payOrigin, trkBlocks, trkNData, g.nUw, g.baud);
     const fine = (trk.coherence >= 0.70 || Math.abs(trk.fineCfoHz) < 1.0) ? trk.fineCfoHz : 0;
     let totalCfo = cfo1 + fine;
     const sro = trk.sroPpm;
     const fin = rotate(clean, totalCfo);
-    let mfF, startF;
-    const drift = Math.abs(sro) * 1e-6 * nTot * nBlock;
+    let mfF, startF, sroPre = null;
+    const drift = Math.abs(sro) * 1e-6 * trkBlocks * trkNBlock;
     if (drift > 0.04 && Math.abs(sro) > 5 && trk.coherence >= 0.65) {
       const prePad = Math.min(Math.floor(payOrigin), 256), anchor = Math.floor(payOrigin) - prePad, ratio = 1 + sro * 1e-6;
       let sub = resampleSro(slice(fin, anchor, fin.re.length), ratio);
       const ls = (payOrigin - anchor) / ratio;
-      const tp = trackCfoSro(new LazyMF(sub, sps, g.alpha), ls, nTot, g.nData, g.nUw, g.baud);
+      const tp = trackCfoSro(new LazyMF(sub, sps, g.alpha), ls, trkBlocks, trkNData, g.nUw, g.baud);
       totalCfo += tp.fineCfoHz;
       sub = rotate(sub, tp.fineCfoHz);
-      mfF = new LazyMF(sub, sps, g.alpha); startF = ls;
+      mfF = new LazyMF(sub, sps, g.alpha); startF = ls; sroPre = {ratio, postCfo: tp.fineCfoHz};
     } else { mfF = new LazyMF(fin, sps, g.alpha); startF = payOrigin; }
-    const raw = sampleSymbols(mfF, startF, g.nUw + nTot * nBlock, sps);
+    const raw = sampleSymbols(mfF, startF, g.nUw + trkBlocks * trkNBlock, sps);
     const notched = suppressNarrowbandQrm(raw, narrow);
     // A notch that fired may have hit a data line, not QRM: keep the un-notched stream as a fallback.
     const prep = syms => {
-      const hum = cancelHum(syms, nTot, g.nData, g.nUw, g.lPre, g.lPost, g.baud);
-      const met = channelMetrics(hum.rx, nTot, g.nData, g.nUw, g.lPre, g.lPost, g.baud);
-      return {pay: slice(hum.rx, g.hdrBlocks * nBlock, hum.rx.re.length), hum, met};
+      const hum = cancelHum(syms, trkBlocks, trkNData, g.nUw, g.lPre, g.lPost, g.baud);
+      const met = channelMetrics(hum.rx, trkBlocks, trkNData, g.nUw, g.lPre, g.lPost, g.baud);
+      return {pay: payStart ? slice(hum.rx, payStart, hum.rx.re.length) : hum.rx, hum, met};
     };
     const preps = [prep(notched.rx)];
     if (notched.notches > 0) preps.push(prep(raw));
-    const gear = C.GEARS[hdr.gearId], codec = C.getHarq(gear.rate);
+    // The wide preamble's symbols for the PRE25 estimate, read only when wanted: from the final matched
+    // filter when it reaches back far enough, else from a local window of the final baseband (resampled
+    // and derotated as the SRO path did); the first stream's through the same notches.
+    const PRE_LEN = 256, preSpan = PRE_LEN * sps;
+    let preRaw, preNotched;
+    const getPre = (pi, effCoh) => {
+      if (narrow || effCoh < 0.96) return null;
+      if (preRaw === undefined) {
+        preRaw = null;
+        if (startF >= preSpan) preRaw = sampleSymbols(mfF, startF - preSpan, PRE_LEN, sps);
+        else if (payOrigin >= preSpan) {
+          const of = Math.max(0, Math.floor(payOrigin)), lo = Math.max(0, of - (preSpan + 256)), hi = Math.min(fin.re.length, of + 257);
+          if (hi > lo) {
+            let pb = slice(fin, lo, hi), lp = payOrigin - lo;
+            if (sroPre) { pb = rotate(resampleSro(pb, sroPre.ratio), sroPre.postCfo); lp = (payOrigin - lo) / sroPre.ratio; }
+            if (lp >= preSpan) preRaw = sampleSymbols(new LazyMF(pb, sps, g.alpha), lp - preSpan, PRE_LEN, sps);
+          }
+        }
+      }
+      if (pi === 0 && notched.omegas.length) {
+        if (preNotched === undefined) preNotched = preRaw ? applyNarrowbandNotches(preRaw, notched.omegas) : null;
+        return preNotched;
+      }
+      return preRaw;
+    };
+    const effCohOf = (pi, p) => (pi === 0 && notched.omegas.length ? Math.max(trk.coherence, p.met.coh) : trk.coherence);
+    const pre25 = (pi, p, effCoh) => { const ps = getPre(pi, effCoh); return ps ? estimatePreambleWideCir(ps, p.pay, nPay, g.nData, g.nUw) : null; };
+    const codec = C.getHarq(gear.rate);
     const nCw = Math.max(1, Math.ceil((hdr.payloadLen + 4) * 8 / codec.kBits)), rv = hdr.rv;
     const per = codec.rvBitLength(rv), total = nCw * per, tag = (rv & 3) + 1;
     const withPrep = p => ({humHz: p.hum.f0, humGainDb: p.hum.gainDb, delaySpreadMs: p.met.tauMs, dopplerCoherence: p.met.coh});
@@ -1137,18 +1370,31 @@
     const key = [hdr.callsign, hdr.seqNum, hdr.gearId, hdr.payloadLen].join("|");
     const existing = this.soft.get(key);
     if ((rv === 0 || rv === 3) && !existing) {
-      for (const p of preps) {
-        const d = equalizeAndDecode(p.pay, hdr.nPayloadBlocks, g.nData, g.nUw, g.lPre, g.lPost, gear.modulation, gear.rate, nCw, tag, this.turboPasses, BLANKER.llrClip);
-        const u = C.unpackPayloadWithCrc32(C.bitsToBytes(d.bits), hdr.payloadLen);
-        if (u.ok) return Object.assign(res, withPrep(p), {payloadOk: true, payload: u.data, harqRvCount: 1, snrDb: d.snrDb, evmDb: d.evmDb, eqSymbols: slice(d.eq, 0, 512)});
+      for (let pi = 0; pi < preps.length; pi++) {
+        const p = preps[pi];
+        let d = equalizeAndDecode(p.pay, nPay, pg.nData, pg.nUw, pg.lPre, pg.lPost, gear.modulation, gear.rate, nCw, tag, this.turboPasses, BLANKER.llrClip);
+        let u = C.unpackPayloadWithCrc32(C.bitsToBytes(d.bits), hdr.payloadLen);
+        // v0.6.1-beta.3: a failed or degraded (EVM + SNR > 2.5 dB) decode tries the PRE25 estimate;
+        // a good one gives way only on a band-limited channel, coherent, 1.5 dB better
+        const effCoh = effCohOf(pi, p);
+        if (!u.ok || d.evmDb + d.snrDb > 2.5) {
+          const cir = pre25(pi, p, effCoh);
+          if (cir) {
+            const alt = equalizeAndDecode(p.pay, nPay, g.nData, g.nUw, g.lPre, g.lPost, gear.modulation, gear.rate, nCw, tag, this.turboPasses, BLANKER.llrClip, undefined, cir);
+            const ua = C.unpackPayloadWithCrc32(C.bitsToBytes(alt.bits), hdr.payloadLen);
+            if ((ua.ok && !u.ok) || (ua.ok && u.ok && hasBothEdges(d.hProfileDb) && effCoh >= 0.985 && alt.evmDb < d.evmDb - 1.5)) { d = alt; u = ua; }
+          }
+        }
+        if (u.ok) return Object.assign(res, withPrep(p), {payloadOk: true, payload: u.data, harqRvCount: 1, snrDb: d.snrDb, evmDb: d.evmDb,
+          eqSymbols: slice(d.eq, 0, 512), hProfileDb: d.hProfileDb, notches: pi === 0 ? notched.notches : 0});
       }
     }
     // Soft combining: each candidate goes into a copy of the entry; the first that passes CRC wins,
-    // otherwise the one with the best post-EQ EVM is kept in the HARQ buffer.
+    // otherwise the one with the best post-EQ EVM is kept in the HARQ buffer. PRE25 is evaluated only
+    // after the UW candidate failed, and beats a failed UW candidate only as in the fast path.
     const {inv} = C.interleaver(total, tag);
     let chosen = null;
-    for (const p of preps) {
-      const e = equalizeToLlrs(p.pay, hdr.nPayloadBlocks, g.nData, g.nUw, g.lPre, g.lPost, gear.modulation, BLANKER.llrClip);
+    const evalCand = (pi, p, e, isPre, uwBoth, effCoh) => {
       const cws = [];
       for (let c = 0; c < nCw; c++) { const l = new Float64Array(per); for (let i = 0; i < per; i++) l[i] = e.llrs[inv[c * per + i]]; cws.push(l); }
       const entry = existing ? existing.clone() : new C.HarqSoftEntry(hdr.seqNum, hdr.gearId, hdr.payloadLen, gear.rate, nCw);
@@ -1156,10 +1402,24 @@
       const dc = entry.decodeCombined(35, BLANKER.llrClip);
       const bits = new Uint8Array(nCw * codec.kBits); dc.info.forEach((bb, c) => bits.set(bb, c * codec.kBits));
       const bytes = C.bitsToBytes(bits), u = C.unpackPayloadWithCrc32(bytes, hdr.payloadLen);
-      if (!chosen || u.ok || (!chosen.u.ok && e.evmDb < chosen.e.evmDb)) chosen = {p, e, entry, bytes, u};
-      if (u.ok) break;
+      let better;
+      if (!chosen) better = true;
+      else if (u.ok) better = !chosen.u.ok;
+      else if (chosen.u.ok) better = false;
+      else if (isPre && !chosen.isPre) better = uwBoth && effCoh >= 0.985 && e.evmDb < chosen.e.evmDb - 1.5;
+      else better = e.evmDb < chosen.e.evmDb;
+      if (better) chosen = {pi, p, e, entry, bytes, u, isPre};
+      return u.ok;
+    };
+    for (let pi = 0; pi < preps.length; pi++) {
+      const p = preps[pi];
+      const e = equalizeToLlrs(p.pay, nPay, pg.nData, pg.nUw, pg.lPre, pg.lPost, gear.modulation, BLANKER.llrClip);
+      const uwBoth = hasBothEdges(e.hProfileDb), effCoh = effCohOf(pi, p);
+      if (evalCand(pi, p, e, false, uwBoth, effCoh)) break;
+      const cir = pre25(pi, p, effCoh);
+      if (cir && evalCand(pi, p, equalizeToLlrs(p.pay, nPay, g.nData, g.nUw, g.lPre, g.lPost, gear.modulation, BLANKER.llrClip, cir), true, uwBoth, effCoh)) break;
     }
-    const {p, e, entry, bytes, u} = chosen;
+    const {pi, p, e, entry, bytes, u} = chosen;
     const rvCount = entry.rvCount, next = entry.nextRequestedRv();
     if (u.ok) this.soft.delete(key);
     else {
@@ -1167,7 +1427,8 @@
       this.soft.set(key, entry);
     }
     return Object.assign(res, withPrep(p), {payloadOk: u.ok, payload: u.ok ? u.data : new Uint8Array(0), harqCombined: rvCount > 1,
-      harqRvCount: rvCount, nextRvNeeded: u.ok ? 0 : next, snrDb: e.snrDb, evmDb: e.evmDb,
+      harqRvCount: rvCount, nextRvNeeded: u.ok ? 0 : next, snrDb: e.snrDb, evmDb: e.evmDb, hProfileDb: e.hProfileDb,
+      notches: pi === 0 ? notched.notches : 0,
       rawDecoded: u.ok ? null : bytes.slice(0, hdr.payloadLen), eqSymbols: slice(e.eq, 0, 512)});
   };
 
@@ -1345,16 +1606,48 @@
     this.buf = new Float64Array(0); this.bufStart = 0; this.sinceScan = 0; this.scanCount = 0;
     this.active = false; this.burstStart = 0; this.payStart = 0; this.activeNarrow = false; this.activeCfo = 0;
     this.headerParsed = false; this.headerOk = false; this.targetEnd = 0; this.ignoreBefore = 0;
+    this.ssFastChecked = false; this.ssRobustChecked = false;
   }
   StreamingDetector.prototype.reset = function () {
     this.bufStart = Math.max(this.bufStart + this.buf.length, this.ignoreBefore);
     this.buf = new Float64Array(0);
     this.ignoreBefore = this.bufStart; this.sinceScan = 0; this.active = false; this.headerParsed = false;
+    this.ssFastChecked = false; this.ssRobustChecked = false;
+  };
+  // try_early_short_sack (v0.6.1-beta.3): a narrow burst is closed as soon as its first 8 (fast) or
+  // 12 (robust) blocks decode as a Compact Narrow Short-SACK, so a data burst right after it on the
+  // same slot is not swallowed into its 5.5-s window. Each waveform is tried once a burst.
+  StreamingDetector.prototype.tryEarlyShortSack = function (robust) {
+    const g = C.modeGeom(true), nBlock = g.nData + g.nUw;
+    const nBlk = robust ? C.SHORT_SACK_ROBUST_BLOCKS : C.SHORT_SACK_FAST_BLOCKS;
+    const ssEnd = this.payStart + Math.ceil((g.nUw + nBlk * nBlock + 32) / g.baud * this.fs);
+    if (this.bufStart + this.buf.length < ssEnd) return false;
+    if (robust) this.ssRobustChecked = true; else this.ssFastChecked = true;
+    const s0 = Math.max(0, this.burstStart - this.bufStart), s1 = Math.min(this.buf.length, ssEnd - this.bufStart);
+    if (s1 <= s0) return false;
+    const pad = Math.floor(0.05 * this.fs), seg = new Float64Array(s1 - s0 + 2 * pad);
+    seg.set(this.buf.subarray(s0, s1), pad);
+    const bb = audioToBaseband(seg, this.fs, this.carrierHz);
+    const payBb = ((this.payStart - (this.bufStart + s0)) + pad) * (FS / this.fs);
+    const c1 = rotate(bb, this.activeCfo);
+    let mf = new LazyMF(c1, g.sps, g.alpha);
+    const st = refineEarliestPath(mf, payBb, nBlk, g.nData, g.nUw, g.sps, g.lPre, g.lPost);
+    const trk = trackCfoSro(mf, st, nBlk, g.nData, g.nUw, g.baud);
+    if (trk.coherence >= 0.70 || Math.abs(trk.fineCfoHz) < 1.2) mf = new LazyMF(rotate(c1, trk.fineCfoHz), g.sps, g.alpha);
+    const need = g.nUw + nBlk * nBlock;
+    if (!tryDecodeNarrowShortSackSyms(sampleSymbols(mf, st, need, g.sps), robust, 20)) return false;
+    this.headerParsed = true; this.headerOk = true; this.header = null;
+    this.targetEnd = this.payStart + Math.ceil(((need + 36) / g.baud + 0.06) * this.fs);
+    return true;
   };
   StreamingDetector.prototype.append = function (c) {
     const nb = new Float64Array(this.buf.length + c.length); nb.set(this.buf); nb.set(c, this.buf.length); this.buf = nb;
   };
   StreamingDetector.prototype.parseHeaderEnd = function () {
+    if (this.activeNarrow) {
+      if (!this.ssFastChecked && this.tryEarlyShortSack(false)) return;
+      if (!this.ssRobustChecked && this.tryEarlyShortSack(true)) return;
+    }
     const g = C.modeGeom(this.activeNarrow), nBlock = g.nData + g.nUw;
     const hdrEnd = this.payStart + Math.ceil((g.nUw + g.hdrBlocks * nBlock + 32) / g.baud * this.fs);
     if (this.bufStart + this.buf.length < hdrEnd) return;
@@ -1385,8 +1678,11 @@
     }
     this.headerParsed = true; this.headerOk = !!hdr; this.header = hdr;
     if (hdr) {
-      const tot = g.hdrBlocks + hdr.nPayloadBlocks;
-      this.targetEnd = this.payStart + Math.ceil(((g.nUw + tot * nBlock + 36) / g.baud + 0.08) * this.fs);
+      // the payload blocks at the gear's own geometry (N0..N5: 32/40/48 data symbols)
+      const pgear = C.GEARS[hdr.gearId];
+      const pg = hdr.isBeacon || hdr.nPayloadBlocks === 0 || !this.activeNarrow || !pgear ? g : C.payloadGeom(pgear);
+      const totSyms = g.nUw + g.hdrBlocks * nBlock + hdr.nPayloadBlocks * (pg.nData + pg.nUw) + 36;
+      this.targetEnd = this.payStart + Math.ceil((totSyms / g.baud + 0.08) * this.fs);
     } else this.targetEnd = hdrEnd;
   };
   // push audio; shared = {bb, startAbs, carrierHz} optional
@@ -1412,6 +1708,7 @@
         const keep = Math.max(0, s1 - Math.floor(0.15 * this.fs));
         this.buf = this.buf.slice(keep); this.bufStart += keep;
         this.active = false; this.headerParsed = false; this.sinceScan = 0;
+        this.ssFastChecked = false; this.ssRobustChecked = false;
       }
       return out;
     }
@@ -1455,6 +1752,7 @@
       if (payAbs > curEnd - edge) { if (sync.narrow && this.everyN > 1) this.scanCount--; return out; }
       if (preStartAbs >= this.ignoreBefore) {
         this.active = true; this.headerParsed = false; this.activeNarrow = sync.narrow; this.activeCfo = sync.cfoHz;
+        this.ssFastChecked = false; this.ssRobustChecked = false;
         this.burstStart = Math.max(this.bufStart, preStartAbs - Math.floor(0.1 * this.fs));
         this.payStart = payAbs;
         this.targetEnd = payAbs + Math.round((sync.narrow ? 5.5 : 2.2) * this.fs);
@@ -1544,6 +1842,8 @@
   return {
     HarqRx, StreamingDetector, MultiSlotDetector, BusyDetector, BasebandStream, DEFAULT_NARROW_SLOTS_HZ,
     acquirePreamble, audioToBaseband, resampleFftArbitrary, refineEarliestPath, trackCfoSro, equalizeAndDecode, equalizeToLlrs,
-    estimateUwCirs, channelMetrics, cancelHum, blanker, suppressNarrowbandQrm, headerIsConsistent, expectedPayloadBlocks, LazyMF, sampleSymbols, rotate, csolve, cm, median,
+    estimateUwCirs, channelMetrics, cancelHum, blanker, suppressNarrowbandQrm, applyNarrowbandNotches, headerIsConsistent, expectedPayloadBlocks,
+    estimatePreambleWideCir, summarizeHProfileDb, hasBothEdges, tryDecodeNarrowShortSackSyms, resampleSro,
+    LazyMF, sampleSymbols, rotate, csolve, cm, median,
   };
 }));

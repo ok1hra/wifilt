@@ -185,7 +185,10 @@ burst framing, receiver, L2 wire format, link engine, file transfer), made by
 RemoteQTH.com (2026) to be bit-compatible with upstream commit
 c1f4a3df25d26b20d1cae2ab399588998aa36ea7, v0.5.4-beta.1 (pin: third_party/open-hf-2800/),
 whose bursts v0.6.0-beta.3 (d9922de405ca2808432cf4409247b60154f776a7) and v0.6.1
-(7e567c0e1c55ae9a168a503ac97b700602915afc) leave unchanged, with v0.6's link fixes;
+(7e567c0e1c55ae9a168a503ac97b700602915afc) leave unchanged, with v0.6's link fixes
+and the receiver of v0.6.1-beta.3 (50a75f4d113e393e40cf5f72cabbd670d8cf8165: the
+split-geometry narrow gears N0/N1H/N2H/N4/N5, the Compact Narrow Short-SACK, the
+equalizer fixes);
 data/ohf-deep.js is a port of v0.6.0-beta.3's Deep-SNR (OHFD) receiver.
 data/ohf-bandplan.js is generated from its band plan profiles (profiles/*.toml, v0.6.0-beta.3).
 Copyright (c) 2026 Jason Milldrum (NT7S).

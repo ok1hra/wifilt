@@ -8,8 +8,9 @@ s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se sluč
 redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
 hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.4-beta.1
-(commit `c1f4a3d`; v0.6 až po v0.6.1 na vzduchu nic nemění, jen přidává majáky OHFD; jeho volací
-kmitočty i opravy spojení stránka má a projde zveřejněnými testovacími vektory v0.6.1) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+(commit `c1f4a3d`; v0.6 přidává majáky OHFD, v0.6.1-beta.3 dalších pět převodů pro 500 Hz, N0, N1H,
+N2H, N4 a N5, a krátké úzkopásmové potvrzení — stránka je všechny přijme, ale nevysílá je; jeho volací
+kmitočty i opravy spojení stránka má a projde zveřejněnými testovacími vektory v0.6.1-beta.3) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
 v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).

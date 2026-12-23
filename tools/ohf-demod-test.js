@@ -6,7 +6,12 @@
 //  3. the streaming multi-slot detector finds and frames bursts in 20 ms chunks;
 //  4. IR-HARQ: a too-noisy RV0 fails, RV1 repair decodes from the combined soft buffer;
 //  5. v0.5.3's narrow UW channel estimate (upstream's own test): the SNR without the LS
-//     noise's bias, the empty taps shrunk, two real paths kept.
+//     noise's bias, the empty taps shrunk, two real paths kept;
+//  6. v0.6.1-beta.3 (50a75f4): the split-geometry gears N0/N1H/N2H/N4/N5 at upstream's SNRs and
+//     N2H's RV0+RV1 combining, the Compact Narrow Short-SACK through HarqRx (the short capture's
+//     fast path, the long one's fallback leaving the header Chase buffer as it was) and through
+//     the streaming detector (its early exit, a narrow burst 0.68 s after it on the same slot),
+//     a wide G4 through a sharp 2.4 kHz SSB filter rescued by the preamble's 25-tap CIR (PRE25).
 // Synthetic signals only (seeded PRNG), never real audio.
 "use strict";
 const path = require("path");
@@ -128,6 +133,129 @@ if (want("harq")) {
     combined = r1;
   }
   check("harq rv0+rv1 combined decode", combined && combined.payloadOk && combined.harqCombined, combined ? "rv " + combined.rv + " ok " + combined.payloadOk + " next " + combined.nextRvNeeded : "no failing rv0 (" + firstOk + ")");
+}
+
+// 6. v0.6.1-beta.3: narrow_v2_gears_encode_decode_and_harq_combine_within_500hz_mask
+const rbytes = n => Uint8Array.from({length: n}, () => Math.floor(rnd() * 256));
+const sameBytes = (a, b) => Boolean(a && b && a.length === b.length && a.every((v, i) => v === b[i]));
+for (const [gid, len, snr] of [["N0", 140, 0], ["N1H", 220, 6], ["N2H", 300, 10], ["N4", 380, 14], ["N5", 480, 19]]) {
+  if (!want("loop-" + gid)) continue;
+  const pay = rbytes(len), t = Date.now();
+  const tx = P.encodeBurst(pay, {gearId: gid, callsign: "NT7S", seqNum: 77, rv: 0});
+  const r = new D.HarqRx().decodeBaseband(D.audioToBaseband(toAudio(tx.bb, 16000, snr, 17.5, 0.4), 16000, C.CARRIER_HZ), {mode: "narrow"});
+  log("loop", gid, snr + " dB", r.payloadOk, "snr", r.snrDb.toFixed(1), "evm", r.evmDb.toFixed(1), (Date.now() - t) + " ms");
+  check(`loopback ${gid} ${len} B @${snr} dB (${tx.header.nPayloadBlocks} blocks of ${C.payloadGeom(gid).nData}/16)`,
+    r.headerOk && r.header.gearId === gid && r.payloadOk && sameBytes(r.payload, pay), "hdr " + r.headerOk + " snr " + r.snrDb.toFixed(1));
+}
+if (want("harq-N2H")) {
+  let combined = null, firstOk = 0;
+  for (let attempt = 0; attempt < 4 && !combined; attempt++) {
+    const h = new D.HarqRx(), pay = rbytes(300);
+    const enc = rv => P.encodeBurst(pay, {gearId: "N2H", callsign: "K5PO", seqNum: 91 + attempt, rv}).bb;
+    const r0 = h.decodeBaseband(D.audioToBaseband(toAudio(enc(0), 16000, 0.5, 0, 0.4), 16000), {mode: "narrow"});
+    if (r0.payloadOk) { firstOk++; continue; }
+    if (!r0.headerOk) continue;
+    const r1 = h.decodeBaseband(D.audioToBaseband(toAudio(enc(1), 16000, 0.5, 0, 0.4), 16000), {mode: "narrow"});
+    combined = Object.assign(r1, {want: pay});
+  }
+  check("harq N2H rv0 @+0.5 dB fails, rv0+rv1 combined decode", Boolean(combined && combined.payloadOk && combined.harqCombined && sameBytes(combined.payload, combined.want)),
+    combined ? "ok " + combined.payloadOk + " rvs " + combined.harqRvCount : "no failing rv0 (" + firstOk + " decoded alone)");
+}
+
+// the Compact Narrow Short-SACK (short_sack_pack_unpack_and_waveform_round_trip)
+const ssOf = robust => ({sessionId: robust ? 0xBEEF : 0x5150, ackSeq: robust ? 421 : 73, ok: !robust, nextRv: robust ? 1 : 0, subCount: robust ? 6 : 5,
+  ackBitmap: robust ? 0x2D : 0, recGear: robust ? "N0" : "N2H", snrDb: robust ? 2.5 : 13.5, evmDb: robust ? -4.0 : -16.5, robust});
+const ssSame = (a, b) => Boolean(a && ["sessionId", "ackSeq", "ok", "nextRv", "subCount", "ackBitmap", "recGear", "snrDb", "evmDb", "robust"].every(k => a[k] === b[k]));
+if (want("short-sack")) {
+  for (const [robust, snr] of [[false, -3], [true, -6]]) {
+    const name = robust ? "robust pi/2-BPSK" : "fast QPSK", ss = ssOf(robust), tx = P.encodeNarrowShortSack(ss);
+    const h = new D.HarqRx();
+    const r = h.decodeBaseband(D.audioToBaseband(toAudio(tx.bb, 16000, snr, 18.5, 0.4), 16000), {mode: "narrow"});
+    check(`short-sack ${name} @${snr} dB + 18.5 Hz (short capture)`, r.payloadOk && ssSame(r.shortSack, ss) && r.payload.length === 0 && r.header && r.header.callsign === "" &&
+      r.header.seqNum === ss.ackSeq && Math.abs(r.totalCfoHz - 18.5) < 2, JSON.stringify(r.shortSack) + " cfo " + r.totalCfoHz.toFixed(2));
+    // a capture long enough for a 24-block header: the header fails, the Short-SACK decodes and
+    // the slot's header Chase buffer is left as it was (empty here, a stale entry restored)
+    const r2 = h.decodeBaseband(D.audioToBaseband(toAudio(tx.bb, 16000, snr, 18.5, 1.6), 16000), {mode: "narrow"});
+    check(`short-sack ${name} long capture: fallback after the header, no header LLRs kept`, r2.payloadOk && ssSame(r2.shortSack, ss) && h.hdrSoft.size === 0,
+      "ok " + r2.payloadOk + " hdrSoft " + h.hdrSoft.size);
+    const key = "n" + Math.round(C.CARRIER_HZ / 50), staleEntry = {ts: h.now(), llr: new Float64Array(C.getLdpc("1/4").nBits)};
+    h.hdrSoft.set(key, [staleEntry]);
+    const r3 = h.decodeBaseband(D.audioToBaseband(toAudio(tx.bb, 16000, snr + 6, 0, 1.6), 16000), {mode: "narrow"});
+    const kept = h.hdrSoft.get(key);
+    check(`short-sack ${name} long capture: a stale header entry restored`, r3.payloadOk && ssSame(r3.shortSack, ss) && kept && kept.length === 1 && kept[0] === staleEntry,
+      "ok " + r3.payloadOk + " entries " + (kept ? kept.length : 0));
+  }
+}
+if (want("stream-ss")) {
+  // streaming_detector_early_exits_short_sack_and_frames_narrow_v2_gears, at 16 kHz
+  const fsA = 16000;
+  const run = audio => {
+    const det = new D.StreamingDetector({fsAudio: fsA, carrierHz: C.CARRIER_HZ, checkNarrowEvery: 1, enableWide: false, enableNarrow: true});
+    const stream = new Float64Array(Math.round(0.5 * fsA) + audio.length + Math.round(1.5 * fsA));
+    stream.set(audio, Math.round(0.5 * fsA));
+    const pk = [];
+    for (let i = 0; i < stream.length; i += 800) pk.push(...det.push(stream.subarray(i, i + 800)));
+    return pk;
+  };
+  for (const [robust, maxSec] of [[false, 2.1], [true, 2.5]]) {
+    const ss = Object.assign(ssOf(robust), {sessionId: 0x4242, ackSeq: 19, ok: true, nextRv: 0, subCount: 5, ackBitmap: 0, recGear: "N1H", snrDb: 11.5, evmDb: -14.0});
+    const pk = run(toAudio(P.encodeNarrowShortSack(ss).bb, fsA, 12, 4, 0));
+    const dur = pk.length ? pk[0].samples.length / fsA : 0;
+    const r = pk.length ? new D.HarqRx().decodeBaseband(D.audioToBaseband(pk[0].samples, fsA, C.CARRIER_HZ), {mode: "narrow"}) : null;
+    check(`stream short-sack ${robust ? "robust" : "fast"}: one packet <= ${maxSec} s, decoded`, pk.length === 1 && dur <= maxSec && r && ssSame(r.shortSack, ss),
+      pk.length + " packets, " + dur.toFixed(2) + " s");
+  }
+  for (const gid of ["N1H", "N2H"]) {
+    const pay = Uint8Array.from({length: 260}, (_, i) => (i * 37 + 13) & 0xFF);
+    const pk = run(toAudio(P.encodeBurst(pay, {gearId: gid, callsign: "NT7S", seqNum: 55, rv: 0}).bb, fsA, 20, 4, 0));
+    const r = pk.length ? new D.HarqRx().decodeBaseband(D.audioToBaseband(pk[0].samples, fsA, C.CARRIER_HZ), {mode: "narrow"}) : null;
+    check(`stream ${gid} 260 B framed whole (payload geometry)`, pk.length === 1 && r && r.payloadOk && sameBytes(r.payload, pay), pk.length + " packets");
+  }
+  // a Short-SACK and, 0.68 s after it, a narrow data burst in the same 1150 Hz slot: both come out
+  const det = new D.MultiSlotDetector({fsAudio: fsA, narrowSlotsHz: D.DEFAULT_NARROW_SLOTS_HZ});
+  const ssA = toAudio(P.encodeNarrowShortSack(ssOf(false)).bb, fsA, 14, -350 + 2, 0);
+  const pay = rbytes(40), nA = toAudio(P.encodeBurst(pay, {gearId: "N1", callsign: "NT7S", seqNum: 74, rv: 0}).bb, fsA, 14, -350 + 2, 0);
+  const lead = Math.round(0.8 * fsA), gap = Math.round(0.68 * fsA), stream = new Float64Array(lead + ssA.length + gap + nA.length + 3 * fsA);
+  stream.set(ssA, lead); stream.set(nA, lead + ssA.length + gap);
+  for (let i = 0; i < stream.length; i++) stream[i] += 0.005 * gauss();
+  const got = [];
+  for (let i = 0; i < stream.length; i += 320) got.push(...det.push(stream.subarray(i, i + 320)));
+  const h = new D.HarqRx(), dec = got.map(p => h.decodeBaseband(D.audioToBaseband(p.samples, p.fsHz, p.carrierHz), {mode: p.modeHint, carrierHz: p.carrierHz}));
+  check("stream short-sack then a narrow burst 0.68 s later, same slot: both decoded",
+    dec.some((r, i) => got[i].carrierHz === 1150 && ssSame(r.shortSack, ssOf(false))) &&
+    dec.some((r, i) => got[i].carrierHz === 1150 && r.payloadOk && !r.shortSack && sameBytes(r.payload, pay)),
+    JSON.stringify(got.map((p, i) => p.carrierHz + ":" + (p.samples.length / fsA).toFixed(2) + "s:" + (dec[i].shortSack ? "SS" : dec[i].payloadOk ? "OK" : dec[i].headerOk ? "HDR" : "-"))));
+}
+if (want("pre25")) {
+  // sharp_2400hz_ssb_filter_g4_decodes_via_preamble_cir: HB9AK-13's measured ~2.4 kHz SSB filter
+  // (lags -3..+15 at 2400 Bd); the 15-tap UW estimate alone walls at -9.4 dB EVM, noiseless
+  const TAPS = [[-3, .00026, -9.6], [-2, .00073, -69.9], [-1, .00318, -69.3], [0, .00673, -81.6], [1, .00089, -67.0], [2, .00334, 91.1], [3, .00284, -85.2],
+    [4, .00138, 95.5], [5, .00025, -103.2], [6, .00039, -125.2], [7, .00086, 72.1], [8, .00104, -86.1], [9, .00077, 93.4], [10, .00091, -99.0],
+    [11, .00090, 87.1], [12, .00061, -84.3], [13, .00054, 106.3], [14, .00061, -58.3], [15, .00078, 113.6]];
+  const sps = C.modeGeom(false).sps, norm = 1 / Math.sqrt(TAPS.reduce((a, t) => a + t[1] * t[1], 0));
+  const filt = x => {
+    const n = x.re.length + 16 * sps, y = C.cplx(n);
+    for (const [lag, mag, deg] of TAPS) {
+      const cr = mag * norm * Math.cos(deg * Math.PI / 180), ci = mag * norm * Math.sin(deg * Math.PI / 180), d = lag * sps;
+      for (let i = Math.max(0, d); i < Math.min(n, x.re.length + d); i++) { const s = i - d; y.re[i] += cr * x.re[s] - ci * x.im[s]; y.im[i] += cr * x.im[s] + ci * x.re[s]; }
+    }
+    return y;
+  };
+  const channel = (x, snr) => {   // upstream's: 2400 zero samples each side, AWGN in 2400 Hz
+    const n = x.re.length + 4800, y = C.cplx(n); y.re.set(x.re, 2400); y.im.set(x.im, 2400);
+    if (snr != null) {
+      let p = 0; for (let i = 0; i < x.re.length; i++) p += x.re[i] * x.re[i] + x.im[i] * x.im[i];
+      const sdv = Math.sqrt(p / x.re.length * (C.FS_BB / 2400) / Math.pow(10, snr / 10) / 2);
+      for (let i = 0; i < n; i++) { y.re[i] += sdv * gauss(); y.im[i] += sdv * gauss(); }
+    }
+    return y;
+  };
+  const pay = rbytes(1200), f = filt(P.encodeBurst(pay, {gearId: "G4", callsign: "HB9AK-13", seqNum: 58409, rv: 0}).bb);
+  const r0 = new D.HarqRx().decodeBaseband(channel(f, null), {mode: "wide"});
+  check("pre25: G4 1200 B through a sharp 2.4 kHz SSB filter, noiseless, EVM < -25 dB", r0.payloadOk && sameBytes(r0.payload, pay) && r0.evmDb < -25, "evm " + r0.evmDb.toFixed(2));
+  check("pre25: its channel profile has both edges down", D.hasBothEdges(r0.hProfileDb), JSON.stringify(r0.hProfileDb));
+  const r16 = new D.HarqRx().decodeBaseband(channel(f, 16), {mode: "wide"});
+  check("pre25: the same at +16 dB", r16.payloadOk && sameBytes(r16.payload, pay), "evm " + r16.evmDb.toFixed(2));
 }
 
 // 5. narrow UW estimate (upstream 57656a8: bench/tests/test_wave3_l1_v2.py, equalizer.rs):

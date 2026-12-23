@@ -5,8 +5,11 @@
 // base-38 callsign and micro-beacon fields, and the small DSP kit (FFT, RRC,
 // Kaiser resampler) the PHY needs. Ported from upstream commit 5ae4fb7
 // (sim/open_hf_sim/{l1_tables,fec,constellations,filters}.py,
-// bench/open_hf_bench/framing.py, modem/open_hf_l2/harq.py); bit-exactness is
-// checked by tools/ohf-core-test.js against upstream's own golden vectors.
+// bench/open_hf_bench/framing.py, modem/open_hf_l2/harq.py); v0.6.1-beta.3
+// (50a75f4) added the five split-geometry narrow gears N0/N1H/N2H/N4/N5 and
+// the 12-byte Compact Narrow Short-SACK (native/crates/ohf-phy/src/{tables,
+// framing}.rs). Bit-exactness is checked by tools/ohf-core-test.js against
+// upstream's own golden vectors.
 // docs/ohf-implementace.md is the map.
 //
 // Conventions: bits are Uint8Array of 0/1, MSB first in every byte. Complex
@@ -682,7 +685,8 @@
   const HDR_FLAG_NARROW = 0x40, HDR_FLAG_BEACON = 0x80;
   const CALL_ALPHABET = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
   const HDR_CALL_CHARS = 11;
-  const GEAR_IDS = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "N1", "N2", "N3"];
+  // the header's 4-bit gear field: v0.6.1-beta.3 fills 11..15 with the split-geometry narrow gears
+  const GEAR_IDS = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "N1", "N2", "N3", "N0", "N1H", "N2H", "N4", "N5"];
   const GRID_NONE = 0x1FFFFFF;
   const BEACON_CAPS = {QRP: 0x01, POTA: 0x02, SOTA: 0x04, IGATE: 0x08, BBS: 0x10, WINLINK: 0x20, WIDE: 0x40, SPOTTER: 0x80};
 
@@ -834,6 +838,12 @@
     N1: {id: "N1", label: "Narrow 400Bd QPSK R1/2", modulation: "qpsk", rate: "1/2", narrow: true},
     N2: {id: "N2", label: "Narrow 400Bd 8-PSK R2/3", modulation: "8psk", rate: "2/3", narrow: true},
     N3: {id: "N3", label: "Narrow 400Bd 16-APSK R3/4", modulation: "16apsk", rate: "3/4", narrow: true},
+    // v0.6.1-beta.3 (OHF500 Phase B): the header stays 24/16, the payload blocks are payNData/16
+    N0: {id: "N0", label: "Narrow 400Bd QPSK R1/3 (32/16)", modulation: "qpsk", rate: "1/3", narrow: true, payNData: 32},
+    N1H: {id: "N1H", label: "Narrow 400Bd QPSK R3/4 (48/16)", modulation: "qpsk", rate: "3/4", narrow: true, payNData: 48},
+    N2H: {id: "N2H", label: "Narrow 400Bd 16-APSK R2/3 (40/16)", modulation: "16apsk", rate: "2/3", narrow: true, payNData: 40},
+    N4: {id: "N4", label: "Narrow 400Bd 32-APSK R2/3 (48/16)", modulation: "32apsk", rate: "2/3", narrow: true, payNData: 48},
+    N5: {id: "N5", label: "Narrow 400Bd 64-APSK R5/6 (48/16)", modulation: "64apsk", rate: "5/6", narrow: true, payNData: 48},
   };
   // (baud, alpha, n_data, n_uw, hdr_blocks, l_pre, l_post) per BenchModem._mode_geom
   const FS_BB = 19200, FS_AUDIO = 48000, CARRIER_HZ = 1500, RRC_SPAN = 24, ZC_ROOT = 5;
@@ -842,6 +852,50 @@
                      : {baud: 2400, alpha: 0.15, nData: 96, nUw: 32, hdrBlocks: 6, lPre: 3, lPost: 11};
     g.sps = Math.round(FS_BB / g.baud);
     return g;
+  }
+  // ohf_phy::payload_geom: a gear's payload blocks (the header always uses modeGeom)
+  function payloadGeom(gear) {
+    const sp = typeof gear === "string" ? GEARS[gear.trim().toUpperCase()] : gear;
+    if (!sp) throw new Error("unknown gear " + gear);
+    const g = modeGeom(sp.narrow);
+    if (sp.payNData) g.nData = sp.payNData;
+    return g;
+  }
+
+  // ── Compact Narrow Short-SACK (v0.6.1-beta.3, ohf_phy::framing pack/unpack_short_sack) ──
+  // 9-byte body + CRC-24Q: 0xA0|ok<<3|robust<<2|next_rv, session u16, ack_seq u16,
+  // sub_count<<4|rec_gear, bitmap, snr (v+30)*2, evm -v*4 (0xFF = none).
+  const SHORT_SACK_BYTES = 12, SHORT_SACK_MAGIC_NIBBLE = 0xA0, SHORT_SACK_FAST_BLOCKS = 8, SHORT_SACK_ROBUST_BLOCKS = 12;
+  const roundAway = x => (x < 0 ? -Math.round(-x) : Math.round(x));   // Rust f64::round
+  // ss: {sessionId, ackSeq, ok, nextRv, subCount, ackBitmap, recGear, snrDb, evmDb, robust}
+  function packShortSack(ss) {
+    const gidx = GEAR_IDS.indexOf(String(ss.recGear).toUpperCase());
+    if (gidx < 0) throw new Error("unsupported gear " + ss.recGear);
+    const body = new Uint8Array(9);
+    body[0] = SHORT_SACK_MAGIC_NIBBLE | (ss.ok ? 0x08 : 0) | (ss.robust ? 0x04 : 0) | ((ss.nextRv | 0) & 3);
+    body[1] = (ss.sessionId >> 8) & 0xFF; body[2] = ss.sessionId & 0xFF;
+    body[3] = (ss.ackSeq >> 8) & 0xFF; body[4] = ss.ackSeq & 0xFF;
+    body[5] = (((ss.subCount | 0) & 0x0F) << 4) | (gidx & 0x0F);
+    body[6] = (ss.ackBitmap | 0) & 0xFF;
+    const snr = ss.snrDb == null ? NaN : Number(ss.snrDb), evm = ss.evmDb == null ? NaN : Number(ss.evmDb);
+    body[7] = Number.isFinite(snr) ? Math.min(254, Math.max(0, roundAway((snr + 30) * 2))) : 0xFF;
+    body[8] = Number.isFinite(evm) && evm <= 0 ? Math.min(254, Math.max(0, roundAway(-evm * 4))) : 0xFF;
+    const crc = crc24q(body), out = new Uint8Array(SHORT_SACK_BYTES);
+    out.set(body, 0);
+    out[9] = (crc >> 16) & 0xFF; out[10] = (crc >> 8) & 0xFF; out[11] = crc & 0xFF;
+    return out;
+  }
+  function unpackShortSack(raw) {
+    if (!raw || raw.length !== SHORT_SACK_BYTES) return null;
+    const body = raw.subarray(0, 9);
+    if (((raw[9] << 16) | (raw[10] << 8) | raw[11]) !== crc24q(body)) return null;
+    if ((body[0] & 0xF0) !== SHORT_SACK_MAGIC_NIBBLE) return null;
+    const gidx = body[5] & 0x0F;
+    if (gidx >= GEAR_IDS.length) return null;
+    return {sessionId: (body[1] << 8) | body[2], ackSeq: (body[3] << 8) | body[4], ok: Boolean(body[0] & 0x08),
+      nextRv: body[0] & 3, subCount: (body[5] >> 4) & 0x0F, ackBitmap: body[6], recGear: GEAR_IDS[gidx],
+      snrDb: body[7] === 0xFF ? null : body[7] * 0.5 - 30, evmDb: body[8] === 0xFF ? null : -(body[8] * 0.25),
+      robust: Boolean(body[0] & 0x04)};
   }
 
   // ── DSP kit ────────────────────────────────────────────────────────────
@@ -1045,7 +1099,8 @@
   return {
     Z, N_CW, IR_EXT_BITS, INTERLEAVER_TAG_HEADER, HEADER_BYTES, PROTOCOL_VERSION, GEAR_IDS, GEARS, BEACON_CAPS,
     FS_BB, FS_AUDIO, CARRIER_HZ, RRC_SPAN, ZC_ROOT,
-    interleaver, fillerBits, preambleSymbols, zadoffChu, modeGeom,
+    interleaver, fillerBits, preambleSymbols, zadoffChu, modeGeom, payloadGeom,
+    SHORT_SACK_BYTES, SHORT_SACK_FAST_BLOCKS, SHORT_SACK_ROBUST_BLOCKS, packShortSack, unpackShortSack,
     getLdpc, getHarq, HarqSoftEntry, rateLabel,
     getConstellation, mapBits, demapLlr, softSymbols,
     crc16ccitt, crc24q, crc32,

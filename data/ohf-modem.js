@@ -13,6 +13,12 @@
 // Transmitter: payload / beacon -> 48 kHz float audio for js8-tx.js
 // packetizing (TX_ULAW or TX_PCM16 on the wire).
 //
+// A Compact Narrow Short-SACK (open-hf-2800 v0.6.1-beta.3) comes back as a
+// burst with `shortSack` set ({sessionId, ackSeq, ok, nextRv, subCount,
+// ackBitmap, recGear, snrDb, evmDb, robust}), an empty payload and a
+// synthetic header without a call: an acknowledgement two other stations
+// exchanged, never an L2 frame.
+//
 // OHFD (open-hf-2800 0.6's Deep-SNR beacons): with `deep: true` and
 // ohf-deep.js loaded (one more of init's scripts) the same audio also goes to
 // OhfDeep.Scanner — the last 130 s scanned every 15 s — and each frame comes
@@ -173,7 +179,8 @@
     const r = this.harq.decodeBaseband(D.audioToBaseband(p.samples, p.fsHz, p.carrierHz),
       {mode: p.modeHint, carrierHz: p.carrierHz, maxCfoHz: this.opts.maxCfoHz, acqWindowSec: narrow ? 1.6 : 0.9});
     if (r.headerOk) this.counters.headers++;
-    if (r.payloadOk) this.counters.payloads++;
+    if (r.payloadOk && !r.shortSack) this.counters.payloads++;
+    if (r.shortSack) this.counters.shortSacks = (this.counters.shortSacks || 0) + 1;
     const ms = Date.now() - t0;
     this.counters.decodeMs += ms;
     let constellation = null;
@@ -186,6 +193,7 @@
       type: "burst", t: p.t, carrierHz: p.carrierHz, mode: narrow ? "narrow" : "wide",
       detected: r.detected, headerOk: r.headerOk, payloadOk: r.payloadOk, header: headerView(r.header),
       payload: r.payloadOk ? new Uint8Array(r.payload) : null,
+      shortSack: r.shortSack ? Object.assign({}, r.shortSack) : null,
       rawDecoded: r.headerOk && !r.payloadOk && r.rawDecoded ? new Uint8Array(r.rawDecoded) : null,
       rv: r.rv, harqCombined: r.harqCombined, harqRvCount: r.harqRvCount, nextRvNeeded: r.nextRvNeeded,
       cfoHz: r.totalCfoHz, sroPpm: r.sroPpm, snrDb: r.snrDb, evmDb: r.evmDb, humHz: r.humHz,

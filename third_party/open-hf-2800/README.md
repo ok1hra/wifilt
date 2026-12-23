@@ -12,12 +12,36 @@ and L2 Wire v2 as they were (checked against its C SDK, libohf, burst for
 burst); from it come the band plans and OHFD, its new Deep-SNR beacons
 (below).
 
-Checked against v0.6.1 (7e567c0e1c55ae9a168a503ac97b700602915afc), the
-latest: its public Open Specification (OHF-001..004) changes nothing on the
-air. `tools/ohf-spec-test.js` runs the port against the specification's
-tables and golden vectors (`tools/fixtures/ohf/spec/`, copied verbatim from
-upstream `spec/`): L1 to every gear's 48 kHz audio within 1e-6, the OHFD
-frames and symbols, every L2 frame type byte for byte. v0.6's link changes
+The receiver follows v0.6.1-beta.3 (50a75f4d113e393e40cf5f72cabbd670d8cf8165,
+`native/crates/ohf-phy/src/{modem,equalizer,hum,framing,tables}.rs` and
+`ohf-rig/src/detector.rs`, Rust as the reference): the five OHF500 Phase B
+split-geometry gears N0 (QPSK 1/3, 32/16), N1H (QPSK 3/4, 48/16), N2H
+(16-APSK 2/3, 40/16), N4 (32-APSK 2/3, 48/16) and N5 (64-APSK 5/6, 48/16) in
+the header's gear field 11..15, the 12-byte Compact Narrow Short-SACK (fast
+QPSK 8 blocks / robust pi/2-BPSK 12 blocks, decoded in `HarqRx` after a
+failed header or from a capture too short for one, and closed early by the
+streaming detector so a burst right after it is not swallowed), the
+equalizer fixes (coherence as Re()^+ after CFO removal, the TV-MMSE boxcar
+gate at 0.996, the narrow debias and TV path up to 48 data symbols, the
+header Chase TTL 45 s) and the wide 25-tap preamble CIR fallback (PRE25, for
+a sharp ~2.4 kHz SSB filter), the CW notches' transfer function applied to
+the preamble it reads. `data/ohf-phy.js` can build N0..N5 and Short-SACKs
+for the tests; the link never sends them and never advertises
+`FLAG_NARROW_V2` (0x20) on CONNECT / CONN_ACK, so an upstream peer never
+uses them with it; a compact SACK naming a Phase B rec gear is read
+(`data/ohf-l2.js`) and ignored (`data/ohf-link.js`), an overheard
+Short-SACK is logged. Where upstream's Python bench (`BenchModem`) differs
+from the Rust modem (the split payload tracked from the header's start, no
+refinement), the Rust modem and `phy_bridge.py` are followed.
+
+Its public Open Specification (OHF-001..004) is checked by
+`tools/ohf-spec-test.js` against the specification's tables and golden
+vectors of v0.6.1-beta.3 (`tools/fixtures/ohf/spec/`, copied verbatim from
+upstream `spec/`): L1 to every gear's 48 kHz audio within 1e-6 (16 gears),
+the OHFD frames and symbols, every L2 frame type byte for byte.
+`tools/fixtures/ohf/golden_l1_l2_v2.json` is upstream's
+`native/test_vectors` file of the same commit (N0..N5 bursts and the two
+Short-SACKs, checked by `tools/ohf-core-test.js`). v0.6's link changes
 that reach a station without coordinated QSY are ported (`data/ohf-link.js`):
 a width command (a client's BW500 / BW2750) keeps the ACM when nothing
 changes and going wide builds it from the configured gears (#90),

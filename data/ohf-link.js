@@ -1572,6 +1572,14 @@
     if (rx.humHz > 0) this.lastHumHz = rx.humHz;
     if (rx.harqCombined && rx.payloadOk) this.harqRepairsRx++;
 
+    // A Compact Narrow Short-SACK (v0.6.1-beta.3) two other stations exchanged: this link never
+    // advertises NARROW_V2, so none is meant for it; overheard, logged, never an L2 frame.
+    if (rx.shortSack) {
+      const ss = rx.shortSack;
+      this.trace(`[RX] SHORT-SACK overheard (${ss.robust ? "robust" : "fast"} @${rx.carrierHz.toFixed(0)}Hz session=${ss.sessionId.toString(16).padStart(4, "0")} ack=${ss.ackSeq} ${ss.ok ? "OK" : "NACK rv=" + ss.nextRv} rec=${ss.recGear}) | SNR=${rx.snrDb.toFixed(1)}dB`);
+      return;
+    }
+
     // Case 0: header-only micro-beacon
     if (h.isBeacon && h.beacon) {
       this.framesRx++;

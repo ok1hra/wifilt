@@ -368,8 +368,10 @@
       OhfScope.drawConstellation(dom.ohfConstellation, e.constellation,
         `${h ? h.gearId : "?"} ${e.modulation || ""} ${Number.isFinite(e.snrDb) ? e.snrDb.toFixed(1) + " dB" : ""}`);
     const hz = e.carrierHz + (e.cfoHz || 0);
-    if (h) scope.markDecode(hz, `${h.callsign} ${Math.round(e.snrDb)}`, e.payloadOk || h.isBeacon);
+    // a Compact Narrow Short-SACK (open-hf-2800 v0.6.1-beta.3) carries no call: marked SACK
+    if (h) scope.markDecode(hz, `${e.shortSack ? "SACK" : h.callsign} ${Math.round(e.snrDb)}`, e.payloadOk || h.isBeacon);
     if (engine) engine.handleRx(e);
+    else if (e.shortSack) txLog(`RX SHORT-SACK ${e.shortSack.robust ? "robust" : "fast"} ack ${e.shortSack.ackSeq} SNR ${e.snrDb.toFixed(1)} dB`, "rx");
     else if (h) txLog(`RX ${h.callsign} ${h.gearId} ${e.payloadOk ? "OK" : "payload CRC"} SNR ${e.snrDb.toFixed(1)} dB`, "rx");
     scheduleRender();
   }
@@ -757,7 +759,7 @@
     const h = e.header;
     return {t: new Date().toISOString(), carrierHz: r2(e.carrierHz), mode: e.mode, headerOk: !!e.headerOk, payloadOk: !!e.payloadOk,
       gear: h ? h.gearId : null, call: h ? h.callsign : null, seq: h ? h.seqNum : null, rv: h ? h.rv : null, beacon: h ? !!h.isBeacon : false,
-      payloadLen: h ? h.payloadLen : null, harqCombined: !!e.harqCombined, snrDb: r2(e.snrDb), evmDb: r2(e.evmDb), cfoHz: r2(e.cfoHz),
+      payloadLen: h ? h.payloadLen : null, shortSack: e.shortSack || null, harqCombined: !!e.harqCombined, snrDb: r2(e.snrDb), evmDb: r2(e.evmDb), cfoHz: r2(e.cfoHz),
       sroPpm: r2(e.sroPpm), humHz: r2(e.humHz), delaySpreadMs: r2(e.delaySpreadMs), dopplerCoherence: r2(e.dopplerCoherence),
       modulation: e.modulation || null, decodeMs: r2(e.decodeMs)};
   }
@@ -775,7 +777,7 @@
     let status = null, heard = [];
     try { if (engine) { status = engine.getStatus(); heard = engine.getHeard(3600); } } catch (_e) { /* report what there is */ }
     return {
-      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "c1f4a3df25d26b20d1cae2ab399588998aa36ea7",
+      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "c1f4a3df25d26b20d1cae2ab399588998aa36ea7", phyCommit: "50a75f4d113e393e40cf5f72cabbd670d8cf8165",
       page: location.pathname, userAgent: navigator.userAgent,
       station: {call: state.myCall, grid: state.myGrid},
       radio: {model: liveRadioModel() || null, frequencyHz: state.radio.frequency || null, mode: state.radio.mode || null,
