@@ -18,7 +18,7 @@
 #
 # Format (stable; the updater ignores unknown keys):
 #   { "rev": "20261110", "build": 1, "version": "20261110.1",
-#     "oi3": { "fw": "20261112" },
+#     "oi3": { "fw": "20261112", "rev": "20261112b" },   (fw: the date alone, for updaters before 2026-12-23)
 #     "assets": { "linux-x86_64": { "name": "...", "size": 123, "sha256": "..." },
 #                 "linux-arm64":  { ... }, "windows-x64": { ... } } }
 # "rev" stays the bare 8-digit date: updaters from before REV_BUILD read exactly
@@ -52,8 +52,8 @@ for plat in linux-x86_64 linux-arm64 windows-x64; do
   sum="$(sha256sum "$file" | awk '{ print $1 }')"
   entries+=("    \"${plat}\": { \"name\": \"${name}\", \"size\": ${size}, \"sha256\": \"${sum}\" }")
   if [[ -z "$oi3_fw" && "$ext" == tar.gz ]]; then
-    oi3_fw="$(tar -xzOf "$file" --wildcards '*/oi3/VERSION' 2>/dev/null | tr -dc '0-9' || true)"
-    [[ "$oi3_fw" =~ ^[0-9]{8}$ ]] || oi3_fw=""
+    oi3_fw="$(tar -xzOf "$file" --wildcards '*/oi3/VERSION' 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$oi3_fw" =~ ^[0-9]{8}[0-9A-Za-z._-]*$ ]] || oi3_fw=""
   fi
 done
 
@@ -66,7 +66,7 @@ tmp="${out}.tmp"
 {
   echo "{"
   echo "  \"rev\": \"${rev}\", \"build\": ${build}, \"version\": \"${version}\","
-  [[ -n "$oi3_fw" ]] && echo "  \"oi3\": { \"fw\": \"${oi3_fw}\" },"
+  [[ -n "$oi3_fw" ]] && echo "  \"oi3\": { \"fw\": \"${oi3_fw:0:8}\", \"rev\": \"${oi3_fw}\" },"
   echo "  \"assets\": {"
   for i in "${!entries[@]}"; do
     if (( i + 1 < ${#entries[@]} )); then echo "${entries[$i]},"; else echo "${entries[$i]}"; fi

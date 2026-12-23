@@ -746,6 +746,7 @@ ext_hook() {
 # OI3 checkout or a failed build is not fatal: the archives then carry no
 # oi3/ and the updater leaves the OI3 alone.
 OI3_HEX_DONE=false
+OI3_HEX_FAILED=""      # why; said again at the very end, a warning in the middle was missed (20261220)
 build_oi3_hex() {
   $OI3_HEX_DONE && return 0
   OI3_HEX_DONE=true
@@ -761,7 +762,8 @@ build_oi3_hex() {
     rm -f "$log"
   else
     rm -rf "$out"
-    warn "  build OI3 selhal (viz $log) -- balíčky bez firmwaru OI3"
+    OI3_HEX_FAILED="$(grep -m1 '^ERROR' "$log" || tail -n1 "$log")"
+    warn "  build OI3 selhal (viz $log) -- balíčky bez firmwaru OI3: $OI3_HEX_FAILED"
   fi
   return 0
 }
@@ -1556,4 +1558,5 @@ print_written
 say ""
 info "REV $REV | větev $BRANCH"
 [[ "${RESULT[7]:-}" == "hotovo" ]] && ok "Stránka: $PAGE_URL"
+[[ -n "$OI3_HEX_FAILED" ]] && warn "POZOR: linuxové balíčky jsou BEZ firmwaru OI3 (oi3/): $OI3_HEX_FAILED"
 exit 0

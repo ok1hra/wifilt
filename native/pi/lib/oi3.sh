@@ -153,7 +153,7 @@ run_oi3() {
   as_user mkdir "$src"
   curl -fsSL "https://codeload.github.com/$OI3_REPO/tar.gz/${oc:-HEAD}" \
     | as_user tar xz -C "$src" --strip-components=1
-  fw=$(grep -m1 -oE 'REV = "[0-9]+"' "$src/oi3.ino" | grep -oE '[0-9]+' || true)
+  fw=$(grep -m1 -oE '^const char\* *REV *= *"[0-9A-Za-z._-]+"' "$src/oi3.ino" | cut -d'"' -f2 || true)
   say "  firmware version in the source: ${fw:-unknown}"
 
   info "compiling (build.sh from the repository, several minutes)"

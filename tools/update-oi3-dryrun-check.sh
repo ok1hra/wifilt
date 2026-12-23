@@ -35,6 +35,7 @@ check() {  # check NAME CONDITION-EXIT-CODE [DETAIL]
 }
 
 REV_OLD=20261101 REV_NEW=20261112
+REV_OI3="${REV_OI3:-$REV_NEW}"   # the OI3 firmware in the archive
 mkdir -p "$WORK/bin" "$WORK/prefix" "$WORK/channel" "$WORK/pkg"
 
 # systemctl shim: every service inactive, everything else succeeds.
@@ -61,7 +62,7 @@ make_archive() {  # make_archive WITH_OI3(0/1)
     mkdir -p "$d/oi3"
     echo ":00000001FF" > "$d/oi3/PCB_3_1415_oi3.ino.hex"
     echo ":00000001FF" > "$d/oi3/PCB_3_141_oi3.ino.hex"
-    echo "$REV_NEW" > "$d/oi3/VERSION"
+    echo "$REV_OI3" > "$d/oi3/VERSION"
   fi
   tar czf "$WORK/channel/wifilt-$REV_NEW-linux-x86_64.tar.gz" -C "$WORK/pkg" wifilt-linux-x86_64
   "$ROOT/tools/update-manifest.sh" "$WORK/channel" "$REV_NEW" "$WORK/channel/latest.json" >/dev/null
@@ -92,7 +93,7 @@ same()  { [[ "$1" == "$2" ]]; }
 
 # -- manifest + check -----------------------------------------------------------
 make_archive 1
-has "$WORK/channel/latest.json" "\"oi3\": { \"fw\": \"$REV_NEW\" }"
+has "$WORK/channel/latest.json" "\"oi3\": { \"fw\": \"$REV_NEW\", \"rev\": \"$REV_OI3\" }"
 check "latest.json names the OI3 firmware in the archive" $? "$(cat "$WORK/channel/latest.json")"
 
 set_pi 1 20261031
@@ -121,6 +122,26 @@ set_pi 1 "$REV_NEW"
 run_updater update --dry-run
 has "$WORK/state/update.log" "[oi3] OI3 firmware $REV_NEW is up to date"
 check "same OI3 firmware: up to date" $? "$(grep -F '[oi3]' "$WORK/state/update.log")"
+
+# a second OI3 release of the day: 20261112b
+REV_OI3="${REV_NEW}b"; make_archive 1
+has "$WORK/channel/latest.json" "\"oi3\": { \"fw\": \"$REV_NEW\", \"rev\": \"${REV_NEW}b\" }"
+check "REV with a letter: in latest.json, fw stays the date for older updaters" $? "$(cat "$WORK/channel/latest.json")"
+set_pi 1 "$REV_NEW"
+run_updater check
+has "$WORK/state/check.json" "\"installed\":\"$REV_NEW\",\"latest\":\"${REV_NEW}b\""
+check "  check.json offers it" $? "$(cat "$WORK/state/check.json" 2>/dev/null)"
+run_updater update --dry-run
+has "$WORK/state/update.log" "OI3 firmware $REV_NEW -> ${REV_NEW}b"
+check "  newer than the same date without a letter" $? "$(tail -n 5 "$WORK/state/update.log")"
+set_pi 1 "${REV_NEW}b"
+run_updater update --dry-run
+has "$WORK/state/update.log" "[oi3] OI3 firmware ${REV_NEW}b is up to date"
+check "  installed already: up to date" $? "$(grep -F '[oi3]' "$WORK/state/update.log")"
+REV_OI3="$REV_NEW"; make_archive 1
+run_updater update --dry-run
+has "$WORK/state/update.log" "[oi3] OI3 firmware ${REV_NEW}b is up to date"
+check "  and never back to the one without the letter" $? "$(grep -F '[oi3]' "$WORK/state/update.log")"
 
 set_pi 0 ""
 run_updater update --dry-run

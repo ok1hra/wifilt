@@ -113,7 +113,7 @@
   function oi3Upgrade(c) {
     var o = c && c.oi3;
     if (!o || !o.have || !o.latest) return null;
-    if (o.installed && Number(o.latest) <= Number(o.installed)) return null;
+    if (o.installed && String(o.latest) <= String(o.installed)) return null;
     return { from: o.installed || '?', to: o.latest };
   }
 

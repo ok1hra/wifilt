@@ -10,7 +10,8 @@
 # OUT_DIR (default native/dist-oi3, which native/Makefile copies into the
 # archives as oi3/) receives:
 #   PCB_3_1415_oi3.ino.hex  PCB_3_141_oi3.ino.hex   flash images, no bootloader
-#   VERSION                                          REV from oi3.ino (YYYYMMDD)
+#   VERSION                                          REV from oi3.ino (YYYYMMDD, a
+#                                                    second release of a day YYYYMMDDb)
 #   SOURCE                                           commit, "-dirty" when uncommitted
 #
 # The updater flashes only when VERSION is newer than what this Pi last flashed,
@@ -25,8 +26,8 @@ if [[ ! -f "$OI3_DIR/oi3.ino" || ! -f "$OI3_DIR/build.sh" ]]; then
   echo "ERROR: no OI3 source in $OI3_DIR (set OI3_DIR)" >&2
   exit 1
 fi
-fw="$(sed -n 's/^const char\* *REV *= *"\([0-9]\{8\}\)".*/\1/p' "$OI3_DIR/oi3.ino" | head -n1)"
-[[ -n "$fw" ]] || { echo "ERROR: no REV = \"YYYYMMDD\" in $OI3_DIR/oi3.ino" >&2; exit 1; }
+fw="$(sed -n 's/^const char\* *REV *= *"\([0-9]\{8\}[0-9A-Za-z._-]*\)".*/\1/p' "$OI3_DIR/oi3.ino" | head -n1)"
+[[ -n "$fw" ]] || { echo "ERROR: no REV = \"YYYYMMDD[suffix]\" in $OI3_DIR/oi3.ino" >&2; exit 1; }
 
 src="-"
 if git -C "$OI3_DIR" rev-parse --git-dir >/dev/null 2>&1; then

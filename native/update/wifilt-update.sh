@@ -225,7 +225,12 @@ manifest_build() {  # 0 for a latest.json from before REV_BUILD
   b="$(sed -n 's/.*"build": *\([0-9]\{1,4\}\).*/\1/p' "$1" | head -n1)"
   echo "$((10#${b:-0}))"
 }
-manifest_oi3()   { sed -n 's/.*"oi3": *{ *"fw": *"\([0-9]\{8\}\)".*/\1/p' "$1" | head -n1; }
+manifest_oi3() {   # "rev" (20261204b); older manifests have only "fw", the date
+  local r
+  r="$(sed -n 's/.*"oi3": *{[^}]*"rev": *"\([0-9]\{8\}[0-9A-Za-z._-]*\)".*/\1/p' "$1" | head -n1)"
+  [[ -n "$r" ]] || r="$(sed -n 's/.*"oi3": *{ *"fw": *"\([0-9]\{8\}\)".*/\1/p' "$1" | head -n1)"
+  printf '%s' "$r"
+}
 manifest_field() {  # manifest_field FILE PLATFORM name|size|sha256
   local line
   line="$(grep -F "\"$2\":" "$1" | head -n1)"
@@ -388,8 +393,14 @@ oi3_configured() {
 oi3_installed_fw() {
   local fw=""
   [[ -r "$OI3_STATE" ]] && read -r _ _ _ fw < "$OI3_STATE"
-  printf '%s' "$fw" | tr -dc '0-9'
+  oi3_rev "$fw"
 }
+
+# An OI3 REV: YYYYMMDD, a second release of the day with a letter (20261204b);
+# prints nothing for anything else ("-" in a record).
+oi3_rev() { local r="${1//[[:space:]]/}"; [[ "$r" =~ ^[0-9]{8}[0-9A-Za-z._-]*$ ]] && printf '%s' "$r"; return 0; }
+# oi3_newer A B -- A is newer: by the date, then by the suffix ("" < "b" < "bb")
+oi3_newer() { local LC_ALL=C; [[ "$1" > "$2" ]]; }
 
 oi3_skip() {
   log "[oi3] $1"
@@ -421,13 +432,13 @@ oi3_flash() {  # oi3_flash PKG -- always returns 0
   local pkg="$1" new inst hex port dev u rc=0
   phase oi3 "checking the OI3 firmware"
   if ! oi3_configured; then oi3_skip "no OI3 set up on this machine"; return 0; fi
-  new="$(tr -dc '0-9' < "$pkg/oi3/VERSION" 2>/dev/null)"
+  new="$(oi3_rev "$(cat "$pkg/oi3/VERSION" 2>/dev/null)")"
   hex="$pkg/oi3/PCB_${OI3_REV_CONF}_oi3.ino.hex"
   if [[ -z "$new" || ! -s "$hex" ]]; then
     oi3_skip "the package carries no OI3 firmware for board ${OI3_REV_CONF//_/.}"; return 0
   fi
   inst="$(oi3_installed_fw)"
-  if [[ -n "$inst" && "$new" -le "$inst" && $OI3_FORCE -eq 0 ]]; then
+  if [[ -n "$inst" && $OI3_FORCE -eq 0 ]] && ! oi3_newer "$new" "$inst"; then
     oi3_skip "OI3 firmware $inst is up to date"; return 0
   fi
   port="$OI3_PORT_CONF"
