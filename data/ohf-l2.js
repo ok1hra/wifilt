@@ -19,9 +19,8 @@
   // 13/14 (bulletins, #TALKGROUP relay) and frame types 0x0B/0x0C (QSY) exist only in upstream's Rust ohf-modemd.
   const STREAM = {RAW_CQ: 0, CHAT: 1, FILE: 2, BBS: 3, IMAGE: 4, WINLINK: 5, VOICE: 6, TELEMETRY: 7, IP_GATEWAY: 8, DTN: 9, QSO: 10, APRS: 11, KISS: 12,
     BULLETIN: 13, RELAY: 14, EXTENDED: 255};
-  // NARROW_V2 (v0.6.1-beta.3, shares bit 5 with RV): on CONNECT / CONN_ACK the Phase B capability, which
-  // WIFILT never advertises (no N0..N5, no Short-SACK sent); on a compact SACK with NARROW, the rec gear
-  // code is N0/N1H/N2H/N4/N5 -- read so a SACK two upstream stations exchanged is understood.
+  // NARROW_V2 (v0.6.1-beta.3, shares bit 5 with RV): on CONNECT / CONN_ACK the Phase B capability (N0..N5,
+  // Short-SACK); on a compact SACK with NARROW, the rec gear code is N0/N1H/N2H/N4/N5.
   const FLAG = {COMP_MASK: 0x03, FIN: 0x04, ACK_REQ: 0x04, EOT_ID: 0x08, URGENT: 0x10, RV_SHIFT: 5, RV_MASK: 0x03, NARROW: 0x80, TX_EPOCH: 0x80, NARROW_V2: 0x20};
   const SACK_PHASE_B = ["N0", "N1H", "N2H", "N4", "N5"];
   const COMP = {NONE: 0, ZSTD: 1, ZLIB: 2};
@@ -195,7 +194,8 @@
       let rgi = 2;
       if (SACK_PHASE_B.includes(rg)) { flags |= FLAG.NARROW | FLAG.NARROW_V2; rgi = SACK_PHASE_B.indexOf(rg); }
       else if (/^N\d$/.test(rg)) { flags = (flags | FLAG.NARROW) & ~FLAG.NARROW_V2; rgi = Number(rg[1]) & 7; }
-      else if (/^G\d$/.test(rg)) { rgi = Number(rg[1]) & 7; if (rgi === 0) flags &= ~FLAG.NARROW_V2; }
+      else if (/^G\d$/.test(rg)) { rgi = Number(rg[1]) & 7; flags &= rgi === 0 ? ~FLAG.NARROW_V2 : ~(FLAG.NARROW | FLAG.NARROW_V2); }
+      else flags &= ~(FLAG.NARROW | FLAG.NARROW_V2);
       const hasSnr = meta.snr != null ? 1 : 0, hasEvm = meta.evm != null ? 1 : 0;
       const bits = ok | (((meta.nextRv | 0) & 3) << 1) | ((rgi & 7) << 3) | (hasSnr << 6) | (hasEvm << 7);
       // Python round(): banker's rounding on exact halves

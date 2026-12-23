@@ -25,14 +25,39 @@ equalizer fixes (coherence as Re()^+ after CFO removal, the TV-MMSE boxcar
 gate at 0.996, the narrow debias and TV path up to 48 data symbols, the
 header Chase TTL 45 s) and the wide 25-tap preamble CIR fallback (PRE25, for
 a sharp ~2.4 kHz SSB filter), the CW notches' transfer function applied to
-the preamble it reads. `data/ohf-phy.js` can build N0..N5 and Short-SACKs
-for the tests; the link never sends them and never advertises
-`FLAG_NARROW_V2` (0x20) on CONNECT / CONN_ACK, so an upstream peer never
-uses them with it; a compact SACK naming a Phase B rec gear is read
-(`data/ohf-l2.js`) and ignored (`data/ohf-link.js`), an overheard
-Short-SACK is logged. Where upstream's Python bench (`BenchModem`) differs
+the preamble it reads. Where upstream's Python bench (`BenchModem`) differs
 from the Rust modem (the split payload tracked from the header's start, no
 refinement), the Rust modem and `phy_bridge.py` are followed.
+
+The transmitter and the link follow v0.6.1-beta.4
+(81e3dcf2e1aeaa5a94e035cf4cfb29cee7291873, `modem/open_hf_l2/{link_engine,acm,
+tx_check,l2_frames}.py` and their Rust counterparts; bursts, tables and band
+plans are the same as in beta.3):
+
+- #110: DATA / DATA_BURST of our session while CONNECTING means the CONN_ACK
+  was lost: CONNECTED, and a late CONN_ACK still fills in the peer's
+  capabilities and gear; the RX turnaround guard is 0.68 s.
+- #116, OHF500 Phase A: narrow bursts of up to 6 subframes (about 20 s), the
+  faster narrow ACM, SACKs on N2/N3 with headroom, a late SACK after the burst
+  was re-packed for another gear.
+- #119, OHF500 Phase B: `FLAG_NARROW_V2` (0x20) on CONNECT / CONN_ACK; when both
+  ends have it, the ladder G0 N0 N1 N1H N2H N4 N5 and Compact Short-SACKs,
+  stepping down fast QPSK, robust BPSK, full SACK at G0; the CONN_ACK steps down
+  when the CONNECT repeats. Without it the older ladder G0 N1 N2 N3, full SACKs.
+- #123: session frames carry the dialled MYCALL alias in the burst header, the
+  peer's header call is learned for HARQ NACKs, the ACM starts each session anew.
+- #124: the transmitter check judges distortion from strong reports only.
+
+Two deliberate differences: "Highest gear" (a wide gear) does not cap the 500 Hz
+ladder, where upstream maps G2 to N1 and G5 to N4; and in #110 the session's
+width comes from the burst that was heard, not from L2 flag 0x80, which on DATA
+is the TX epoch (upstream takes a wide DATA of epoch 1 for a 500 Hz session).
+Not ported: ML ACM, ML BUSY, the band advisor, telemetry.
+
+`tools/ohf-interop-narrow.js` runs a 500 Hz link against the real daemon (Rust or
+Python, both of v0.6.1-beta.4) as audio: files both ways on N1..N5 with
+Short-SACKs, with noise (`OHF_SNR=8`), and as a station without
+`FLAG_NARROW_V2` (`OHF_LEGACY=1`).
 
 Its public Open Specification (OHF-001..004) is checked by
 `tools/ohf-spec-test.js` against the specification's tables and golden

@@ -17,7 +17,7 @@
   const STAGE_ID = Object.fromEntries(STAGES.map((s, i) => [s, i]));
   const STREAM_RAW_CQ = 0, STREAM_QSO = 10, STREAM_APRS = 11;
   const CAPS = {QRP: 0x01, POTA: 0x02, SOTA: 0x04, WIDE: 0x40};
-  const GEAR_1CW = {G0: 0, G1: 0, N1: 10, G2: 10, N2: 22, G3: 22, N3: 28, G4: 28, G5: 28, G6: 34, G7: 34};
+  const GEAR_1CW = {G0: 0, G1: 0, N1: 10, G2: 10, N2: 22, G3: 22, N3: 28, N0: 0, N1H: 28, N2H: 22, N4: 22, N5: 34, G4: 28, G5: 28, G6: 34, G7: 34};
 
   const up = s => String(s == null ? "" : s).trim().toUpperCase();
   // Python's round(): halves go to the even neighbour.

@@ -16,8 +16,8 @@
 // A Compact Narrow Short-SACK (open-hf-2800 v0.6.1-beta.3) comes back as a
 // burst with `shortSack` set ({sessionId, ackSeq, ok, nextRv, subCount,
 // ackBitmap, recGear, snrDb, evmDb, robust}), an empty payload and a
-// synthetic header without a call: an acknowledgement two other stations
-// exchanged, never an L2 frame.
+// synthetic header without a call: ohf-link.js takes it as the session peer's
+// SACK when session and slot match, else it was overheard. Never an L2 frame.
 //
 // OHFD (open-hf-2800 0.6's Deep-SNR beacons): with `deep: true` and
 // ohf-deep.js loaded (one more of init's scripts) the same audio also goes to
@@ -209,9 +209,10 @@
   };
 
   // ── TX ──
-  // opts: {gearId, callsign, seqNum, rv, carrierHz, peakDbfs}
+  // opts: {gearId, callsign, seqNum, rv, carrierHz, peakDbfs}, or {shortSack, carrierHz, peakDbfs}
+  // for a Compact Narrow Short-SACK in place of the payload
   function encodeBurst(payload, opts) {
-    const tx = P.encodeBurst(payload, opts);
+    const tx = opts.shortSack ? P.encodeNarrowShortSack(opts.shortSack) : P.encodeBurst(payload, opts);
     return {header: headerView(tx.header), audio: P.toAudio48k(tx, opts.carrierHz, opts.peakDbfs), durationSec: tx.durationSec};
   }
   // opts: {narrow, callsign, grid, pwrDbm, caps, seqNum, carrierHz, peakDbfs}

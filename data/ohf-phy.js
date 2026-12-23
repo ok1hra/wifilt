@@ -4,8 +4,7 @@
 // geometry and Compact Narrow Short-SACK (native/crates/ohf-phy/src/modem.rs
 // assemble_burst, encode_narrow_short_sack); the receiver is ohf-demod.js.
 // Pure computation on arrays -- no audio I/O; ohf-modem.js runs it in a Worker.
-// WIFILT's link layer never transmits N0..N5 or a Short-SACK: they are here
-// for the receiver's tests.
+// ohf-link.js sends N0..N5 and Short-SACKs only to a peer with FLAG_NARROW_V2.
 //
 // TX: payload -> CRC-32 -> QC-LDPC (RV0..RV3) -> interleave -> filler ->
 // constellation; header 18 B -> R=1/4 LDPC -> pi/2-BPSK; stream =

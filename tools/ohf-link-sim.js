@@ -8,6 +8,7 @@ const path = require("path");
 const L = require(path.join(__dirname, "../data/ohf-l2.js"));
 const K = require(path.join(__dirname, "../data/ohf-link.js"));
 const P = require(path.join(__dirname, "../data/ohf-phy.js"));
+const C = require(path.join(__dirname, "../data/ohf-core.js"));
 
 function Sim(o) {
   o = o || {};
@@ -22,7 +23,7 @@ Sim.prototype.add = function (call, opts) {
   const backend = {
     async transmit(req, gate) {
       if (!gate()) return {sent: false};
-      const dur = req.kind === "burst" ? P.burstSeconds(req.gearId, req.wire.length, req.rv) : P.burstSeconds(req.narrow ? "G0" : "G1", 0, 0) * 0.6;
+      const dur = req.shortSack ? (req.shortSack.robust ? 1.94 : 1.54) : req.kind === "burst" ? P.burstSeconds(req.gearId, req.wire.length, req.rv) : P.burstSeconds(req.narrow ? "G0" : "G1", 0, 0) * 0.6;
       sim.t += dur;
       let frame = null;
       if (req.kind === "burst") { try { frame = L.unpackFrame(req.wire); } catch (_e) {} }
@@ -58,6 +59,12 @@ Sim.prototype.rxEvent = function (rec, to) {
   if (rec.req.kind === "beacon") {
     return Object.assign(base, {headerOk: true, payloadOk: true, header: {gearId: narrow ? "G0" : "G1", narrow, callsign: rec.req.callsign, seqNum: rec.req.seqNum,
       rv: 0, isBeacon: true, beacon: {grid: rec.req.grid, pwrDbm: rec.req.pwrDbm, caps: rec.req.caps, beaconSeq: rec.req.seqNum}}});
+  }
+  if (rec.req.shortSack) {   // a Short-SACK has no header to fail alone: decoded whole or not at all
+    if (fate !== "ok") return Object.assign(base, {headerOk: false, payloadOk: false});
+    const ss = C.unpackShortSack(C.packShortSack(rec.req.shortSack));
+    return Object.assign(base, {headerOk: true, payloadOk: true, payload: new Uint8Array(0), shortSack: ss,
+      header: {gearId: ss.robust ? "G0" : "N0", narrow, callsign: "", seqNum: ss.ackSeq, rv: 0, isBeacon: false}});
   }
   const header = {gearId: rec.req.gearId, narrow, callsign: rec.req.callsign, seqNum: rec.req.seqNum, rv: rec.req.rv, isBeacon: false};
   const key = rec.from + ":" + rec.req.seqNum;

@@ -8,9 +8,9 @@ a frequency-domain equaliser and LDPC coding; repeats are combined (incremental 
 the link adapts its speed in steps called **gears** — about 80 b/s on the most robust to
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
 is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`; v0.6 adds the
-OHFD beacons, v0.6.1-beta.3 five more 500 Hz gears, N0, N1H, N2H, N4 and N5, and a short narrow
-acknowledgement — the page decodes all of them but sends neither; its calling frequencies and link
-fixes are the page's, and the page passes v0.6.1-beta.3's published conformance vectors) and is tested
+OHFD beacons, which the page only receives; v0.6.1 adds five 500 Hz gears, N0, N1H, N2H, N4 and N5,
+and a short narrow acknowledgement, which the page receives and sends; it has v0.6.1-beta.4's link
+and passes v0.6.1-beta.3's published conformance vectors) and is tested
 against both the upstream Python daemon and the Rust `ohf-modemd`, so a WIFILT station works
 stations running either. The author explains the design in
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -23,7 +23,7 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 | Gears | Width | Use |
 |---|---|---|
 | **G1–G7** | 2.8 kHz (signal at dial +0.2…+2.8 kHz, centre 1500 Hz) | G1 robust CQ/chat … G7 fastest link |
-| **G0**, **N1–N3** | 500 Hz | beacons, Rapid QSO, band segments without wide data |
+| **G0**, **N0–N5** | 500 Hz | beacons, Rapid QSO, band segments without wide data. A link uses N0, N1H, N2H, N4 and N5 only when both stations know them (v0.6.1), otherwise N1–N3 |
 
 > **Band plan:** many data segments allow at most 2.7 kHz, and some none that wide (30 m). Where
 > wide data is not allowed, tick **500 Hz only** in SETTINGS — the page then never goes wide. The
@@ -373,7 +373,7 @@ position reports, the INQUIRY catalogue.
 ![SETTINGS](../img/ohf-settings.png)
 
 1. **TRX RF power** — written to the radio when the page opens and after the link returns.
-2. **500 Hz only** — G0 and N1–N3 only; the page will not go wide until you untick it.
+2. **500 Hz only** — G0 and the N gears only; the page will not go wide until you untick it.
 3. **Narrow slot** — the audio carrier of the 500 Hz bursts this station sends.
 4. **Datagram gear** — for CQ and chat without a link (G1 the robust wide one, G0 the robust
    500 Hz one).
@@ -388,7 +388,7 @@ position reports, the INQUIRY catalogue.
 9. **REPORT** — a diagnostic file: settings, link status, the last bursts with their
    measurements, the event log.
 10. **RX WAV 30 s** — the last 30 s of received audio, as the decoder heard it.
-11. **Highest gear** — the link never adapts above it. Lower it if peers report a poor EVM from
+11. **Highest gear** — a 2.8 kHz link never adapts above it (500 Hz links are not limited). Lower it if peers report a poor EVM from
     you.
 12. **Accept links** — answer an incoming CONNECT (off: this station only calls out).
 13. **Monitor datagrams** — show datagrams between other stations too.

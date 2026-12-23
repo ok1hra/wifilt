@@ -8,9 +8,9 @@ s ekvalizérem ve frekvenční oblasti a kódováním LDPC; opakování se sluč
 redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** — od zhruba 80 b/s na
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
 hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.4-beta.1
-(commit `c1f4a3d`; v0.6 přidává majáky OHFD, v0.6.1-beta.3 dalších pět převodů pro 500 Hz, N0, N1H,
-N2H, N4 a N5, a krátké úzkopásmové potvrzení — stránka je všechny přijme, ale nevysílá je; jeho volací
-kmitočty i opravy spojení stránka má a projde zveřejněnými testovacími vektory v0.6.1-beta.3) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+(commit `c1f4a3d`; v0.6 přidává majáky OHFD, které stránka jen přijímá; v0.6.1 přidává pět stupňů pro
+500 Hz, N0, N1H, N2H, N4 a N5, a krátké úzkopásmové potvrzení, které stránka přijímá i vysílá; má
+spojení z v0.6.1-beta.4 a projde zveřejněnými testovacími vektory v0.6.1-beta.3) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
 v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -23,7 +23,7 @@ session rádia. Běží na ESP32 i na PC/RPi.
 | Gears | Šířka | Použití |
 |---|---|---|
 | **G1–G7** | 2,8 kHz (signál na dial +0,2…+2,8 kHz, střed 1500 Hz) | G1 odolné CQ/chat … G7 nejrychlejší spojení |
-| **G0**, **N1–N3** | 500 Hz | beacony, Rapid QSO, úseky pásem bez širokých dat |
+| **G0**, **N0–N5** | 500 Hz | beacony, Rapid QSO, úseky pásem bez širokých dat. Spojení použije N0, N1H, N2H, N4 a N5, jen když je znají obě stanice (v0.6.1), jinak N1–N3 |
 
 > **Kmitočtový plán:** mnoho datových úseků dovoluje nejvýš 2,7 kHz a některé ani to ne (30 m).
 > Kde široká data nejsou dovolena, zaškrtněte v SETTINGS **500 Hz only** — stránka pak nikdy
@@ -366,7 +366,7 @@ polohy, katalog INQUIRY.
 ![SETTINGS](../img/ohf-settings.png)
 
 1. **TRX RF power** — zapíše se do rádia při otevření stránky a po obnovení spojení s rádiem.
-2. **500 Hz only** — jen G0 a N1–N3; stránka nepřejde na širokou, dokud to neodškrtnete.
+2. **500 Hz only** — jen G0 a stupně N; stránka nepřejde na širokou, dokud to neodškrtnete.
 3. **Narrow slot** — nosná 500Hz burstů, které tato stanice vysílá.
 4. **Datagram gear** — pro CQ a chat bez spojení (G1 odolný široký, G0 odolný 500Hz).
 5. **Beacon** — pravidelný mikro-beacon, dokud neběží spojení (jen při volném kanálu); lokátor se
@@ -380,7 +380,7 @@ polohy, katalog INQUIRY.
 9. **REPORT** — diagnostický soubor: nastavení, stav spojení, poslední bursty s měřeními, výpis
    událostí.
 10. **RX WAV 30 s** — posledních 30 s přijatého zvuku tak, jak ho slyšel dekodér.
-11. **Highest gear** — výš se spojení nikdy nepřizpůsobí. Snižte, když protistanice hlásí špatné
+11. **Highest gear** — výš se spojení 2,8 kHz nikdy nepřizpůsobí (spojení 500 Hz neomezuje). Snižte, když protistanice hlásí špatné
     EVM od vás.
 12. **Accept links** — odpovídat na příchozí CONNECT (vypnuto: stanice jen volá ven).
 13. **Monitor datagrams** — ukazovat i datagramy mezi jinými stanicemi.

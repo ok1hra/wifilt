@@ -397,7 +397,7 @@
       try {
         enc = req.kind === "beacon"
           ? await receiver.encode(null, {narrow: req.narrow, callsign: req.callsign, grid: req.grid, pwrDbm: req.pwrDbm, caps: req.caps, seqNum: req.seqNum, carrierHz: req.carrierHz}, true)
-          : await receiver.encode(req.wire, {gearId: req.gearId, callsign: req.callsign, seqNum: req.seqNum, rv: req.rv, carrierHz: req.carrierHz}, false);
+          : await receiver.encode(req.wire, {gearId: req.gearId, callsign: req.callsign, seqNum: req.seqNum, rv: req.rv, carrierHz: req.carrierHz, shortSack: req.shortSack}, false);
       } catch (error) {
         txLog(`TX encode failed: ${error.message || error}`, "warn");
         return {sent: false};
@@ -434,7 +434,7 @@
     abortTx: () => ohfTx.abort("TX hold"),
     isTxActive: () => ohfTx.busy(),
     // upstream's sound-card backend values (rig_io): the peer's radio needs time to fall back to RX
-    rxTurnaroundGuardSec: () => 0.38,
+    rxTurnaroundGuardSec: () => 0.68,
     postSackYieldSec: () => 1.8,
   };
 
@@ -777,7 +777,7 @@
     let status = null, heard = [];
     try { if (engine) { status = engine.getStatus(); heard = engine.getHeard(3600); } } catch (_e) { /* report what there is */ }
     return {
-      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: "c1f4a3df25d26b20d1cae2ab399588998aa36ea7", phyCommit: "50a75f4d113e393e40cf5f72cabbd670d8cf8165",
+      report: "wifilt OHF", generatedUtc: new Date().toISOString(), upstreamCommit: OhfLink.UPSTREAM_COMMIT,
       page: location.pathname, userAgent: navigator.userAgent,
       station: {call: state.myCall, grid: state.myGrid},
       radio: {model: liveRadioModel() || null, frequencyHz: state.radio.frequency || null, mode: state.radio.mode || null,
@@ -1212,8 +1212,8 @@
     dom.ohfDelay.textContent = rx && Number.isFinite(rx.delaySpreadMs) ? `${rx.delaySpreadMs.toFixed(2)} ms` : "—";
     const tc = st ? st.txCheck : null;
     dom.ohfTxCheck.textContent = !tc || tc.state === "no_reports" ? "no reports" : tc.state === "confirmed" ? `clean ${tc.bestEvmDb} dB` : `best ${tc.bestEvmDb} dB`;
-    dom.ohfTxCheck.className = tc && tc.state === "confirmed" ? "ok" : tc && tc.hint && tc.reports >= 10 ? "warn" : "";
-    dom.ohfTxCheck.parentElement.title = tc && tc.hint ? tc.hint : "Your transmitter as peers measure it: an EVM report of -26 dB or better confirms a clean signal.";
+    dom.ohfTxCheck.className = tc && tc.state === "confirmed" ? "ok" : tc && tc.poorSuspected ? "warn" : "";
+    if (tc && tc.hint) dom.ohfTxCheck.title = tc.hint; else dom.ohfTxCheck.removeAttribute("title");   // the box around it has the general one
     const active = linkState === "CONNECTED" || linkState === "CONNECTING";
     dom.ohfConnect.hidden = active || linkState === "DISCONNECTING";
     dom.ohfDisconnect.hidden = !active;

@@ -14,7 +14,7 @@ let pass = 0, fail = 0;
 function check(name, ok, extra) {
   if (ok) pass++; else { fail++; console.log("FAIL " + name + (extra !== undefined ? " — " + JSON.stringify(extra) : "")); }
 }
-const te = new TextEncoder(), td = new TextDecoder();
+const te = new TextEncoder(), td = new TextDecoder(), fmtA = L.formatAddress;
 
 const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__dirname, "ohf-link-sim.js"));
 
@@ -330,7 +330,7 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
       check("abort: retries end after three re-sends", !e.unackedAborts.length);
     }
     // v0.6.1-beta.3: a Compact Narrow Short-SACK two other stations exchanged is logged, never taken as
-    // an L2 frame or an answer to us; a compact SACK naming a Phase B rec gear is not followed either
+    // an L2 frame or an answer to us; a Phase B rec gear is a valid one (the wide ladder has none: held)
     {
       const st = lone(), e = st.engine, before = e.framesRx;
       e.pendingControl = [];
@@ -338,11 +338,11 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
       e.handleRx({type: "burst", detected: true, headerOk: true, payloadOk: true, carrierHz: 1150, cfoHz: 0, snrDb: 9, evmDb: -15, humHz: 0, delaySpreadMs: 0,
         dopplerCoherence: 0.99, rv: 0, harqCombined: false, harqRvCount: 1, payload: new Uint8Array(0), shortSack: ss,
         header: {gearId: "N0", narrow: true, callsign: "", seqNum: 19, rv: 0, payloadLen: 12, nPayloadBlocks: 8, isBeacon: false}});
-      check("short-sack: overheard, logged, nothing answered", e.framesRx === before && !e.pendingControl.length && st.events.trace.some(m => /SHORT-SACK overheard/.test(m)),
+      check("short-sack: overheard, logged, nothing answered", e.framesRx === before && !e.pendingControl.length && st.events.trace.some(m => /SHORT_SACK overheard/.test(m)),
         st.events.trace.slice(-2));
       e.handleRx(rxOf(k5po(L.FT.SACK, 400, {streamId: 0, flags: L.makeFlags({narrow: true}), meta: {ackSeq: 1, ok: true, recGear: "N2H"}})));
-      check("short-sack: a compact SACK's Phase B rec gear read, not followed", st.events.trace.some(m => /Ignoring unparseable SACK rec_gear="N2H"/.test(m)),
-        st.events.trace.slice(-2));
+      check("short-sack: a Phase B rec gear is known, a wide ladder holds its gear", !st.events.trace.some(m => /unparseable/.test(m)) && !e.acm.narrowOnly &&
+        !["N2H", "N3"].includes(e.acm.currentGear.gearId), st.events.trace.slice(-2));
     }
     // v0.6.0-beta.3 (#93, test_abort_retries_defer_while_in_flight_is_active_pr93): no abort re-send
     // while a frame is in flight, on schedule again once it clears
@@ -706,6 +706,188 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     check("v0.6 busy: a session forced to 500 Hz leaves it out too", JSON.stringify(pushes[4]) === "[2480,2720]", JSON.stringify(pushes));
     e.setOhfdGuardBand(null);
     check("v0.6 busy: no guard (upstream --no-ohfd) watches it all", pushes.length === 6 && pushes[5] === null, JSON.stringify(pushes));
+  }
+
+  // ── v0.6.1-beta.1..beta.4 ──
+  // rx event for an engine: gear, SNR, header call
+  const rxEv = (o) => Object.assign({type: "burst", detected: true, headerOk: true, payloadOk: true, carrierHz: 1500, cfoHz: 0, snrDb: 20, evmDb: -22, humHz: 0,
+    delaySpreadMs: 0, dopplerCoherence: 1, rv: 0, harqCombined: false, harqRvCount: 1}, o);
+  const burst = (frame, gearId, call, o) => rxEv(Object.assign({payload: L.packFrame(frame),
+    header: {gearId, narrow: K.isNarrowGear(gearId), callsign: call, seqNum: frame.seq, rv: 0, isBeacon: false}}, o));
+  const mk = (ftype, src, dst, seq, sessionId, o) => Object.assign({ftype, src: L.parseAddress(src), dst: L.parseAddress(dst), seq, sessionId, streamId: 0,
+    flags: L.makeFlags(), meta: {}}, o);
+  const V2 = L.makeFlags({narrow: true}) | K.FLAG_NARROW_V2;
+
+  // Phase A (test_narrow_500hz_fast_acm_and_adaptive_sack_stepdown)
+  {
+    const up = (acm, snr, evm, rec) => acm.updateFromFeedback({rxSnrDb: snr, rxEvmDb: evm, peerRecommendedGear: rec, acked: true, rvUsed: 0});
+    const n = () => new K.Acm({initialGear: "N1", maxGear: "N3", narrowOnly: true});
+    const inb = n();
+    check("phase A acm: an inbound CONNECT never lifts the responder", up(inb, null, null, "N3") === "N1" && up(inb, null, null, "N3") === "N1");
+    check("phase A acm: first report jumps with headroom, else one step", up(n(), 18, -20, "N3") === "N3" && up(n(), 16, -18, "N3") === "N2");
+    const a2 = n(); a2.snrEwma = 14;
+    const a3 = new K.Acm({initialGear: "G0", maxGear: "N3", narrowOnly: true}); a3.snrEwma = 14;
+    check("phase A acm: one ACK with headroom steps up, two rungs when clear", up(a2, 14, -16, "N2") === "N2" && up(a3, 14, -16, "N2") === "N2");
+
+    const st = new Sim().add("K5PO", {narrowOnly: true, initialGear: "N1"}), e = st.engine, peer = L.parseAddress("NT7S-2");
+    e.state = "CONNECTED"; e.peerAddr = peer; e.sessionId = 77; e.acm.currentIdx = e.acm.indexMap.N3;
+    const sackGear = (dst, sid, snr, evm, ok, robust) => {
+      e.sendSack(dst, {ackSeq: 10, ok: ok !== false, nextRv: 0, rx: rxEv({snrDb: snr, evmDb: evm, header: {gearId: "N1", narrow: true, callsign: "NT7S-2"}}),
+        replyNarrow: true, sessionId: sid, forceRobust: Boolean(robust)});
+      return e.pendingControl.pop().gearId;
+    };
+    const got = [sackGear(peer, 77, 19, -21)];
+    e.acm.snrEwma = 19; e.outboundReportT = e.now();
+    got.push(sackGear(peer, 77, 19, -21), sackGear(L.parseAddress("W7AW"), 0, 19, -21), sackGear(peer, 77, 14.5, -16), sackGear(peer, 77, 19, -21, false),
+      sackGear(peer, 77, 19, -21), sackGear(peer, 77, 19, -21, true, true), sackGear(peer, 77, 19, -21), sackGear(peer, 77, 19, -21, true, true), sackGear(peer, 77, 19, -21, true, true));
+    e.outboundReportT = e.now() + 1;
+    got.push(sackGear(peer, 77, 19, -21));
+    check("phase A sack: N3/N2 with headroom, robust after a loss until a new report", got.join() === "N1,N3,N1,N2,N1,N3,N1,N1,G0,G0,N3", got.join());
+  }
+  // a late OK SACK of a burst re-packed for G0
+  {
+    const e = new Sim().add("W1AAA", {initialGear: "G2", maxGear: "G4"}).engine;
+    e.state = "CONNECTED"; e.peerAddr = L.parseAddress("W2BBB"); e.sessionId = 0x414;
+    e.openStream(2, {urgent: false, compressible: false});
+    e.sendStreamData(2, pseudo(1500, 9), {compressible: false});
+    const nx = e.pickNextDataFrame(), oldSeq = nx.frame.seq;
+    e.setInFlight(nx.frame, nx.gearId, {subframes: nx.chosen});
+    e.acm.currentIdx = e.acm.indexMap.G0;
+    e.rechunkInFlight(e.inFlight);
+    check("late sack: re-packed at 48 B", e.inFlight.seq !== oldSeq && e.inFlight.subframes[0].rawData.length === 48);
+    e.handleRx(burst(mk(L.FT.SACK, "W2BBB", "W1AAA", 99, 0x414, {meta: {ackSeq: oldSeq, ok: true, snr: 10, evm: -12, recGear: "G2"}}), "G1", "W2BBB"));
+    check("late sack: the covered bytes are not sent again", !e.inFlight && !e.retrySubframes.length && e.streams.get(2).txAckedOffset === 1024 && e.streams.get(2).txBuf.length === 476,
+      [e.streams.get(2).txAckedOffset, e.retrySubframes.length]);
+  }
+  // #110: DATA of our session while CONNECTING
+  {
+    const st = new Sim().add("HB9BRJ"), e = st.engine, ev = [];
+    e.on.stateChange = (s, p) => ev.push(s + ":" + p);
+    e.on.streamData = (sid, _o, d) => ev.push(sid + ":" + td.decode(d));
+    e.connect("HB9AK-1"); e.sessionId = 0x2345; ev.length = 0;
+    const data = (seq, sid, text, flags) => burst(mk(L.FT.DATA, "HB9AK-1", "HB9BRJ", seq, sid, {streamId: 5, streamOffset: 0, payload: te.encode(text), flags: flags | 0}), "G1", "HB9AK-1");
+    e.handleRx(data(100, 0, "stale")); e.handleRx(data(100, 0x9999, "stale"));
+    check("#110: DATA of another session does not promote", e.state === "CONNECTING" && !ev.length, ev);
+    e.handleRx(data(16362, 0x2345, "[WL2K-5.0]"));
+    check("#110: DATA of our session: CONNECTED first, then the data, SACKed", e.state === "CONNECTED" && !e.inFlight && ev.join() === "CONNECTED:HB9AK-1,5:[WL2K-5.0]" &&
+      e.pendingControl.some(c => c.frame.ftype === L.FT.SACK && c.frame.meta.ackSeq === 16362), ev);
+    ev.length = 0;
+    e.handleRx(burst(mk(L.FT.CONN_ACK, "HB9AK-1", "HB9BRJ", 16363, 0x2345, {flags: L.FLAG.FIN | L.FLAG.URGENT, meta: {comp: ["zlib"], caps: ["winlink"], snr: 19, rec_gear: "G5"}}), "G1", "HB9AK-1"));
+    check("#110: the late CONN_ACK fills in caps, bridge and gear, no second CONNECTED", e.connAckReceived && e.peerWideN1Bridge && e.peerCapabilities.join() === "winlink,stream_abort" &&
+      e.acm.currentGear.gearId === "G4" && !ev.length, [e.acm.currentGear.gearId, e.peerCapabilities, ev]);
+    e.abort(); e.connect("HB9AK-1"); e.sessionId = 0x5678;
+    e.handleRx(data(5, 0x5678, "epoch 1", L.makeFlags({txEpoch: 1})));
+    check("#110: a wide DATA on epoch 1 (flag 0x80) stays wide", e.state === "CONNECTED" && !e.narrowOnly);
+    e.abort(); e.connect("HB9AK-1"); e.sessionId = 0x5679;
+    e.handleRx(burst(mk(L.FT.DATA_BURST, "HB9AK-1", "HB9BRJ", 6, 0x5679, {streamId: 5, subframes: [{streamId: 5, flags: 0, streamOffset: 0, payload: te.encode("PQ")}]}), "N1", "HB9AK-1"));
+    check("#110: a 500 Hz DATA_BURST makes the session 500 Hz", e.state === "CONNECTED" && e.narrowOnly && e.controlGear === "N1");
+  }
+  // #110 end to end: every CONN_ACK lost
+  {
+    const sim = new Sim(), a = sim.add("OK1HRA"), b = sim.add("NT7S");
+    sim.fate = rec => (rec.ftype === "CONN_ACK" ? "lost" : "ok");
+    b.engine.on.stateChange = s => { if (s === "CONNECTED") b.engine.sendStreamData(5, te.encode("banner")); };
+    a.engine.connect("NT7S");
+    await sim.run(60, () => streamBytes(a, 5).bytes.length > 0);
+    check("#110 sim: linked by the banner with every CONN_ACK lost", a.engine.state === "CONNECTED" && td.decode(streamBytes(a, 5).bytes) === "banner", a.engine.state);
+  }
+  // #123: MYCALL alias in the burst header, the learned header call, the ACM reset
+  {
+    const sim = new Sim(), gw = sim.add("HB9AK-13"), cli = sim.add("HB9BRJ", {initialGear: "G2"});
+    gw.engine.setRegisteredCallsigns(["HB9AK-13", "HB9AK-1"]);
+    cli.engine.connect("HB9AK-1");
+    await sim.run(20, () => cli.engine.state === "CONNECTED");
+    gw.engine.sendStreamData(1, te.encode("hello"), {urgent: true}); gw.engine.sendStationId();
+    let failed = 0;
+    sim.fate = rec => (rec.ftype === "DATA" && failed++ < 1 ? "crc" : "ok");
+    await sim.run(20, () => streamBytes(cli, 1).bytes.length > 0 && gw.engine.isTxIdle());
+    const calls = t => [...new Set(sim.log.filter(r => r.from === "HB9AK-13" && r.ftype === t).map(r => r.req.callsign))].join();
+    check("#123: session frames carry the dialled alias, the station ID the primary call", calls("CONN_ACK") === "HB9AK-1" && calls("DATA") === "HB9AK-1" && calls("ID_FRAME") === "HB9AK-13",
+      [calls("CONN_ACK"), calls("DATA"), calls("ID_FRAME")]);
+    check("#123: a CRC-failed burst from the alias is NACKed", sim.log.some(r => r.from === "HB9BRJ" && r.ftype === "SACK" && !r.frame.meta.ok));
+    const e = cli.engine, cleared = [];
+    e.backend.clearPeerEntries = c => cleared.push(c);
+    e.abort(); cleared.length = 0; e.connect("HB9AK-1"); e.pendingControl = [];
+    e.handleRx(burst(mk(L.FT.CONN_ACK, "HB9AK-1", "HB9BRJ", 200, e.sessionId, {meta: {ack_seq: e.inFlight.seq, snr: 10, evm: -10, rec_gear: "G2"}}), "G1", "HB9AK-13"));
+    check("#123: an older gateway's header call is learned", e.state === "CONNECTED" && e.peerL1Call === "HB9AK-13");
+    e.handleRx(burst(mk(L.FT.DATA, "HB9AK-1", "HB9BRJ", 201, (e.sessionId % 65535) + 1, {streamOffset: 0, payload: te.encode("x")}), "G1", "HB9AK-9"));
+    check("#123: not from a stale session", e.peerL1Call === "HB9AK-13");
+    e.handleRx(rxEv({payloadOk: false, nextRvNeeded: 1, header: {gearId: "G2", narrow: false, callsign: "HB9AK-13", seqNum: 5374, rv: 0, isBeacon: false}}));
+    const nack = e.pendingControl.slice(-1)[0];
+    check("#123: its CRC failure is NACKed to the session call", nack && nack.frame.ftype === L.FT.SACK && fmtA(nack.frame.dst) === "HB9AK-1" && nack.frame.meta.ackSeq === 5374 && !nack.frame.meta.ok);
+    e.acm.resetTo("G0"); e.acm.snrEwma = 2.7; e.acm.consecutiveFailures = 2;
+    e.finishDisconnectToIdle();
+    check("#123: the next session starts on the configured gear, both calls' HARQ dropped", e.acm.currentGear.gearId === "G2" && e.acm.snrEwma === null && e.acm.consecutiveFailures === 0 &&
+      e.peerL1Call === null && cleared.join() === "HB9AK-1,HB9AK-13", [e.acm.currentGear.gearId, cleared]);
+  }
+  // #124: SNR-aware transmitter check
+  {
+    const run = (n, evm, snr) => { const q = new K.TxQuality(); for (let i = 0; i < n; i++) q.record(evm, "G4", "X", snr); return q.status(); };
+    check("#124: weak paths and missing SNR raise no distortion warning", !run(25, -0.5, 5.5).poorSuspected && !run(15, -18.5, 20.5).poorSuspected && !run(12, -16.5).poorSuspected);
+    check("#124: ten strong reports of a poor EVM do", !run(9, -16.5, 23.5).poorSuspected && run(10, -16.5, 23.5).poorSuspected && /distorting/.test(run(10, -16.5, 23.5).hint));
+  }
+  // Phase B (test_narrow_500hz_phase_b_short_sack_gears_and_compat)
+  {
+    const e = new Sim().add("NT7S", {narrowOnly: true}).engine, peer = L.parseAddress("K5PO");
+    const hi = (snr, evm) => rxEv({snrDb: snr, evmDb: evm, header: {gearId: "N1", narrow: true, callsign: "K5PO"}});
+    const sack = o => { e.sendSack(peer, Object.assign({ackSeq: 20, ok: true, nextRv: 0, rx: hi(14, -16), replyNarrow: true, sessionId: e.sessionId, subCount: 5}, o)); return e.pendingControl.pop(); };
+    const call = (seq, sid, flags) => { e.handleRx(burst(mk(L.FT.CONNECT, "K5PO", "NT7S", seq, sid, {flags, meta: {gear: "N1", caps: ["chat"]}}), "N1", "K5PO")); };
+    e.connect("K5PO");
+    check("phase B: CONNECT advertises FLAG_NARROW_V2", e.inFlight.frame.flags & K.FLAG_NARROW_V2);
+    e.handleRx(burst(mk(L.FT.CONN_ACK, "K5PO", "NT7S", 1, e.sessionId, {flags: L.makeFlags({narrow: true}), meta: {ack_seq: e.inFlight.seq, snr: 22, rec_gear: "N3"}}), "N1", "K5PO"));
+    const leg = sack({rx: hi(20, -22)});
+    check("phase B: a legacy peer gets the old ladder, a full SACK, N3 at most", !e.peerNarrowV2 && !e.acm.extendedNarrow && !leg.shortSack && leg.frame.meta.recGear === "N3");
+    e.abort(); call(5, 0x5544, V2);
+    check("phase B: a v2 CONNECT unlocks it, the CONN_ACK advertises", e.peerNarrowV2 && e.acm.extendedNarrow && e.acm.ladder[e.acm.maxIdx].gearId === "N5" &&
+      e.peerCapabilities.includes(K.CAP_NARROW_V2) && (e.pendingControl.pop().frame.flags & K.FLAG_NARROW_V2));
+    const s1 = sack({}), s2 = sack({forceRobust: true}), s3 = sack({forceRobust: true});
+    check("phase B: Short-SACK QPSK -> BPSK -> full SACK at G0", s1.shortSack && !s1.shortSack.robust && s1.shortSack.recGear === "N2H" && s2.shortSack.robust && !s3.shortSack && s3.gearId === "G0");
+    check("phase B: a NACK goes robust, the next clean ACK fast again", sack({ok: false, nextRv: 1}).shortSack.robust && !sack({ackSeq: 31}).shortSack.robust);
+    const d0 = sack({sessionId: 0, subCount: 0, rx: hi(22, -24)});
+    check("phase B: DGRAM ACK and > 8 subframes stay full SACKs", !d0.shortSack && d0.frame.meta.recGear === "N3" && !sack({ok: false, ackBitmap: 0x101, subCount: 9}).shortSack);
+    sack({ackSeq: 50, forceRobust: true, rx: hi(3, -5)});
+    const fb = sack({ackSeq: 50, forceRobust: true, rx: hi(3, -5)});
+    check("phase B: the G0 fallback keeps rec N0 on the wire", fb.gearId === "G0" && L.unpackFrame(L.packFrame(fb.frame)).meta.recGear === "N0");
+    const steps = (sid, flags, n) => { e.abort(); const g = []; for (let i = 1; i <= n; i++) { call(i, sid, flags); const p = e.pendingControl.filter(c => c.frame.ftype === L.FT.CONN_ACK); g.push(p.map(c => c.gearId).join("+")); } return g.join(); };
+    check("phase B: a repeated CONNECT steps the CONN_ACK down, one queued", steps(0x7711, V2, 4) === "N1,N0,G0,G0" && steps(0x7722, L.makeFlags({narrow: true}), 3) === "N1,G0,G0");
+    e.abort(); e.connect("K5PO", "N2H");
+    check("phase B: an N2H start waits for the CONN_ACK's flag", !e.acm.extendedNarrow && !["N2H", "N3"].includes(e.acm.currentGear.gearId), e.acm.currentGear.gearId);
+    // Short-SACK in: bound to the slot; proves v2
+    e.abort(); e.state = "CONNECTED"; e.peerAddr = peer; e.sessionId = 0x6677; e.sessionCarrierHz = 600; e.sendStreamData(2, pseudo(200, 4), {compressible: false});
+    const nx = e.pickNextDataFrame(); e.setInFlight(nx.frame, nx.gearId, {subframes: nx.chosen});
+    const n0 = nx.chosen.reduce((n, x) => n + x.rawData.length, 0);
+    const ssIn = hz => rxEv({carrierHz: hz, payload: new Uint8Array(0), header: {gearId: "N0", narrow: true, callsign: "", seqNum: nx.frame.seq, rv: 0, isBeacon: false},
+      shortSack: {sessionId: 0x6677, ackSeq: nx.frame.seq, ok: true, nextRv: 0, subCount: 1, ackBitmap: 1, recGear: "N5", snrDb: 20, evmDb: -22, robust: false}});
+    e.handleRx(ssIn(2250));
+    check("phase B: a Short-SACK on another slot is not ours", e.inFlight && !e.peerNarrowV2);
+    e.handleRx(ssIn(600));
+    check("phase B: on ours it acknowledges and proves v2", !e.inFlight && e.streams.get(2).txAckedOffset === n0 && e.peerNarrowV2 && e.acm.extendedNarrow);
+    e.recordHeardAndSpot("W1AW", hi(22, -24), "DGRAM", {emitSpot: false});
+    check("phase B: the heard list recommends N5 at 22 dB", e.heard.get("W1AW").recNarrowGear === "N5");
+    const w = new Sim().add("OK1HRA", {narrowOnly: true, maxGear: "G2"}).engine;
+    w.acm.setExtendedNarrow(true);
+    check("phase B: a wide Highest gear does not cap 500 Hz", w.acm.ladder[w.acm.maxIdx].gearId === "N5");
+    for (const g of [...K.NARROW_GEAR_LADDER, ...K.NARROW_GEAR_LADDER_LEGACY]) {
+      const s = P.burstSeconds(g.gearId, g.maxSubframes === 1 ? 24 + 4 + g.maxChunkBytes : 24 + 1 + g.maxSubframes * (12 + g.maxChunkBytes), 0);
+      if (s > 20.5) check("phase B: burst length " + g.gearId, false, s);
+    }
+  }
+  // compact SACK: every gear survives the wire
+  check("compact SACK: all 16 gears round-trip", ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "N1", "N2", "N3", "N0", "N1H", "N2H", "N4", "N5"].every(g =>
+    L.unpackFrame(L.packFrame(mk(L.FT.SACK, "NT7S", "K5PO", 40, 1, {flags: L.makeFlags({narrow: true}), meta: {ackSeq: 40, ok: true, nextRv: 0, subCount: 3, ackBitmap: 7, recGear: g, snr: 10.5, evm: -14}}))).meta.recGear === g));
+  // Phase B on the simulated channel: a file both ways, lost Short-SACKs, a CRC failure
+  for (const [snr, top] of [[24, "N5"], [9, "N1H"], [4, "N0"]]) {
+    const sim = new Sim({snrDb: snr}), a = sim.add("OK1HRA", {narrowOnly: true}), b = sim.add("NT7S", {narrowOnly: true});
+    a.engine.connect("NT7S", null, 1150);
+    await sim.run(60, () => a.engine.state === "CONNECTED" && b.engine.state === "CONNECTED");
+    let n = 0;
+    sim.fate = rec => { n++; return rec.req.shortSack && n % 7 === 0 ? "lost" : rec.ftype === "DATA_BURST" && n % 5 === 0 ? "crc" : "ok"; };
+    const f = pseudo(snr > 20 ? 12000 : 1500, 5);
+    a.engine.sendStreamData(2, f, {fin: true, compressible: false}); b.engine.sendStreamData(2, f, {fin: true, compressible: false});
+    await sim.run(1500, () => streamBytes(b, 2).fin && streamBytes(a, 2).fin);
+    const gears = new Set(sim.log.map(r => r.req.gearId));
+    check(`phase B sim ${snr} dB: files whole both ways, up to ${top}, Short-SACKs, on the slot`, eq(streamBytes(b, 2).bytes, f) && eq(streamBytes(a, 2).bytes, f) && gears.has(top) &&
+      sim.log.some(r => r.req.shortSack) && sim.log.every(r => r.req.carrierHz === 1150) && a.engine.state === "CONNECTED", [[...gears].join(), a.engine.state, streamBytes(b, 2).bytes.length]);
   }
 
   console.log(pass + "/" + (pass + fail) + " checks passed");

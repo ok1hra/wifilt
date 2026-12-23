@@ -30,7 +30,7 @@ const data = path.join(root, "data");
 const mime = {".html": "text/html", ".css": "text/css", ".js": "application/javascript"};
 const D = require(path.join(data, "ohf-demod.js"));
 const F = require(path.join(data, "ohf-files.js"));
-const PIN = "c1f4a3df25d26b20d1cae2ab399588998aa36ea7";   // v0.5.4-beta.1
+const PIN = "81e3dcf2e1aeaa5a94e035cf4cfb29cee7291873";   // v0.6.1-beta.4 (the link)
 
 const upstream = process.env.OHF_UPSTREAM;
 if (!upstream || !fs.existsSync(path.join(upstream, "modem", "ohf_daemon.py"))) {
