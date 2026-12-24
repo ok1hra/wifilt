@@ -462,8 +462,9 @@ rozhodují tři věci o tom, zda se okraje každého burstu dostanou do éteru:
   leží preambule, takže protistanice burst vůbec nezaznamenala. Samo open-hf-2800 čeká 120 ms
   (`ptt_lead_ms`).
 - **TX buffer rádia** — audio, které rádio drží, než ho přehraje. U IC-705 sleduje naměřený
-  jitter Wi-Fi (150–500 ms). Rádio na kabelu má pevně 300 ms. Při 150 ms nechával IC-7610 asi
-  v každém třetím burstu díru 20–40 ms: hlavička se dekódovala, data se ztratila.
+  jitter Wi-Fi (300–500 ms). Rádio na kabelu má pevně 300 ms. Při 150 ms nechával IC-7610 asi
+  v každém třetím burstu díru 20–40 ms: hlavička se dekódovala, data se ztratila. IC-705 přes Wi-Fi takhle
+  ztratila 7 z 20 burstů, při 300 ms žádný.
 - **Uvolnění PTT** — PTT drží ještě po dobu bufferu rádia plus 50 ms po posledním paketu, aby
   rádio přehrálo, co má. Než se to opravilo, IC-705 ztrácel poslední třetinu sekundy každého
   burstu.

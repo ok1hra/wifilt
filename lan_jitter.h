@@ -10,7 +10,9 @@
 // The TX direction rides the same path, and the radio's TX buffer (the
 // "txbuffer" of the stream request, icomLanClient.h) has to cover it: with
 // 150 ms an IC-705 on Wi-Fi ran dry and dropped ~1.2 s of a 17 s JTTY message
-// (found on air 2026-11-06); 300 ms fixed it. txBufferFor() turns the jitter
+// (found on air 2026-11-06); 300 ms fixed it. 300 is the least it asks for: on
+// 2026-12-24 the same radio lost 7 of 20 OHF bursts to 45-340 ms holes at
+// 150 ms, none of 20 at 300 and none of 20 at 500. txBufferFor() turns the jitter
 // into a buffer with a margin. Measuring the RX side needs no extra traffic and
 // runs in the audio task, so a stalled main loop (the ESP32's 1-4 s page-load
 // stalls) does not count as network jitter, as a ping RTT taken there would.
@@ -22,16 +24,16 @@
 class LanRxJitter {
 public:
   static const uint32_t PACKET_MS = 20;
-  static const uint32_t WINDOW_MS = 20000;   // one p99 per window
+  static const uint32_t WINDOW_MS = 20000;   // one p99 per window of listening (own TX left out)
   static const uint8_t  WINDOWS   = 6;       // jitter = worst of the last two minutes
   static const uint8_t  TOP       = 10;      // ~1 % of a window's 1000 packets
   static const uint32_t PAUSE_MS  = 1000;    // longer silence: the radio paused, re-anchor
   static const uint32_t HOLD_MS   = 1500;    // after this station's own TX: not counted
   static const uint32_t SANE_MS   = 2000;    // more than this late is a new stream, not jitter
-  static const uint32_t BUFFER_MIN_MS = 150, BUFFER_MAX_MS = 500, BUFFER_STEP_MS = 50;
+  static const uint32_t BUFFER_MIN_MS = 300, BUFFER_MAX_MS = 500, BUFFER_STEP_MS = 50;
 
   void reset() {
-    anchored = false; ext = 0; ring = 0; filled = 0; windowStartMs = 0;
+    anchored = false; ext = 0; ring = 0; filled = 0; windowStartMs = 0; heardMs = 0;
     floorMs = INT32_MAX_; prevFloorMs = INT32_MAX_;
     for (uint8_t i = 0; i < TOP; i++) top[i] = 0;
     topCount = 0;
@@ -42,7 +44,7 @@ public:
   // A new audio stream (the channel reopened, a reconnect at another rate):
   // its sequence numbers have nothing to do with the last one's, even when
   // they happen to land close to them. The windows already measured stay.
-  void restart() { anchored = false; floorMs = INT32_MAX_; prevFloorMs = INT32_MAX_; }
+  void restart() { pause(); floorMs = INT32_MAX_; prevFloorMs = INT32_MAX_; }
 
   // This station is transmitting. The radio's RX stream stutters around its own
   // PTT (found live on an IC-705 on FM: 231 ms "jitter" against 10 ms on SSB
@@ -53,7 +55,7 @@ public:
   // One RX audio data packet: arrival time and its inner sequence number.
   void onPacket(uint32_t nowMs, uint16_t seq) {
     if (held) {
-      if (int32_t(nowMs - holdUntil) < 0) { anchored = false; return; }
+      if (int32_t(nowMs - holdUntil) < 0) { pause(); return; }
       held = false;
       restart();
     }
@@ -90,7 +92,7 @@ public:
   uint8_t windows() const { return filled; }
 
   // The TX buffer for a path with this jitter: 1.5x plus 60 ms, in 50 ms steps,
-  // 150..500 ms. A wired radio (a few ms) stays at the 150 ms everyone used.
+  // 300..500 ms.
   static uint32_t txBufferFor(uint32_t jitterMs) {
     uint32_t want = jitterMs * 3 / 2 + 60;
     want = (want + BUFFER_STEP_MS - 1) / BUFFER_STEP_MS * BUFFER_STEP_MS;
@@ -104,6 +106,7 @@ private:
   bool anchored;
   uint16_t lastSeq;
   uint32_t ext, baseMs, lastArrivalMs, windowStartMs;
+  uint32_t heardMs;           // of this window, before the last pause
   int32_t floorMs, prevFloorMs;
   uint16_t top[TOP];          // largest lateness values of the window, descending
   uint8_t topCount;
@@ -112,6 +115,13 @@ private:
   uint32_t holdUntil;
   bool held;
 
+  // The clock is lost (own TX, a silence). The window keeps what it has heard: an
+  // ARQ link transmits every few seconds, and a window started anew each time
+  // never closed.
+  void pause() {
+    if (anchored) heardMs += lastArrivalMs - windowStartMs;
+    anchored = false;
+  }
   // Lateness above the floor (this window's fastest packet, or the last
   // window's if that was faster), into the window's top list.
   void lateness(uint32_t nowMs, int32_t late) {
@@ -119,9 +129,9 @@ private:
     int32_t ref = floorMs < prevFloorMs ? floorMs : prevFloorMs;
     int32_t above = late - ref;
     if (above < 0) above = 0;
-    if (above > int32_t(SANE_MS)) { restart(); anchored = false; return; }
+    if (above > int32_t(SANE_MS)) { restart(); return; }
     note(uint32_t(above));
-    if (nowMs - windowStartMs >= WINDOW_MS) closeWindow(nowMs);
+    if (heardMs + (nowMs - windowStartMs) >= WINDOW_MS) closeWindow(nowMs);
   }
   void anchor(uint32_t nowMs, uint16_t seq) {
     anchored = true; lastSeq = seq; ext = 0; baseMs = nowMs; lastArrivalMs = nowMs; windowStartMs = nowMs;
@@ -140,6 +150,6 @@ private:
     if (filled < WINDOWS) filled++;
     topCount = 0;
     prevFloorMs = floorMs; floorMs = INT32_MAX_;
-    windowStartMs = nowMs;
+    windowStartMs = nowMs; heardMs = 0;
   }
 };

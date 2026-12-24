@@ -4719,8 +4719,9 @@ before it plays it, to ride out late packets; how much is asked for when the int
 connects. A wired radio needs very little, a radio on Wi-Fi (the IC-705 has nothing else) a
 good deal more: with the fixed 150 ms every client used, an IC-705 on Wi-Fi ran dry and cut
 pieces out of its transmissions. For an IC-705 the interface now measures how late the radio's
-RX audio arrives (the same path, the other way), and asks for 1.5× that plus 60 ms, 150–500 ms
-in 50 ms steps. It goes up as soon as the path needs it and comes down only after ten quiet
+RX audio arrives (the same path, the other way), and asks for 1.5× that plus 60 ms, 300–500 ms
+in 50 ms steps. It never starts below 300 ms: at 150 ms an IC-705 lost 7 of 20 OHF bursts to
+45–340 ms holes, at 300 and at 500 ms none of 40 (measured on air, 2026-12-24). It goes up as soon as the path needs it and comes down only after ten quiet
 minutes. A wired radio gets a fixed 300 ms: an IC-7610 hands out its audio in clumps of its own
 (up to ~170 ms late on a 2 ms network), so measuring the path tells nothing, but at 150 ms its
 transmissions do slip. JTTY rode over it unnoticed; an OHF burst at 2400 Bd did not. About

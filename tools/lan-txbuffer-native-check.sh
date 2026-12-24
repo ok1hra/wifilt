@@ -6,7 +6,7 @@
 # are in tools/lan-txbuffer-native-check.py.
 #
 #   tools/lan-txbuffer-native-check.sh                     IC-705 (Wi-Fi): adapts
-#   RADIO_NAME=IC-7610 tools/lan-txbuffer-native-check.sh  a wired radio: stays 150
+#   RADIO_NAME=IC-7610 tools/lan-txbuffer-native-check.sh  a wired radio: stays 300
 #
 # Needs no sudo: it re-runs itself in a fresh user+network namespace (ports
 # 80-83, and no packet leaves the machine).

@@ -474,9 +474,9 @@ ICOM-LAN three things decide whether the edges of each burst reach the air:
   60–100 ms of a burst. That is where the preamble sits, so the peer never noticed the burst at all.
   open-hf-2800 itself waits 120 ms (`ptt_lead_ms`).
 - **The radio's TX buffer** — the audio the radio holds before playing it. For an IC-705 it
-  follows the measured Wi-Fi jitter (150–500 ms). A wired radio gets a fixed 300 ms. At 150 ms an
+  follows the measured Wi-Fi jitter (300–500 ms). A wired radio gets a fixed 300 ms. At 150 ms an
   IC-7610 left a 20–40 ms hole in about every third burst: the header decoded, the payload was
-  lost.
+  lost. An IC-705 on Wi-Fi lost 7 of 20 bursts that way, and none at 300 ms.
 - **PTT release** — PTT stays down for the radio's buffer plus 50 ms after the last packet, so
   the radio plays out what it holds. Before this was fixed an IC-705 lost the last third of a
   second of every burst.

@@ -30,7 +30,7 @@ After `/audiows` is opened the server sends a text JSON message first:
   "tx": [{"kind": "TX_PCM16", "sampleRate": 48000},
          {"kind": "TX_ULAW", "sampleRate": 8000}],
   "maxPayloadBytes": 2048,
-  "radioTxBufferMs": 150
+  "radioTxBufferMs": 300
 }
 ```
 
@@ -43,8 +43,8 @@ difference as packet loss inside the previous epoch.
 request: how long the radio holds TX audio before it plays it. It is TX latency
 on top of the firmware's slot and prebuffer, which a modem that times its
 replies adds to its round trip. For a radio on Wi-Fi (the IC-705) the
-firmware adapts it to the jitter it measures on the RX audio (150–500 ms in 50 ms
-steps, `lan_jitter.h`; a wired radio stays at 150): it rises
+firmware adapts it to the jitter it measures on the RX audio (300–500 ms in 50 ms
+steps, `lan_jitter.h`; a wired radio stays at 300): it rises
 as soon as the path needs it and falls only after ten quiet minutes, and a
 change reconnects the radio, so it is applied only while no client holds this
 socket. A client from before the field ignores it; one that reads it treats a

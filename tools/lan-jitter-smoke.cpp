@@ -46,7 +46,7 @@ int main() {
     check("no opinion before a window closes", j.windows() == 0 && j.jitterMs() == 0);
     feed(j, t, s, 130, [](int) { return 2.0 + uni() * 3; }, never);
     check("wired: a few ms", j.windows() == 6 && j.jitterMs() <= 5, "jitter %ld windows %ld", j.jitterMs(), j.windows());
-    check("wired: buffer stays 150", LanRxJitter::txBufferFor(j.jitterMs()) == 150, "%ld", LanRxJitter::txBufferFor(j.jitterMs()));
+    check("wired: buffer stays 300", LanRxJitter::txBufferFor(j.jitterMs()) == 300, "%ld", LanRxJitter::txBufferFor(j.jitterMs()));
   }
   {
     // Wi-Fi: mostly 5-25 ms, 2 % of packets 100-160 ms late (the IC-705's ping max was 152).
@@ -54,7 +54,7 @@ int main() {
     feed(j, t, s, 130, [](int) { return uni() < 0.02 ? 100 + uni() * 60 : 5 + uni() * 20; }, never);
     uint32_t jt = j.jitterMs(), buf = LanRxJitter::txBufferFor(jt);
     check("wifi: p99 sees the 100-160 ms tail", jt >= 90 && jt <= 160, "jitter %ld", jt);
-    check("wifi: buffer 250-300 ms", buf >= 250 && buf <= 300, "buffer %ld (jitter %ld)", buf, jt);
+    check("wifi: buffer 300 ms", buf == 300, "buffer %ld (jitter %ld)", buf, jt);
   }
   {
     // A burst: 400 ms stall, the queued packets then arrive back to back.
@@ -133,8 +133,21 @@ int main() {
     }
     check("own TX: the stutter around PTT is not jitter", j.jitterMs() <= 5, "jitter %ld", j.jitterMs());
   }
-  check("txBufferFor: 0 -> 150", LanRxJitter::txBufferFor(0) == 150);
-  check("txBufferFor: 100 -> 250", LanRxJitter::txBufferFor(100) == 250, "%ld", LanRxJitter::txBufferFor(100));
+  {
+    // An ARQ link: 6 s of TX every 14 s, so never 20 s of listening in one piece; the
+    // path's 3 % of packets 200 ms late still have to be seen.
+    LanRxJitter j; uint32_t t = 0; uint16_t s = 0;
+    for (int cycle = 0; cycle < 12; cycle++) {
+      feed(j, t, s, 8, [](int i) { return i % 33 == 7 ? 200.0 : 4.0; }, never);
+      for (int i = 0; i < 300; i++, s++) { uint32_t now = cycle * 14000 + 8000 + i * 20; j.hold(now); j.onPacket(now, s); }
+      t = (cycle + 1) * 14000;
+    }
+    check("ARQ link: the windows close", j.windows() >= 3, "windows %ld", j.windows());
+    check("ARQ link: the jitter is measured", j.jitterMs() >= 150 && j.jitterMs() <= 210, "jitter %ld", j.jitterMs());
+  }
+  check("txBufferFor: 0 -> 300", LanRxJitter::txBufferFor(0) == 300);
+  check("txBufferFor: 200 -> 400", LanRxJitter::txBufferFor(200) == 400, "%ld", LanRxJitter::txBufferFor(200));
+  check("txBufferFor: 100 -> 300", LanRxJitter::txBufferFor(100) == 300, "%ld", LanRxJitter::txBufferFor(100));
   check("txBufferFor: 150 -> 300", LanRxJitter::txBufferFor(150) == 300, "%ld", LanRxJitter::txBufferFor(150));
   check("txBufferFor: 1000 -> 500 cap", LanRxJitter::txBufferFor(1000) == 500);
   printf("%d passed, %d failed\n", passes, failures);

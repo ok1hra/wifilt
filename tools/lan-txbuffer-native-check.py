@@ -5,7 +5,7 @@ lanTxBufferTick), end to end against the native firmware and
 tools/icom-lan-fake-radio.py --rx-stall, which now and then holds the RX audio
 back and lets it arrive in a burst, the way Wi-Fi does:
 
-  1. a fresh install asks the radio for 150 ms;
+  1. a fresh install asks the radio for 300 ms;
   2. with a page on the audio, the firmware measures the jitter and decides on
      a bigger buffer -- but does not reconnect under the page;
   3. the page leaves: one reconnect, the stream request carries the new value,
@@ -54,7 +54,7 @@ def buffers_requested():
 
 def wired():
     """A radio with its own wire (here the fake one named IC-7610): jitter is
-    measured and shown, the buffer stays 150 ms."""
+    measured and shown, the buffer stays 300 ms."""
     check("the radio is connected", A.wait_for(A.connected, 30))
     token, granted = A.session()
     ws = A.Ws(token)
@@ -62,12 +62,12 @@ def wired():
         A.collect(ws, 2)
     s = state()
     check("wired radio: the jitter is measured", s.get("rxJitterMs", 0) >= 120, f"rxJitterMs {s.get('rxJitterMs')}")
-    check("wired radio: the buffer stays 150", s.get("txBufferNextMs") == 150 and s.get("txBufferMs") == 150, json.dumps(
+    check("wired radio: the buffer stays 300", s.get("txBufferNextMs") == 300 and s.get("txBufferMs") == 300, json.dumps(
         {k: s.get(k) for k in ("txBufferMs", "txBufferNextMs")}))
     ws.close()
     A.http("/js8/session/release", {"token": token})
     time.sleep(4)
-    check("wired radio: no reconnect", buffers_requested() == [150], f"{buffers_requested()}")
+    check("wired radio: no reconnect", buffers_requested() == [300], f"{buffers_requested()}")
     print("\nLAN TX BUFFER (wired) " + ("PASS" if not failures else f"FAIL ({failures})"))
     return 1 if failures else 0
 
@@ -77,7 +77,7 @@ def main():
         return wired()
     check("the radio is connected", A.wait_for(A.connected, 30))
     s = state()
-    check("fresh install: 150 ms", s.get("txBufferMs") == 150 and buffers_requested()[-1:] == [150],
+    check("fresh install: 300 ms", s.get("txBufferMs") == 300 and buffers_requested()[-1:] == [300],
           f"state {s.get('txBufferMs')}, requested {buffers_requested()}")
 
     token, granted = A.session()
@@ -85,7 +85,7 @@ def main():
     ws = A.Ws(token)
     texts, frames = A.collect(ws, 2)
     hello = next((t for t in texts if t.get("type") == "hello"), {})
-    check("hello says radioTxBufferMs 150", hello.get("radioTxBufferMs") == 150, json.dumps(hello)[:160])
+    check("hello says radioTxBufferMs 300", hello.get("radioTxBufferMs") == 300, json.dumps(hello)[:160])
     # Two 20 s windows of audio before the firmware has an opinion.
     seen = 0
     for _ in range(26):
@@ -95,9 +95,9 @@ def main():
     nxt, cur, jit = s.get("txBufferNextMs", 0), s.get("txBufferMs", 0), s.get("rxJitterMs", 0)
     check("RX audio flowed the whole time", seen > 45 * 8000, f"{seen / 8000:.1f} s of audio")
     check("the jitter is measured", jit >= 120, f"rxJitterMs {jit}")
-    check("a bigger buffer is decided", nxt >= 250 and nxt == min(500, ((jit * 3 // 2 + 60 + 49) // 50) * 50),
+    check("a bigger buffer is decided", nxt > 300 and nxt == min(500, ((jit * 3 // 2 + 60 + 49) // 50) * 50),
           f"next {nxt} for jitter {jit}")
-    check("but not applied under the page", cur == 150 and buffers_requested()[-1] == 150 and not ws.closed,
+    check("but not applied under the page", cur == 300 and buffers_requested()[-1] == 300 and not ws.closed,
           f"active {cur}, requested {buffers_requested()}")
     check("the log says it waits for the page", "applied when the audio page closes" in app_log())
     ws.close()
