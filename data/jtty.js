@@ -34,7 +34,9 @@
     "waterfall", "waterfallCanvas", "spectrumSummary",
     "jttyScope", "jttyLiveSpectrum", "jttyScopeOverlay", "liveSpectrumCanvas",
     "jttyBandLog", "jttyRxLog", "jttyRxHzLabel", "rxSummary", "jttyRxClear",
-    "jttyHisCall", "jttyExchange", "jttyMyCall", "jttyFkeys",
+    "jttyHisCall", "jttyExchange", "jttyReceived", "jttyNextCall", "jttyMyCall", "jttyFkeys",
+    "jttySets", "jttyEnterSends", "jttyPrefixLabel", "jttyCallPrefix", "jttyLogged",
+    "jttySetName", "jttySetRole", "jttySetCopy", "jttySetDelete",
     "jttyTxText", "jttyLive", "jttyTxAbort", "jttyTxState", "jttyTxPreview", "txSummary",
     "jttyRfPowerField", "jttyRfPercent", "jttyRfPercentWatts", "jttyRfPercentSet", "jttyRfPercentState",
     "jttyTxHz", "jttyHoldTx", "jttyLiveEntry", "jttyLiveIdle",
@@ -54,7 +56,15 @@
   function saveSettings() { Object.assign(settings, JttySettings.save(window.localStorage, settings)); }
 
   const profileCode = () => JttyCodec.profileFromName(settings.profile);
-  const fkeys = () => settings.fkeys || JttyCodec.DEFAULT_FKEYS;
+  // The macro sets (jtty-macros.js). Rebuilt when the station's settings are
+  // adopted; every change goes back into settings.
+  let macros = JttyMacros.createLibrary(settings);
+  const role = () => macros.current().role;
+  function saveMacros() {
+    settings.macros = macros.toSettings();
+    settings.fkeys = null;
+    saveSettings();
+  }
   const PROFILE_LABEL = {"unknown": "UNKNOWN", "field-day": "FIELD DAY", "rtty-roundup": "ROUNDUP"};
 
   // ── session lease (rtty.js §lease, role "jtty") ─────────────────────────
@@ -176,6 +186,7 @@
       const response = await fetch(RADIO_STATE_URL, {cache: "no-store", signal: fetchDeadline()});
       if (!response.ok) throw new Error(String(response.status));
       const json = await response.json();
+      if (TxGainCal.bandOf(Number(json.frequency) || 0) !== TxGainCal.bandOf(state.radio.frequency)) callBoard.clear();
       state.radio = {
         connected: Boolean(json.connected),
         transceiverType: String(json.transceiverType || ""),
@@ -313,6 +324,8 @@
     scope.ingest(samples);
   }
 
+  const callBoard = JttyRxLog.createCallBoard();
+
   // ── scope ───────────────────────────────────────────────────────────────
 
   const scope = JttyScope.create({
@@ -325,6 +338,8 @@
       if (event && event.shiftKey) setTxHz(hz);
       else setRxHz(hz, !settings.holdTx);
     },
+    labels: () => callBoard.labels(),
+    onLabel: label => { setRxHz(label.hz, !settings.holdTx); setHisCall(label.call); handToQrplog(label.call); },
   });
 
   function applyZoom(percent) {
@@ -374,13 +389,21 @@
     const m = store.get(id);
     if (!m) return;
     setRxHz(m.audioHz, !settings.holdTx);
-    const words = m.text.split(" ");
-    const call = /^CQ$/.test(words[0]) ? words.find((w, i) => i > 0 && JttyCodec.standardCall(w) && w !== "CQ")
+    const words = m.text.split(" "), sender = JttyRxLog.senderOf(m.text, false, state.myCall);
+    const call = sender && sender.kind !== "own" ? sender.call
+      : /^CQ$/.test(words[0]) ? words.find((w, i) => i > 0 && JttyCodec.standardCall(w) && w !== "CQ")
       : words.find(w => JttyCodec.standardCall(w) && w !== state.myCall);
-    if (call) { dom.jttyHisCall.value = call; handToQrplog(call); }
+    if (call) { setHisCall(call); handToQrplog(call); }
+  }
+  // A clicked word: QRPlog's, or with Shift the exchange received, with Ctrl
+  // the station that comes next.
+  function takeWord(word, event) {
+    if (event && event.shiftKey) dom.jttyReceived.value = (dom.jttyReceived.value + " " + word).trim().toUpperCase();
+    else if (event && (event.ctrlKey || event.metaKey)) dom.jttyNextCall.value = word.replace(/[<>:]/g, "").toUpperCase();
+    else handToQrplog(word);
   }
   const viewOptions = {myCall: () => state.myCall, txHz: () => settings.txHz,
-    onToken: word => handToQrplog(word), onLineDouble: id => answerLine(id)};
+    onToken: takeWord, onLineDouble: id => answerLine(id)};
   const bandView = JttyRxLog.createView(Object.assign({el: dom.jttyBandLog, maxLines: 300}, viewOptions));
   const rxView = JttyRxLog.createView(Object.assign({el: dom.jttyRxLog, maxLines: 200,
     filter: JttyRxLog.nearRx(() => settings.rxHz, () => state.myCall)}, viewOptions));
@@ -394,6 +417,7 @@
       for (const m of changed) {
         bandView.upsert(m);
         rxView.upsert(m);
+        callBoard.update(m, state.myCall);
         if (m.status !== "expired") scope.markDecode(m.audioHz, m.snr);
       }
       if (stats) state.frames = stats.frames;
@@ -409,6 +433,7 @@
     store.clear();
     bandView.clear();
     rxView.clear();
+    callBoard.clear();
     state.frames = 0;
     renderStatusPills();
   }
@@ -431,7 +456,12 @@
     onFinish: error => {
       dom.jttyTxState.textContent = error ? `error: ${error}` : "sent";
       currentEcho = null;
-      if (live) endLiveUi();
+      if (live) {           // ended by itself: what went out leaves the box
+        const sent = dom.jttyTxText.value.slice(0, live.committed);
+        history.add(sent);
+        dom.jttyTxText.value = dom.jttyTxText.value.slice(live.committed);
+        endLiveUi();
+      }
       if (externalTxRequestId && jttyTxChannel) {
         jttyTxChannel.postMessage({type: "jtty-tx-result", requestId: externalTxRequestId, ok: !error, error: error || undefined});
         externalTxRequestId = null;
@@ -440,9 +470,32 @@
     onTick: () => renderTxState(),
   });
 
-  const macroCtx = () => ({myCall: state.myCall, hisCall: dom.jttyHisCall.value.trim().toUpperCase(),
-    queueCall: dom.jttyHisCall.value.trim().toUpperCase(), exchange: dom.jttyExchange.value.trim().toUpperCase(),
-    grid: state.myGrid, profile: profileCode()});
+  const history = JttyMacros.createHistory();
+  const field = el => el.value.trim().toUpperCase();
+  const hisCall = () => field(dom.jttyHisCall);
+  let qsoStep = "idle", lastCall = "";
+
+  // Another DX call is another QSO: nothing received yet, Enter starts over.
+  function setHisCall(call) {
+    dom.jttyHisCall.value = call;
+    if (call === lastCall) return;
+    lastCall = call;
+    dom.jttyReceived.value = "";
+    qsoStep = "idle";
+    renderNextKey();
+  }
+
+  // %R: how the DX call was last copied.
+  function reportFor(call) {
+    const heard = store.all().filter(m => { const s = JttyRxLog.senderOf(m.text, false, state.myCall); return s && s.call === call; });
+    return heard.length ? heard[heard.length - 1].snr : null;
+  }
+  const macroCtx = () => ({myCall: state.myCall, hisCall: hisCall(), nextCall: field(dom.jttyNextCall),
+    exchange: field(dom.jttyExchange), grid: state.myGrid, report: reportFor(hisCall())});
+
+  const showTxError = error => { dom.jttyTxState.textContent = `error: ${String(error.message || error)}`; };
+
+  const prefixed = text => (role() === "off" && settings.callPrefix ? JttyMacros.withPrefix(text, state.myCall) : text);
 
   function txBlockingReason() {
     if (!sessionHeld || !session || !session.hello) return "the AUD1 session is not ready";
@@ -484,38 +537,110 @@
     return jttyTx.startLive(first, () => segments.shift() || {stop: true});
   }
 
-  async function onComposerEnter() {
-    const text = dom.jttyTxText.value;
-    if (live) { finishLive(); return; }
-    if (!text.trim()) return;
+  // The composer's text as one over. True once the radio has taken it.
+  async function sendOver(text) {
+    text = prefixed(text);
     try {
       dom.jttyTxState.textContent = "preparing…";
       await sendWhole(text);
-      dom.jttyTxText.value = "";
-      renderPreview();
     } catch (error) {
-      dom.jttyTxState.textContent = `error: ${String(error.message || error)}`;
+      showTxError(error);
       if (currentEcho) rxView.markEchoFailed(currentEcho);
+      return false;
+    }
+    history.add(text);
+    dom.jttyTxText.value = "";
+    renderPreview();
+    return true;
+  }
+
+  // Enter: what is typed, else (Enter sends message) the QSO's next macro.
+  async function onEnter() {
+    if (live && (role() === "off" || !settings.enterSends || dom.jttyTxText.value.slice(live.committed).trim())) { finishLive(); return; }
+    if (dom.jttyTxText.value.trim() && !live) await sendOver(dom.jttyTxText.value);
+    else if (settings.enterSends && role() !== "off") {
+      const key = JttyMacros.enterKey(role(), qsoStep, Boolean(hisCall()));
+      if (key) await sendFkey(key);
+      else dom.jttyTxState.textContent = "enter a DX call first";
+      return;
     }
     renderTxState();
   }
 
-  async function sendFkey(index) {
-    const template = fkeys()[index];
-    if (!template) return;
+  async function sendFkey(key) {
+    const control = JttyMacros.parseControl(macros.macro(key));
+    if (!control.text && !control.on && !control.off) return;
     try {
-      const compiled = JttyCodec.compileMacro(template, macroCtx());
+      const ctx = macroCtx(), before = {call: ctx.hisCall, sent: JttyMacros.bareExchange(ctx.exchange), received: field(dom.jttyReceived)};
+      if (control.log && !ctx.hisCall) throw new Error("enter a DX call first");
+      const serial = JttyMacros.serialOf(before.sent), after = serial === null ? ctx.exchange : JttyMacros.formatSerial(serial + 1);
+      // TU NOW: the exchange in it belongs to the station that comes next.
+      if (control.next) ctx.exchange = after;
+      const text = JttyMacros.expand(control.text, ctx);
+      const box = dom.jttyTxText;
       if (live) {
-        // Inside live entry an F-key is typed text, like WSJT-X inserting it.
-        insertLiveText(compiled.text + " ");
-        return;
+        insertLiveText(text ? text + " " : "");
+        if (control.off) finishLive();
+      } else if (control.off) {
+        if (!await sendOver((box.value + " " + text).trim())) return;
+      } else {
+        box.value = (box.value.trim() ? box.value.replace(/\s*$/, " ") : "") + (text ? text + " " : "");
+        renderPreview();
+        if (control.on) {
+          if (!settings.liveEntry) throw new Error("live entry is off in SETTINGS");
+          await startLive();
+          if (!live) return;
+        }
+        box.focus();
       }
-      dom.jttyTxState.textContent = "preparing…";
-      await sendWhole(compiled);
+      qsoStep = JttyMacros.stepAfter(role(), key, qsoStep);
+      if (control.log) {
+        logQso(before);
+        dom.jttyExchange.value = after;
+        settings.exchange = after;
+        saveSettings();
+        setHisCall(control.next ? ctx.nextCall : "");
+        if (control.next) {
+          dom.jttyNextCall.value = "";
+          if (control.text.indexOf("%E") >= 0) qsoStep = "exch";
+        }
+      }
+      renderNextKey();
     } catch (error) {
-      dom.jttyTxState.textContent = `error: ${String(error.message || error)}`;
+      showTxError(error);
+      return;
     }
     renderTxState();
+  }
+
+  // %L: into QRPlog's log named JTTY, made on the first QSO (as OHF's and
+  // JS8LAN's own logs are). The active log and its numbers stay QRPlog's.
+  const JTTY_LOG_NAME = "JTTY";
+  async function logQso(qso) {
+    try {
+      const logs = (await LogDB.getLogs() || []).filter(l => l && l.contestName === JTTY_LOG_NAME)
+        .sort((a, b) => String(b.createdAtUtc || "").localeCompare(String(a.createdAtUtc || "")));
+      const log = logs[0] || await LogDB.createLog({contestName: JTTY_LOG_NAME, stationCall: state.myCall || "",
+        myLocator: state.myGrid || "", defaultExchange: "", startQsoNumber: 1});
+      const hz = state.radio.frequency;
+      const saved = await LogDB.commitQso({logId: log.id, call: qso.call, rstSent: "599", rstReceived: "599",
+        exchangeReceived: JttyMacros.bareExchange(qso.received), frequencyHz: hz,
+        frequencyDisplay: hz ? JttyPresets.formatFrequency(hz) : "", mode: "JTTY",
+        trx: LanGate.slot && LanGate.slot() ? `TRX${LanGate.slot()}` : "TRX1",
+        bandClass: hz > 49e6 ? "VHF_PLUS" : "HF", note: qso.sent ? `sent ${qso.sent}` : "", source: "jtty"});
+      dom.jttyLogged.textContent = `logged ${qso.call} → ${JTTY_LOG_NAME} #${saved.qsoNumber}`;
+    } catch (error) {
+      dom.jttyLogged.textContent = `NOT logged: ${qso.call} (${error.message || error})`;
+    }
+  }
+
+  function recallOver(step) {
+    const el = dom.jttyTxText, from = live ? live.committed : 0;
+    const text = history.recall(step, el.value.slice(from));
+    if (text === null) return;
+    el.value = el.value.slice(0, from) + text;
+    if (live) live.lastTypeMs = Date.now();
+    renderPreview();
   }
 
   // ── live entry (§6) ─────────────────────────────────────────────────────
@@ -525,6 +650,14 @@
     el.value = el.value.replace(/\s*$/, el.value.trim() ? " " : "") + text;
     live.lastTypeMs = Date.now();
     renderPreview();
+  }
+
+  // Chat: the over's first words get the call in front. -> characters added.
+  function prefixLive() {
+    if (live.committed) return 0;
+    const el = dom.jttyTxText, before = el.value.length;
+    el.value = prefixed(el.value);
+    return el.value.length - before;
   }
 
   // The next segment for JttyTx, or null for filler, or {stop:true}.
@@ -545,7 +678,8 @@
       if (ends.length - LIVE_HOLDBACK_WORDS >= LIVE_BATCH_WORDS) take = ends[ends.length - LIVE_HOLDBACK_WORDS - 1] + 1;
     }
     if (!take) return null;
-    let chunk = uncommitted.slice(0, take);
+    take += prefixLive();
+    let chunk = dom.jttyTxText.value.slice(live.committed, live.committed + take);
     if (JttyCodec.normalize(chunk).length > JttyCodec.MAX_TEXT) {
       const cut = chunk.slice(0, JttyCodec.MAX_TEXT).lastIndexOf(" ");
       chunk = chunk.slice(0, cut > 0 ? cut + 1 : JttyCodec.MAX_TEXT);
@@ -566,6 +700,7 @@
     currentEcho = null;
     dom.jttyLive.classList.add("active");
     // Whatever is already typed goes first, as WSJT-X's Alt+J force-flushes.
+    prefixLive();
     const typed = dom.jttyTxText.value;
     let first = null;
     if (typed.trim()) {
@@ -573,6 +708,7 @@
       const packed = JttyCodec.packText(chunk, {profile: profileCode(), isFinal: false});
       if (packed) { first = {frames: packed.frames, text: packed.text, final: false}; live.committed = chunk.length; }
     }
+    renderPreview();      // notes what is committed: typing goes on while the radio keys up
     try {
       await jttyTx.startLive(first, liveNext);
       dom.jttyTxState.textContent = "live";
@@ -587,12 +723,15 @@
   // Enter during live entry: the rest goes out with EOM, then PTT drops.
   function finishLive() {
     if (!live) return;
+    prefixLive();
     const rest = dom.jttyTxText.value.slice(live.committed).trim();
     let seg = null;
     if (rest) {
-      const packed = JttyCodec.packText(rest.slice(0, JttyCodec.MAX_TEXT), {profile: profileCode(), isFinal: true});
-      if (packed) seg = {frames: packed.frames, text: packed.text, final: true};
+      // More than 80 characters may wait here (a macro on top of typed text).
+      const parts = segmentsOf(rest, profileCode());
+      if (parts.length) seg = {frames: [].concat(...parts.map(p => p.frames)), text: parts.map(p => p.text).join(" "), final: true};
     }
+    history.add(dom.jttyTxText.value);
     jttyTx.finalize(seg);
     dom.jttyTxText.value = "";
     endLiveUi();
@@ -887,17 +1026,39 @@
   }
 
   function renderFkeys() {
-    const keys = fkeys();
-    dom.jttyFkeys.innerHTML = keys.map((t, i) =>
-      `<button class="jtty-fkey" type="button" data-fkey="${i}" title="F${i + 1}: ${t.replace(/"/g, "&quot;")}"><b>F${i + 1}</b><span>${t.replace(/[<&]/g, c => (c === "<" ? "&lt;" : "&amp;"))}</span></button>`).join("");
-    dom.jttyFkeyEditor.innerHTML = keys.map((t, i) =>
-      `<label>F${i + 1}<input type="text" maxlength="80" data-fkey-edit="${i}" value="${t.replace(/"/g, "&quot;")}" spellcheck="false"></label>`).join("");
+    const set = macros.current(), used = set.keys.slice(8).some(k => k[1]) ? JttyMacros.KEYS : 8;
+    const esc = t => t.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"}[c]));
+    dom.jttySets.innerHTML = macros.sets().map(s =>
+      `<button class="jtty-set${s === set ? " active" : ""}" type="button" data-set="${esc(s.name)}" aria-pressed="${s === set}">${esc(s.name)}</button>`).join("");
+    dom.jttyFkeys.innerHTML = set.keys.slice(0, used).map(([label, text], i) =>
+      `<button class="jtty-fkey" type="button" data-fkey="${i + 1}" title="${JttyMacros.keyName(i + 1)}: ${esc(text)}"><b>${JttyMacros.keyName(i + 1)}</b><span>${esc(label || text)}</span></button>`).join("");
+    dom.jttyFkeyEditor.innerHTML = set.keys.map(([label, text], i) =>
+      `<label><span class="jtty-key-name">${JttyMacros.keyName(i + 1)}</span>` +
+      `<input class="jtty-key-label" type="text" maxlength="16" data-key="${i + 1}" data-part="label" value="${esc(label)}" aria-label="Label" spellcheck="false">` +
+      `<input type="text" maxlength="80" data-key="${i + 1}" data-part="text" value="${esc(text)}" aria-label="Macro" spellcheck="false"></label>`).join("");
+    dom.jttySetName.value = set.name;
+    dom.jttySetName.disabled = set.builtin;
+    dom.jttySetDelete.hidden = set.builtin;
+    dom.jttyFkeysReset.hidden = !set.builtin;
+    dom.jttySetRole.value = set.role;
+    dom.jttyPrefixLabel.hidden = set.role !== "off";
+    dom.jttyEnterSends.parentNode.hidden = set.role === "off";
+    renderNextKey();
+    renderTxState();
+  }
+
+  // The key Enter would send is framed.
+  function renderNextKey() {
+    const key = settings.enterSends ? JttyMacros.enterKey(role(), qsoStep, Boolean(hisCall())) : 0;
+    dom.jttyFkeys.querySelectorAll("button").forEach(b => b.classList.toggle("next", Number(b.dataset.fkey) === key));
   }
 
   function renderSettingsFields() {
     dom.jttyRxHz.value = String(settings.rxHz);
     dom.jttyTxHz.value = String(settings.txHz);
     dom.jttyHoldTx.checked = settings.holdTx;
+    dom.jttyEnterSends.checked = settings.enterSends;
+    dom.jttyCallPrefix.checked = settings.callPrefix;
     dom.jttyLiveEntry.checked = settings.liveEntry;
     dom.jttyLiveIdle.value = String(settings.liveIdleS);
     dom.jttyFtolSelect.value = String(settings.ftolHz);
@@ -951,30 +1112,63 @@
     });
 
     dom.jttyTxText.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onComposerEnter(); }
+      if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); onEnter(); }
+      else if (event.ctrlKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        event.preventDefault();
+        recallOver(event.key === "ArrowUp" ? -1 : 1);
+      }
     });
-    dom.jttyTxText.addEventListener("input", () => { guardCommitted(); renderPreview(); });
+    dom.jttyTxText.addEventListener("input", () => { history.end(); guardCommitted(); renderPreview(); });
     dom.jttyLive.addEventListener("click", () => (live ? finishLive() : startLive()));
     dom.jttyTxAbort.addEventListener("click", abortTx);
     dom.jttyFkeys.addEventListener("click", event => {
       const b = event.target.closest("[data-fkey]");
       if (b) sendFkey(Number(b.dataset.fkey));
     });
-    for (const el of [dom.jttyHisCall, dom.jttyExchange]) el.addEventListener("input", () => {
-      el.value = el.value.toUpperCase();
-      if (el === dom.jttyExchange) { settings.exchange = el.value; saveSettings(); }
+    // The keys leave the focus where it is, so typing goes on.
+    dom.jttyFkeys.addEventListener("mousedown", event => event.preventDefault());
+    for (const el of [dom.jttyHisCall, dom.jttyExchange, dom.jttyReceived, dom.jttyNextCall]) {
+      el.addEventListener("input", () => {
+        const at = el.selectionStart;
+        el.value = el.value.toUpperCase();
+        el.setSelectionRange(at, at);
+        if (el === dom.jttyExchange) { settings.exchange = el.value; saveSettings(); }
+        if (el === dom.jttyHisCall) setHisCall(el.value);
+      });
+      el.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || !settings.enterSends || role() === "off") return;
+        event.preventDefault();
+        dom.jttyTxText.focus();
+        onEnter();
+      });
+    }
+    const selectSet = change => { change(); qsoStep = "idle"; saveMacros(); renderFkeys(); };
+    dom.jttySets.addEventListener("click", event => {
+      const b = event.target.closest("[data-set]");
+      if (b) selectSet(() => macros.select(b.dataset.set));
     });
+    dom.jttySetCopy.addEventListener("click", () => selectSet(() => macros.copy()));
+    dom.jttySetDelete.addEventListener("click", () => {
+      if (window.confirm(`Delete the set ${macros.current().name}?`)) selectSet(() => macros.remove());
+    });
+    dom.jttySetName.addEventListener("change", () => { macros.rename(dom.jttySetName.value); saveMacros(); renderFkeys(); });
+    dom.jttySetRole.addEventListener("change", () => selectSet(() => macros.setRole(dom.jttySetRole.value)));
+    dom.jttyEnterSends.addEventListener("change", () => { settings.enterSends = dom.jttyEnterSends.checked; saveSettings(); renderNextKey(); });
+    dom.jttyCallPrefix.addEventListener("change", () => { settings.callPrefix = dom.jttyCallPrefix.checked; saveSettings(); });
 
     document.addEventListener("keydown", event => {
       const tag = (event.target && event.target.tagName) || "";
       const inSettings = event.target && event.target.closest && event.target.closest("#jttySettingsSection");
       if (event.key === "Escape" && jttyTx.busyOrStarting()) { event.preventDefault(); abortTx(); return; }
-      if (event.altKey && (event.key === "j" || event.key === "J")) { event.preventDefault(); live ? finishLive() : startLive(); return; }
+      if (event.key === "F9" && !event.repeat || event.altKey && (event.key === "j" || event.key === "J")) { event.preventDefault(); live ? finishLive() : startLive(); return; }
+      if (event.key === "F10" && !event.shiftKey) { event.preventDefault(); dom.jttyHisCall.focus(); dom.jttyHisCall.select(); return; }
+      // Typed with no field in focus: it belongs in the message.
+      if (tag === "BODY" && event.key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey) dom.jttyTxText.focus();
       const f = /^F([1-8])$/.exec(event.key);
       if (f && !inSettings && !event.altKey && !event.ctrlKey && !event.metaKey &&
           (tag === "BODY" || event.target.closest(".rtty-tx-body"))) {
         event.preventDefault();
-        sendFkey(Number(f[1]) - 1);
+        if (!event.repeat) sendFkey(Number(f[1]) + (event.shiftKey ? 8 : 0));
       }
     });
 
@@ -987,15 +1181,14 @@
     dom.jttySearch.addEventListener("change", () => { settings.search = dom.jttySearch.value; saveSettings(); configureReceiver(); });
     dom.jttyProfileSelect.addEventListener("change", () => { settings.profile = dom.jttyProfileSelect.value; saveSettings(); renderStatusPills(); renderPreview(); });
     dom.jttyFkeyEditor.addEventListener("change", event => {
-      const input = event.target.closest("[data-fkey-edit]");
+      const input = event.target.closest("[data-key]");
       if (!input) return;
-      const keys = fkeys().slice();
-      keys[Number(input.dataset.fkeyEdit)] = input.value.trim() || JttyCodec.DEFAULT_FKEYS[Number(input.dataset.fkeyEdit)];
-      settings.fkeys = keys.every((k, i) => k === JttyCodec.DEFAULT_FKEYS[i]) ? null : keys;
-      saveSettings();
+      const row = input.parentNode;
+      macros.set(Number(input.dataset.key), row.querySelector('[data-part="label"]').value.trim(), row.querySelector('[data-part="text"]').value.trim());
+      saveMacros();
       renderFkeys();
     });
-    dom.jttyFkeysReset.addEventListener("click", () => { settings.fkeys = null; saveSettings(); renderFkeys(); });
+    dom.jttyFkeysReset.addEventListener("click", () => selectSet(() => macros.restore()));
     dom.jttyStreamEnabled.addEventListener("change", saveStream);
     dom.jttyRfPercent.addEventListener("input", () => rfPowerAuto.noteDraft());
     dom.jttyRfPercentSet.addEventListener("click", () => rfPowerAuto.setFromField());
@@ -1038,6 +1231,8 @@
   Promise.all([LanGate.gate(), adoptStationSettings(), adoptIdentity()]).then(([ready]) => {
     if (!ready) return;
     dom.jttyExchange.value = settings.exchange;
+    macros = JttyMacros.createLibrary(settings);
+    if (settings.fkeys) saveMacros();       // keys from before the sets: now one of them
     renderSettingsFields();
     renderFkeys();
     configureReceiver();

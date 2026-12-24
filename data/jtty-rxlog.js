@@ -156,11 +156,78 @@
       refilter: all => { el.innerHTML = ""; lines.clear(); placeholder = null; all.forEach(upsert); showPlaceholder(options.placeholder); }};
   }
 
+  // ── callsign labels (WSJT-X v3.3.0-beta14 widgets/WaterfallCalls.hpp) ────
+
+  const LABEL_HOLD_MS = 60000;
+  const isCall = w => /^(?=.*\d)(?=.*[A-Z])[A-Z0-9/]{3,11}$/.test(w) && !/^[A-R]{2}\d{2}$/.test(w) &&
+    !/^(\d{1,3}(M|CM|MM|W|KW)|\d[N\d]{1,2})$/.test(w);
+  const baseCall = call => call.split("/").reduce((a, p) => (/\d/.test(p) && /[A-Z]/.test(p) && p.length > a.length ? p : a), "") || call;
+  const sameStation = (a, b) => Boolean(a && b) && baseCall(a) === baseCall(b);
+  const unbracket = w => w.replace(/^</, "").replace(/>$/, "");
+
+  // Who sends a message, and to whom: {call, kind: "me" | "own" | "cq" |
+  // "other"} or null. Only "CQ [DX] CALL", "CALL: text", "... DE CALL" and
+  // "CALL1 CALL2 ..." (the second one sends) say so; a call that is still the
+  // last word of a growing message may be cut off and does not count yet.
+  function senderOf(text, growing, myCall) {
+    const words = String(text).toUpperCase().split(/\s+/).filter(Boolean);
+    const mine = unbracket(String(myCall || "").toUpperCase());
+    const settled = i => i < words.length - 1 || !growing;
+    const toMe = list => list.some(w => sameStation(unbracket(w), mine));
+    if (!words.length) return null;
+    let call = "", kind = "other";
+    const colon = /^<?([A-Z0-9/]+)>?:/.exec(words[0]);
+    if (words[0] === "CQ") {
+      const i = words.findIndex((w, k) => k > 0 && isCall(unbracket(w)));
+      if (i > 0 && settled(i)) call = unbracket(words[i]);
+      kind = "cq";
+    } else if (colon && isCall(colon[1]) && settled(0)) {
+      call = colon[1];
+      if (toMe(words.slice(1))) kind = "me";
+    } else {
+      const i = words.findIndex((w, k) => w === "DE" && k + 1 < words.length && isCall(unbracket(words[k + 1])));
+      if (i >= 0) {
+        if (settled(i + 1)) { call = unbracket(words[i + 1]); if (toMe(words.slice(0, i))) kind = "me"; }
+      } else if (words.length > 1 && isCall(unbracket(words[0])) && isCall(unbracket(words[1])) && settled(1)) {
+        call = unbracket(words[1]);
+        if (toMe(words.slice(0, 1))) kind = "me";
+      }
+    }
+    if (!call) return null;
+    return {call, kind: sameStation(call, mine) ? "own" : kind};
+  }
+
+  // The labels on show: one a call, gone 60 s after its message last changed.
+  // Me first, then own, CQ, the rest; within a kind the first heard stays first,
+  // so two that compete for a place do not swap at every update.
+  function createCallBoard() {
+    const byId = new Map();
+    const ORDER = {me: 0, own: 1, cq: 2, other: 3};
+    return {
+      update(m, myCall, nowMs) {
+        const s = senderOf(m.text, !m.complete && m.status !== "expired", myCall);
+        const now = nowMs || Date.now(), old = byId.get(m.id);
+        if (s) byId.set(m.id, {call: s.call, kind: s.kind, hz: m.audioHz, heard: now, first: old ? old.first : now});
+      },
+      labels(nowMs) {
+        const now = nowMs || Date.now(), byCall = new Map();
+        for (const [id, l] of byId) {
+          if (now - l.heard > LABEL_HOLD_MS) { byId.delete(id); continue; }
+          const o = byCall.get(l.call);
+          const first = o ? Math.min(o.first, l.first) : l.first;
+          byCall.set(l.call, Object.assign({}, !o || l.heard >= o.heard ? l : o, {first}));
+        }
+        return [...byCall.values()].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || a.first - b.first || a.hz - b.hz);
+      },
+      clear: () => byId.clear(),
+    };
+  }
+
   // The RX-frequency view's filter: near the RX offset, or anything with my call.
   function nearRx(rxHz, myCall) {
     return m => Math.abs(m.audioHz - rxHz()) <= RX_WINDOW_HZ ||
       Boolean(myCall() && (" " + m.text + " ").indexOf(" " + myCall() + " ") >= 0);
   }
 
-  return {createStore, createView, nearRx, utc, RX_WINDOW_HZ};
+  return {createStore, createView, nearRx, utc, RX_WINDOW_HZ, senderOf, createCallBoard};
 }));

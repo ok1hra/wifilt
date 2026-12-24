@@ -124,7 +124,7 @@
       }
     }
 
-    // A whole message: {frames, text} from JttyCodec.packText()/compileMacro().
+    // A whole message: {frames, text} from JttyCodec.packText().
     function send(packed) {
       if (!packed || !packed.frames || !packed.frames.length) return Promise.reject(new Error("nothing to send"));
       return begin({frames: packed.frames, text: packed.text, final: true, filler: false}, null);

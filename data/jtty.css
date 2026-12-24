@@ -45,6 +45,12 @@
   padding: 4px 7px; cursor: pointer; font: 12px ui-monospace, Menlo, Consolas, monospace; text-align: left;
 }
 .jtty-fkey b { color: var(--cyan); flex: none; }
+.jtty-set-row { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.jtty-set-row label:not([hidden]) { display: flex; gap: 4px; align-items: center; }
+.jtty-sets { display: flex; gap: 4px; flex-wrap: wrap; }
+.jtty-set { border: 1px solid var(--line); border-radius: 5px; background: #0c1a18; color: var(--muted); padding: 3px 9px; cursor: pointer; font-size: 12px; }
+.jtty-set.active { color: var(--cyan); border-color: var(--cyan); }
+.jtty-fkey.next { border-color: var(--amber); }
 .jtty-fkey span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jtty-fkey:hover { border-color: var(--muted); }
 .jtty-fkey:disabled { opacity: .45; cursor: not-allowed; }
@@ -53,7 +59,11 @@
 textarea.jtty-committed-text { color: var(--muted); }
 
 .jtty-fkey-editor { grid-column: 1 / -1; }
-.jtty-fkey-editor .settings-group-title { display: flex; gap: 8px; align-items: center; }
+.jtty-fkey-editor .settings-group-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.jtty-fkey-editor .settings-group-title input { width: 16ch; }
+.jtty-fkey-editor .settings-group-title select { width: auto; }
 #jttyFkeyEditor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; margin: 4px 0; }
+#jttyFkeyEditor .jtty-key-name { width: 4ch; flex: none; }
+#jttyFkeyEditor input.jtty-key-label { flex: 0 0 13ch; }
 #jttyFkeyEditor label { display: flex; gap: 6px; align-items: center; font-size: 12px; }
 #jttyFkeyEditor input { flex: 1; min-width: 0; font: 12px ui-monospace, Menlo, Consolas, monospace; }

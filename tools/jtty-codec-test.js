@@ -114,25 +114,5 @@ check("leading/trailing filler disappears", C.stripFiller("<<<<< CQ <<<<<") === 
 check("a typed '<' survives", C.stripFiller("A<B") === "A<B");
 check("missed frames display as ...", C.displayText("CQ~~~~~K1ABC") === "CQ ... K1ABC", C.displayText("CQ~~~~~K1ABC"));
 
-// ── native function keys
-const ctx = {myCall: "OK1HRA", hisCall: "DL1ABC", queueCall: "G4XYZ", exchange: "1", profile: C.PROFILE.UNKNOWN};
-const f1 = C.compileMacro("CQ %M CQ", ctx);
-check("F1 CQ %M CQ is one native frame", f1.native && f1.frames.length === 1 && f1.text === "CQ OK1HRA CQ");
-const f2 = C.compileMacro("%H %E", ctx);
-check("F2 %H %E is CALL + SERIAL", f2.native && f2.frames.length === 2 && f2.text === "DL1ABC 599 001", f2.text);
-const f3 = C.compileMacro("%H TU CQ %M CQ", ctx);
-check("F3 is CALL_TU + CQ", f3.frames.length === 2 && f3.text === "DL1ABC TU CQ OK1HRA CQ", f3.text);
-const f6 = C.compileMacro("TU NOW %Q %E", ctx);
-check("F6 uses the queued call", f6.text === "TU NOW G4XYZ 599 001", f6.text);
-const fd = C.compileMacro("%E", Object.assign({}, ctx, {exchange: "1D EMA", profile: C.PROFILE.FIELD_DAY}));
-check("Field Day %E is CLASS_SECTION", fd.frames.length === 1 && fd.text === "1D EMA");
-const rr = C.compileMacro("%E", Object.assign({}, ctx, {exchange: "MA", profile: C.PROFILE.RTTY}));
-check("Roundup %E takes a state", rr.text === "599 MA");
-let threw = false;
-try { C.compileMacro("%H %E", Object.assign({}, ctx, {hisCall: "OK1HRA/P"})); } catch (_e) { threw = true; }
-check("native template with a non-standard call is refused, not sent as text", threw);
-const custom = C.compileMacro("%H GL 73", ctx);
-check("custom template falls back to text packing", !custom.native && custom.text === "DL1ABC GL 73", custom.text);
-
 console.log(`JTTY CODEC ${fail ? "FAIL" : "PASS"} ${pass}/${pass + fail}`);
 process.exit(fail ? 1 : 0);

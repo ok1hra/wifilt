@@ -44,6 +44,10 @@ stránce.
 2. **Vodopád** — **kliknutím** na signál tam posloucháte (TX se posune s ním, není-li *Hold TX*);
    **Shift+klik** posune jen TX (červená čára). Každý dekód nechá na vodopádu na 20 s své SNR.
 
+Nad spektrem stojí **značky stanic, které vysílají**: červená volá vás, zelená volá CQ, žlutá je vaše
+vlastní, bílé jsou ostatní. Popisek zůstane 60 s od posledního příjmu. **Kliknutím** na něj se tam
+naladíte a značka se převezme do *DX call*.
+
 ### RX
 
 ![RX](../img/jtty-rx.png)
@@ -55,21 +59,33 @@ stránce.
    s vaší značkou načervenale.
 4. **CLEAR.**
 
-**Kliknutí na slovo** → Call/Exch v QRPLogu. **Dvojklik na řádek** → naladit stanici a převzít její
+**Kliknutí na slovo** → Call/Exch v QRPLogu. **Shift+klik** → *Rcvd*, **Ctrl+klik** → *Call next*.
+**Dvojklik na řádek** → naladit stanici a převzít její
 značku do *DX call*.
 
 ### TX
 
 ![TX](../img/jtty-tx.png)
 
-1. **DX call** (`%H`), 2. **Exch** (`%E`), 3. vaše značka (`%M`, ze SETUP).
-4. **F1–F8** — funkční klávesy WSJT-X (`CQ %M CQ`, `%H %E`, `%H TU CQ %M CQ`, `%M`, `%H`,
-   `TU NOW %Q %E`, `%H AGN?`, `%E`), posílané jako úsporné nativní rámce; klávesa, jejíž značka
-   nebo kód se nevejde, se odmítne.
-5. **Message** — **Enter** odešle celou zprávu (počítadlo ukazuje rámce a sekundy).
-6. **LIVE** (nebo **Alt+J**) — živé psaní (WSJT-X 3.3): začne hned vysílat a posílá, co píšete, za
-   pochodu, mezi tím výplňové rámce `<<<<<`; **Enter** ho ukončí, skončí i po době nečinnosti.
-   **Esc** nebo **ABORT** zastaví jakékoli vysílání; jedno vysílání nikdy nepřesáhne 180 s.
+1. **DX call** (`%H`), 2. **Exch** — co vysíláte (`%E`); pořadové číslo se s každým zapsaným
+   spojením zvýší. Vysílá se bez `599`: JTTY se buď přijme, nebo ne.
+3. **Rcvd** — přijatý kód, 4. **Call next** (`%Q`) — kdo přijde na řadu po tomto spojení.
+5. **Run / S&P / Chat** — sady funkčních kláves jako ve WSJT-X 3.3.
+6. **Enter sends message** — když není nic napsáno, Enter odešle to, co ve spojení následuje; ta
+   klávesa je orámovaná. Run: F1 CQ → F2 kód → F3 TU (zapíše). S&P: F4 vaše značka → F2 → F3.
+   V sadě Chat je místo toho **MyCall: prefix**: relace, která vás nejmenuje, začne `OK1HRA: `.
+7. **F1–F8**, **Shift+F1–F8** — po najetí myší je vidět, co klávesa vyšle. *TU Now* (F6) poděkuje,
+   zapíše tuto stanici a jedinou relací začne spojení s *Call next*.
+8. **Message** — **Enter** zprávu odešle; **Ctrl+↑ / Ctrl+↓** vrací dřívější relace.
+9. **LIVE** (nebo **F9**, **Alt+J**) — živé psaní: začne hned vysílat a posílá, co píšete, za pochodu,
+   mezi tím výplň `<<<<<`; **Enter** ho ukončí, skončí i po době nečinnosti.
+
+**Esc** nebo **ABORT** zastaví jakékoli vysílání; jedno vysílání nikdy nepřesáhne 180 s.
+**F10** skočí do *DX call*.
+
+Klávesa, která zapisuje (F3, F6), uloží spojení do deníku **JTTY** v QRPLogu; ten vznikne s prvním
+spojením. Jedete-li závod z vlastního deníku QRPLogu, použijte tamní
+[paletku JTTY](qrplog.md#paletka-jtty).
 
 ### SETTINGS
 
@@ -79,7 +95,11 @@ značku do *DX call*.
    4. **Live entry** (a jeho zastavení při nečinnosti).
 5. **RX offset**, 6. **F Tol**, 7. **Search band** (výchozí 1200–1800 Hz; širší stojí výkon CPU),
    8. **Exchange profile**.
-9. **Function keys** — úprava F1–F8 (**DEFAULTS** je vrátí).
-10. **TrxNet text stream** — dekódované JTTY na `/jtty-rx`, vysílání na `/jtty-tx`.
+9. **Sada** — její název a co Enter prochází. **DEFAULTS** vrátí vestavěnou sadu, **COPY** vytvoří
+   vlastní.
+10. **Function keys** — popisek a makro: `%M` vaše značka, `%H` DX call, `%Q` Call next, `%E` kód,
+    `%N` pořadové číslo, `%G` lokátor, `%R` report; `%[` zaklíčovat, `%]` odeslat a odklíčovat,
+    `%L` zapsat spojení. Bez `%[` a `%]` klávesa jen přidá svůj text do zprávy.
+11. **TrxNet text stream** — dekódované JTTY na `/jtty-rx`, vysílání na `/jtty-tx`.
 
 Spojení JTTY se v QRPLogu zapíše jako **JTTY** (ADIF `MODE=MFSK SUBMODE=JTTY`).

@@ -157,8 +157,8 @@ const PAGE_SCRIPT = `
     check("the RX label follows", $("jttyRxHzLabel").textContent.indexOf(String($("jttyRxHz").value)) === 0, $("jttyRxHzLabel").textContent);
 
     // ---- 4. composer, F-keys, profile -------------------------------------------
-    check("eight function keys with the WSJT-X defaults",
-      $("jttyFkeys").querySelectorAll(".jtty-fkey").length === 8 && $("jttyFkeys").textContent.indexOf("CQ %M CQ") >= 0);
+    check("eight function keys with WSJT-X's Run set",
+      $("jttyFkeys").querySelectorAll(".jtty-fkey").length === 8 && $("jttyFkeys").querySelector("button").title.indexOf("CQ %M CQ") >= 0);
     const ta = $("jttyTxText");
     ta.value = "cq ok1hra cq"; ta.dispatchEvent(new Event("input"));
     check("the preview counts one frame for a CQ", /^1 frame, 1\\.9 s$/.test($("jttyTxPreview").textContent), $("jttyTxPreview").textContent);

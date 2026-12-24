@@ -17,6 +17,7 @@
   const RX_COLOR = "#3fd27f", TX_COLOR = "#ff5a4f";
   const SIGNAL_LOW = -16, SIGNAL_HIGH = 110;
   const DECODE_FADE_MS = 20000;
+  const LABEL_COLOR = {me: "#ff7d73", own: "#ffe14d", cq: "#7fe58a", other: "#ffffff"}, LABEL_ROW_PX = 13;
   const SPATIAL_SMOOTH_RADIUS = 2;
 
   function niceTicks(low, high, count) {
@@ -32,12 +33,15 @@
 
   // options: scopeEl, liveCanvas, liveContainer, waterfallCanvas,
   // waterfallContainer, overlayCanvas, sampleRate, baseLowHz, baseHighHz,
-  // rxHz(), txHz(), onTune(hz, event)
+  // rxHz(), txHz(), onTune(hz, event), labels() -> [{call, hz, kind}] most
+  // important first, onLabel(label, event)
   function create(options) {
     const scopeEl = options.scopeEl, liveCanvas = options.liveCanvas;
     const liveContainer = options.liveContainer, overlayCanvas = options.overlayCanvas;
     const rxHzOf = options.rxHz, txHzOf = options.txHz || options.rxHz;
     const onTune = options.onTune || (() => {});
+    const labelsOf = options.labels || (() => []), onLabel = options.onLabel || (() => {});
+    let placed = [];         // labels as drawn: {label, a, b, row}
     const baseLowHz = options.baseLowHz, baseHighHz = options.baseHighHz;
     const waterfall = new Spectrum.Waterfall({
       canvas: options.waterfallCanvas, container: options.waterfallContainer,
@@ -58,6 +62,35 @@
       for (const x of [x0, x1]) {
         ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, top); ctx.lineTo(Math.round(x) + .5, bottom); ctx.stroke();
       }
+    }
+
+    // Callsigns over the spectrum, two rows; one that finds no room is left out.
+    function drawLabels(ctx, width) {
+      placed = [];
+      ctx.font = "bold 10px ui-monospace, Menlo, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (const label of labelsOf()) {
+        let x = waterfall.hzToX(label.hz + 47, width);
+        if (x < 0 || x > width) continue;
+        const half = ctx.measureText(label.call).width / 2 + 2;
+        x = Math.max(half, Math.min(width - half, x));
+        const a = x - half, b = x + half;
+        const row = [0, 1].find(r => !placed.some(p => p.row === r && a - 3 < p.b && b + 3 > p.a));
+        if (row === undefined) continue;
+        placed.push({label, a, b, row});
+        ctx.fillStyle = "rgba(7,19,17,.8)";
+        ctx.fillRect(a, 1 + row * LABEL_ROW_PX, b - a, LABEL_ROW_PX - 1);
+        ctx.fillStyle = LABEL_COLOR[label.kind];
+        ctx.fillText(label.call, x, 2 + row * LABEL_ROW_PX);
+      }
+    }
+    function labelAt(event) {
+      const rect = scopeEl.getBoundingClientRect();
+      const x = (event.clientX - rect.left) * overlayCanvas.width / rect.width;
+      const row = Math.floor((event.clientY - rect.top) * overlayCanvas.height / rect.height / LABEL_ROW_PX);
+      const hit = placed.find(p => p.row === row && x >= p.a && x <= p.b);
+      return hit ? hit.label : null;
     }
 
     function drawOverlay() {
@@ -98,6 +131,7 @@
         ctx.fillStyle = TX_COLOR;
         ctx.fillText(`TX ${Math.round(tx)}`, waterfall.hzToX(tx, width) + 4, splitY - 14);
       }
+      drawLabels(ctx, width);
     }
 
     function resize() {
@@ -157,7 +191,11 @@
       return Math.round(hz - 47);
     }
 
-    const onClick = event => onTune(clientXToHz(event.clientX), event);
+    const onClick = event => {
+      const label = labelAt(event);
+      if (label && !event.shiftKey) onLabel(label, event);
+      else onTune(clientXToHz(event.clientX), event);
+    };
     const onMove = event => { hoverHz = clientXToHz(event.clientX); };
     const onLeave = () => { hoverHz = null; };
     scopeEl.addEventListener("click", onClick);

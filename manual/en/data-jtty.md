@@ -45,6 +45,10 @@ QRPLog](qrplog.md#jtty-palette) for contests; this page owns the settings.
 2. **Waterfall** — **click** a signal to listen there (TX moves with it unless *Hold TX*);
    **Shift+click** moves only TX (red line). Each decode leaves its SNR on the waterfall for 20 s.
 
+Over the spectrum stand the **calls of the stations that are sending**: red calls you, green calls
+CQ, yellow is your own call, white the rest. A label stays 60 s after its station was last heard.
+**Click** it to listen there and take the call into *DX call*.
+
 ### RX
 
 ![RX](../img/jtty-rx.png)
@@ -56,21 +60,32 @@ QRPLog](qrplog.md#jtty-palette) for contests; this page owns the settings.
    messages with your call red-tinted.
 4. **CLEAR.**
 
-**Click a word** → QRPLog's Call/Exch. **Double-click a line** → tune to that station and take
+**Click a word** → QRPLog's Call/Exch. **Shift+click** → *Rcvd*, **Ctrl+click** → *Call next*.
+**Double-click a line** → tune to that station and take
 its call into *DX call*.
 
 ### TX
 
 ![TX](../img/jtty-tx.png)
 
-1. **DX call** (`%H`), 2. **Exch** (`%E`), 3. your call (`%M`, from SETUP).
-4. **F1–F8** — WSJT-X's function keys (`CQ %M CQ`, `%H %E`, `%H TU CQ %M CQ`, `%M`, `%H`,
-   `TU NOW %Q %E`, `%H AGN?`, `%E`), sent as compact native frames; a key whose call or exchange
-   does not fit is refused.
-5. **Message** — **Enter** sends a whole message (the counter shows frames and seconds).
-6. **LIVE** (or **Alt+J**) — live entry (WSJT-X 3.3): transmits at once and sends what you type
-   as you type, with `<<<<<` filler between; **Enter** ends it, it also stops after the idle time.
-   **Esc** or **ABORT** stops any transmission; one transmission is never longer than 180 s.
+1. **DX call** (`%H`), 2. **Exch** — what you send (`%E`); a serial number counts up with each QSO
+   logged. It goes out without `599`: JTTY copies or it does not.
+3. **Rcvd** — the exchange you received, 4. **Call next** (`%Q`) — who comes after this QSO.
+5. **Run / S&P / Chat** — the sets of function keys, as in WSJT-X 3.3.
+6. **Enter sends message** — with nothing typed, Enter sends what comes next in the QSO; that key is
+   framed. Run: F1 CQ → F2 exchange → F3 TU (logs). S&P: F4 your call → F2 → F3.
+   In Chat there is **MyCall: prefix** instead: an over that does not name you starts `OK1HRA: `.
+7. **F1–F8**, **Shift+F1–F8** — hover to see what a key sends. *TU Now* (F6) thanks and logs this
+   station and works *Call next* in one over.
+8. **Message** — **Enter** sends it; **Ctrl+Up / Ctrl+Down** brings back earlier overs.
+9. **LIVE** (or **F9**, **Alt+J**) — live entry: transmits at once and sends what you type as you
+   type, with `<<<<<` filler between; **Enter** ends it, it also stops after the idle time.
+
+**Esc** or **ABORT** stops any transmission; one transmission is never longer than 180 s.
+**F10** goes to *DX call*.
+
+A key that logs (F3, F6) writes the QSO into a log named **JTTY** in QRPLog, made on the first one.
+Working a contest from QRPLog's own log? Use the [JTTY palette](qrplog.md#jtty-palette) there.
 
 ### SETTINGS
 
@@ -80,7 +95,11 @@ its call into *DX call*.
    elsewhere), 4. **Live entry** (and its idle stop).
 5. **RX offset**, 6. **F Tol**, 7. **Search band** (default 1200–1800 Hz; wider costs CPU),
    8. **Exchange profile**.
-9. **Function keys** — edit F1–F8 (**DEFAULTS** restores them).
-10. **TrxNet text stream** — decoded JTTY on `/jtty-rx`, transmissions on `/jtty-tx`.
+9. **Set** — its name and what Enter steps through. **DEFAULTS** restores a built-in set, **COPY**
+   makes one of your own.
+10. **Function keys** — a label and a macro each: `%M` your call, `%H` DX call, `%Q` Call next,
+    `%E` exchange, `%N` serial number, `%G` grid, `%R` report; `%[` PTT on, `%]` send and PTT off,
+    `%L` log the QSO. Without `%[` or `%]` a key only adds its text to the message.
+11. **TrxNet text stream** — decoded JTTY on `/jtty-rx`, transmissions on `/jtty-tx`.
 
 A JTTY QSO in QRPLog is logged as **JTTY** (ADIF `MODE=MFSK SUBMODE=JTTY`).

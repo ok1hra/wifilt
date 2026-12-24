@@ -10,7 +10,7 @@
      docs/jtty-implementace.md §5. -->
 <link rel="stylesheet" href="/data.css?v=2af27e00">
 <link rel="stylesheet" href="/rtty.css?v=78d4cf48">
-<link rel="stylesheet" href="/jtty.css?v=a689855f">
+<link rel="stylesheet" href="/jtty.css?v=80b0a150">
 <script>if (/(?:^|[?&])popup=1(?:&|$)/.test(location.search)) document.documentElement.classList.add("popup-mode");</script>
 </head>
 <!-- lan-gate.js clears the checking class once it knows whether ICOM-LAN is set
@@ -141,17 +141,31 @@
         </label>
         <label class="rtty-tx-field">Exch
           <input id="jttyExchange" type="text" maxlength="13" autocapitalize="characters" spellcheck="false"
-                 title="%E: a serial number, Field Day '1D EMA', or RTTY Roundup state/province">
+                 title="Sent, %E: a serial number (%L counts it up), Field Day '1D EMA', or RTTY Roundup state/province. Goes out without 599.">
+        </label>
+        <label class="rtty-tx-field">Rcvd
+          <input id="jttyReceived" type="text" maxlength="24" autocapitalize="characters" spellcheck="false"
+                 title="The exchange received, logged by %L. Shift+click a word in RX adds it here.">
+        </label>
+        <label class="rtty-tx-field">Call next
+          <input id="jttyNextCall" type="text" maxlength="13" autocapitalize="characters" spellcheck="false"
+                 title="%Q: who comes after this QSO. Ctrl+click a call in RX puts it here.">
         </label>
         <span id="jttyMyCall" class="muted" title="This station's call, from SETUP → Identity">--</span>
       </div>
+      <div class="jtty-set-row">
+        <span id="jttySets" class="jtty-sets" role="group" aria-label="Macro set"></span>
+        <label title="Enter with an empty message sends what comes next in the QSO. Run: F1, F2, F3. S&amp;P: F4, F2, F3."><input id="jttyEnterSends" type="checkbox"> Enter sends message</label>
+        <label id="jttyPrefixLabel" title="An over that does not name this station starts with its call and a colon."><input id="jttyCallPrefix" type="checkbox"> MyCall: prefix</label>
+        <span id="jttyLogged" class="muted"></span>
+      </div>
       <div id="jttyFkeys" class="jtty-fkeys" role="group" aria-label="Function keys"></div>
       <label class="rtty-tx-field">Message
-        <textarea id="jttyTxText" rows="2" maxlength="400" placeholder="Enter sends -- Alt+J starts live entry, Esc aborts" autocapitalize="characters" spellcheck="false" enterkeyhint="send"></textarea>
+        <textarea id="jttyTxText" rows="2" maxlength="400" placeholder="Enter sends -- F9 or Alt+J starts live entry, Esc aborts, Ctrl+Up recalls" autocapitalize="characters" spellcheck="false" enterkeyhint="send"></textarea>
       </label>
       <div class="rtty-tx-actions">
         <button id="jttyLive" class="secondary" type="button"
-                title="Live entry (Alt+J): transmit while typing, PTT held with filler between words. Enter ends the message, Esc aborts.">LIVE</button>
+                title="Live entry (F9 or Alt+J): transmit while typing, PTT held with filler between words. Enter ends the message, Esc aborts.">LIVE</button>
         <button id="jttyTxAbort" class="secondary" type="button" hidden>ABORT</button>
         <span id="jttyTxState" class="muted">idle</span>
         <span id="jttyTxPreview" class="muted jtty-tx-preview"></span>
@@ -215,9 +229,19 @@
         <small>Only how 599 &lt;number/state&gt; is packed (one frame instead of two). QRPlog's palette picks its own from the contest exchange.</small>
       </label>
       <div class="jtty-fkey-editor">
-        <p class="settings-group-title">Function keys <button id="jttyFkeysReset" class="rtty-clear-pill" type="button">DEFAULTS</button></p>
+        <p class="settings-group-title">Function keys
+          <input id="jttySetName" type="text" maxlength="16" spellcheck="false" aria-label="Name of this set">
+          <select id="jttySetRole" aria-label="Enter steps through">
+            <option value="off">Enter: sends the message</option>
+            <option value="run">Enter: Run (F1, F2, F3)</option>
+            <option value="sp">Enter: S&amp;P (F4, F2, F3)</option>
+          </select>
+          <button id="jttyFkeysReset" class="rtty-clear-pill" type="button">DEFAULTS</button>
+          <button id="jttySetCopy" class="rtty-clear-pill" type="button" title="A set of your own, starting as a copy of this one">COPY</button>
+          <button id="jttySetDelete" class="rtty-clear-pill" type="button">DELETE</button></p>
         <div id="jttyFkeyEditor"></div>
-        <small>%M my call, %H DX call, %Q queued call (= DX call here), %E exchange, %G my grid. The eight WSJT-X defaults go out as compact native frames; anything else is packed as text.</small>
+        <small>The set chosen above the function keys. %M my call, %H DX call, %Q Call next, %E exchange, %N serial number, %G my grid, %R report for the DX call.
+               %[ PTT on, %] send everything and PTT off, %L log the QSO (log JTTY in QRPlog) and count the serial up. Without %[ or %] a key only adds its text to the message.</small>
       </div>
       <label>TrxNet text stream
         <input id="jttyStreamEnabled" type="checkbox">
@@ -243,10 +267,13 @@
 <script src="/station-profile.js?v=387c50c9"></script>
 <script src="/station-identity.js?v=a1a20249"></script>
 <script src="/jtty-presets.js?v=5639a675"></script>
-<script src="/jtty-settings.js?v=b3bdb35c"></script>
+<script src="/jtty-settings.js?v=97a6bdc4"></script>
 <!-- jtty-codec.js + jtty-modem.js: loaded here for TX (and as the receiver
      fallback); the receiver itself runs jtty-modem.js again as a Worker. -->
-<script src="/jtty-codec.js?v=b57af731"></script>
+<script src="/jtty-macros.js?v=01e97e4f"></script>
+<script src="/dxcc.js?v=18f894b6"></script>
+<script src="/log-db.js?v=84a052c3"></script>
+<script src="/jtty-codec.js?v=752d2a4f"></script>
 <script src="/jtty-modem.js?v=edbaba64"></script>
 <script src="/spectrum.js?v=018a722c"></script>
 <script src="/audio-health.js?v=9efe092e"></script>
@@ -265,11 +292,11 @@
 <script src="/tx-gain-plan-store.js?v=6d5a572b"></script>
 <script src="/tx-mode-powers.js?v=cee9d158"></script>
 <script src="/tx-gain-plan-ui.js?v=1200f156"></script>
-<script src="/jtty-scope.js?v=620c7340"></script>
-<script src="/jtty-rxlog.js?v=d1144e1b"></script>
+<script src="/jtty-scope.js?v=d2bde03a"></script>
+<script src="/jtty-rxlog.js?v=5a62dc22"></script>
 <script src="/jtty-rx.js?v=4fe4f4c4"></script>
-<script src="/jtty-tx.js?v=3669a343"></script>
+<script src="/jtty-tx.js?v=b4a3a3c0"></script>
 <script src="/settings-fold.js?v=b75dee54"></script>
-<script src="/jtty.js?v=cccfa63d"></script>
+<script src="/jtty.js?v=066fa736"></script>
 </body>
 </html>

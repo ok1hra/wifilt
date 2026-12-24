@@ -583,84 +583,15 @@
     return String(text).replace(/\s*(?:<<<<<\s*)+/g, " ").replace(/\s+/g, " ").trim();
   }
 
-  // ── native function keys ───────────────────────────────────────────────
-
-  // The eight shipped WSJT-X templates (jtty_source_encoding.txt "NativeMacro")
-  // compile straight to typed atoms before placeholder expansion; anything
-  // else is expanded and packed as text.
-  const NATIVE_TEMPLATES = Object.freeze({
-    "CQ %M CQ": c => [callAtom(CALL.CQ, c.myCall)],
-    "%H %E": c => [callAtom(CALL.CALL, c.hisCall)].concat(exchangeAtoms(c)),
-    "%H TU CQ %M CQ": c => [callAtom(CALL.CALL_TU, c.hisCall), callAtom(CALL.CQ, c.myCall)],
-    "%M": c => [callAtom(CALL.CALL, c.myCall)],
-    "%H": c => [callAtom(CALL.CALL, c.hisCall)],
-    "TU NOW %Q %E": c => [callAtom(CALL.TU_NOW, c.queueCall)].concat(exchangeAtoms(c)),
-    "%H AGN?": c => [callAtom(CALL.CALL_AGN, c.hisCall)],
-    "%E": c => exchangeAtoms(c),
-  });
-  const DEFAULT_FKEYS = Object.freeze(["CQ %M CQ", "%H %E", "%H TU CQ %M CQ", "%M", "%H",
-    "TU NOW %Q %E", "%H AGN?", "%E"]);
-
-  // %E under the exchange profile: a decimal serial by default, exactly
-  // "<count><class> <section>" for Field Day, a serial or a 2-3 character
-  // state/province for RTTY Roundup. Throws on an invalid exchange -- a
-  // native template must never change meaning by falling back to text.
-  function exchangeAtoms(ctx) {
-    const exch = normalize(ctx.exchange || "").replace(/^599 /, "");
-    if (ctx.profile === PROFILE.FIELD_DAY) {
-      const m = /^([0-9]{1,2})([A-F]) ([A-Z]{2,3})$/.exec(exch);
-      const sec = m ? sectionIndex(m[3]) : 0;
-      if (!m || !sec || Number(m[1]) < 1 || Number(m[1]) > 32) throw new Error("Field Day exchange must be <count><class> <section>");
-      return [classSectionAtom(Number(m[1]), m[2], sec)];
-    }
-    const v = decimalValue(exch);
-    if (v >= 0) return [numAtom(ROLE.FULL, NUM.SERIAL, v)];
-    if (ctx.profile === PROFILE.RTTY && packBase36(exch) >= 0 && /[A-Z]/.test(exch))
-      return [locAtom(ROLE.FULL, LOC.STATE_PROVINCE, exch)];
-    throw new Error("exchange '" + exch + "' is not a serial number");
-  }
-
-  function expandPlaceholders(template, ctx) {
-    return String(template).replace(/%[MHQEG]/g, p => ({
-      "%M": ctx.myCall || "", "%H": ctx.hisCall || "", "%Q": ctx.queueCall || ctx.hisCall || "",
-      "%E": ctx.exchange ? (/^599 /.test(ctx.exchange) ? ctx.exchange : "599 " + ctx.exchange) : "",
-      "%G": ctx.grid ? ctx.grid.slice(0, 4) : "",
-    }[p]));
-  }
-
-  // -> {text, frames, atoms, native}. ctx: {myCall, hisCall, queueCall,
-  // exchange, grid, profile}. Throws when a native template has bad data.
-  function compileMacro(template, ctx) {
-    const key = normalize(template);
-    const native = NATIVE_TEMPLATES[key];
-    if (native) {
-      const c = Object.assign({}, ctx, {
-        myCall: normalize(ctx.myCall), hisCall: normalize(ctx.hisCall),
-        queueCall: normalize(ctx.queueCall || ctx.hisCall),
-      });
-      const atoms = native(c);
-      for (const a of atoms) {
-        if (a.kind === ATOM.CALL && !standardCall(a.text)) throw new Error("'" + (a.text || "(empty)") + "' is not a standard callsign");
-      }
-      const frames = packAtoms(atoms, true);
-      if (!frames) throw new Error("native template did not encode");
-      const text = atoms.map(renderAtom).join(" ");
-      return {text, frames, atoms, native: true};
-    }
-    const packed = packText(expandPlaceholders(template, ctx), {profile: ctx.profile});
-    if (!packed) throw new Error("message does not fit in 16 frames");
-    return Object.assign(packed, {native: false});
-  }
-
   const profileFromName = name => ({"field-day": PROFILE.FIELD_DAY, "rtty-roundup": PROFILE.RTTY}[name] || PROFILE.UNKNOWN);
 
   return {
     ALPHABET, MAX_FRAMES, MAX_TEXT, FRAME_BITS, ATOM, CALL, ROLE, NUM, LOC, PAIR, PROFILE,
-    CONTROL_TEXT, ARRL_SECTIONS, DEFAULT_FKEYS, FILLER_TEXT,
+    CONTROL_TEXT, ARRL_SECTIONS, FILLER_TEXT,
     chkcall, pack28, unpack28, standardCall,
     callAtom, numAtom, locAtom, zoneLocAtom, classSectionAtom, numTimeAtom, controlAtom, grid4Atom, text5Atom,
     packAtom, unpackAtom, renderAtom, renderFrame, normalize, normalizeSerials,
     packText, packAtoms, unpackFrames, displayText, stripFiller,
-    compileMacro, expandPlaceholders, profileFromName,
+    profileFromName,
   };
 }));

@@ -11,6 +11,19 @@ published.
 
 ## Working tree — not committed
 
+**JTTY: the operating side of WSJT-X 3.3.0-beta14.**
+
+* Function keys in sets of 16 (Run, S&P, Chat, own copies) with beta14's tokens `%[ %] %L %N %R`;
+  *Enter sends message*, *Rcvd*, *Call next* and TU NOW, the Chat *MyCall:* prefix, recall of earlier
+  overs (Ctrl+Up), F9, F10. New `data/jtty-macros.js`. `%E` goes out without `599`.
+* `%L` logs to QRPLog's log *JTTY* and counts the serial up.
+* Callsigns of the sending stations over the spectrum, on the page and in QRPLog's palette; a click
+  tunes there and takes the call.
+* Fixed: text typed while LIVE was still keying the radio lost its beginning.
+* Not taken: the RX/TX steps on F11/F12 (browser keys) and the diddle time limit (*Live
+  entry idle stop* does it).
+* Tests: `tools/jtty-macros-test.js`, `tools/jtty-macros-smoke.js`. Not yet tried on the air.
+
 **WATCH: OHF.**
 
 * WATCH (PC, Raspberry Pi, Windows): an **OHF** tab. Until now the OHF page offered *WATCH

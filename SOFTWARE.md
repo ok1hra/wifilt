@@ -3971,17 +3971,22 @@ about 100 ms, in testing).
 
 ### 6b.5 TX — sending
 
-**DX call** and **Exch** fill `%H` and `%E`; your call (`%M`) comes from SETUP → Identity.
-**F1–F8** are WSJT-X's function keys — `CQ %M CQ`, `%H %E`, `%H TU CQ %M CQ`, `%M`, `%H`,
-`TU NOW %Q %E`, `%H AGN?`, `%E` — sent as WSJT-X's own compact frames (the F-keys work while
-the focus is in TX or nowhere). Edit them under SETTINGS → ADVANCED; an edited key is packed as
-text. `%E` is a serial number, a Field Day `1D EMA`, or under RTTY Roundup a serial or a
-state/province; a key whose call or exchange does not fit is refused, never sent differently.
+The function keys come in WSJT-X 3.3's sets — **Run**, **S&P**, **Chat** and your own copies —
+with 16 keys each (F1–F8, Shift+F1–F8). What the keys send, **Enter sends message**, **Call next**
+and the macro tokens are on the [manual page](manual/en/data-jtty.md#tx). Details beyond it:
+
+* A macro is expanded and packed as text; WSJT-X's compact frames come out of the packing. A token
+  with nothing to stand for (`%H` without a DX call, `%Q` without a Call next, `%R` for a station
+  not decoded) is refused, and nothing is sent, logged or counted.
+* `%L` logs once the radio has accepted the transmission, into QRPLog's log **JTTY** (the active
+  log and its numbers are left alone), with the exchange sent in the note. `%L` together with `%Q`
+  sends the next station the following serial number.
+* Keys edited before there were sets are kept as the set **My keys**.
 
 **Message** + **Enter** sends a whole message; the counter beside it says how many frames and
 seconds that is. A text over 80 characters goes out as one continuing message.
 
-**Live entry** (**LIVE** or **Alt+J**) is WSJT-X 3.3's: it starts transmitting at once and sends
+**Live entry** (**LIVE**, **F9** or **Alt+J**) is WSJT-X 3.3's: it starts transmitting at once and sends
 what you type as you type it — after a pause of 1.5 s, or in batches of words — keeping PTT on
 with `<<<<<` filler frames between (receivers drop the filler). Text already sent is locked.
 **Enter** sends the rest as the end of the message and lets PTT drop; with nothing typed for
@@ -3993,7 +3998,7 @@ at once. One transmission is never longer than 180 s.
 **Transmit**: TRX RF power (as on the RTTY page), TX offset, **Hold TX**, **Live entry** on/off
 and its idle stop. The TX level is the CAL PLAN calibration RTTY, JS8 and WSPR share.
 **ADVANCED**: RX offset, F Tol, search band (wider costs CPU — keep the default on a phone),
-exchange profile, the eight function keys (**DEFAULTS** restores them), and **TrxNet text
+exchange profile, the function key sets, and **TrxNet text
 stream** — decoded JTTY on `/jtty-rx` and every transmission on `/jtty-tx` to TrxNet devices
 that subscribe with `/s-jtty` (`tools/jtty-stream-listen.py` is the reference listener).
 The settings travel with the station like RTTY's; the RX and TX offsets stay in each browser.

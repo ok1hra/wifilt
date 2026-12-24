@@ -179,7 +179,9 @@
     fetch('/state?radio=lan', { cache: 'no-store', signal: AbortSignal.timeout(4000) })
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        radio.frequency = Number(d.frequency) || 0;
+        var hz = Number(d.frequency) || 0;
+        if (TxGainCal.bandOf(hz) !== TxGainCal.bandOf(radio.frequency)) board.clear();
+        radio.frequency = hz;
         radio.mode = String(d.mode || '').trim();
         radio.tx = !!d.tx;
         radio.rfPower = Number(d.rfPower) || 0;
@@ -352,7 +354,7 @@
 
   // ── engine ────────────────────────────────────────────────────────────────
 
-  var scope = null, store = null, rxView = null, receiver = null, streamFeed = null, jttyTx = null;
+  var scope = null, board = JttyRxLog.createCallBoard(), store = null, rxView = null, receiver = null, streamFeed = null, jttyTx = null;
   var gainStore = null, modLevelClient = null, modLevel = 0;
   var myCall = '', currentEcho = null;
 
@@ -381,6 +383,7 @@
       onUpdates: function (updates) {
         store.apply(updates).forEach(function (m) {
           rxView.upsert(m);
+          board.update(m, myCall);
           if (m.status !== 'expired' && scope) scope.markDecode(m.audioHz, m.snr);
         });
         streamFeed.push(updates);
@@ -400,7 +403,9 @@
       onTune: function (hz, event) {
         if (event && event.shiftKey) setOffsets(null, hz);
         else setOffsets(hz, settings.holdTx ? null : hz);
-      }
+      },
+      labels: function () { return board.labels(); },
+      onLabel: function (label) { workStation(label.hz, label.call); }
     });
 
     gainStore = new TxGainCal.TxGainStore();
@@ -481,13 +486,19 @@
   function onLineDouble(id) {
     var m = store.get(id);
     if (!m) return;
-    setOffsets(m.audioHz, settings.holdTx ? null : m.audioHz);
+    var sender = JttyRxLog.senderOf(m.text, false, myCall);
+    if (sender && sender.kind !== 'own') { workStation(m.audioHz, sender.call); return; }
     var words = m.text.split(' '), call = '';
     for (var i = 0; i < words.length; i++) {
       if (words[i] === 'CQ' || words[i] === myCall || !JttyCodec.standardCall(words[i])) continue;
       call = words[i];
       break;
     }
+    workStation(m.audioHz, call);
+  }
+
+  function workStation(hz, call) {
+    setOffsets(hz, settings.holdTx ? null : hz);
     if (call && global.LogRadio && global.LogRadio.insertWord) global.LogRadio.insertWord(call, lanSlot, null);
   }
 

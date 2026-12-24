@@ -34,8 +34,21 @@
       profile: "unknown", exchange: "001",
       liveEntry: true, liveIdleS: 20,
       rfPercent: null,
-      fkeys: null,       // null = the eight WSJT-X defaults (JttyCodec.DEFAULT_FKEYS)
+      enterSends: false, callPrefix: true,
+      macros: {current: "Run", sets: []},   // edited and own sets only (jtty-macros.js)
+      fkeys: null,       // eight keys edited before there were sets; the page turns them into one
     };
+  }
+
+  // Kept valid here, not in jtty-macros.js: QRPlog's palette saves these
+  // settings without loading the page's macros.
+  function normalizeMacros(m) {
+    const text = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    const sets = (m && Array.isArray(m.sets) ? m.sets : [])
+      .filter(s => s && typeof s.name === "string" && s.name.trim() && Array.isArray(s.keys)).slice(0, 12)
+      .map(s => ({name: s.name.slice(0, 20), role: ["run", "sp"].indexOf(s.role) >= 0 ? s.role : "off",
+        keys: s.keys.slice(0, 16).map(k => (Array.isArray(k) ? [text(k[0], 16), text(k[1], 80)] : ["", ""]))}));
+    return {current: (m && text(m.current, 20)) || "Run", sets};
   }
 
   const inRange = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
@@ -61,6 +74,9 @@
       liveEntry: s.liveEntry !== false,
       liveIdleS: LIVE_IDLE_CHOICES_S.indexOf(Number(s.liveIdleS)) >= 0 ? Number(s.liveIdleS) : d.liveIdleS,
       rfPercent: inRange(rfPercent, 1, 100) ? Math.round(rfPercent) : d.rfPercent,
+      enterSends: s.enterSends === true,
+      callPrefix: s.callPrefix !== false,
+      macros: normalizeMacros(s.macros),
       fkeys,
     };
   }
