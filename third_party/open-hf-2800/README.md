@@ -54,6 +54,9 @@ stream, where the peer ACKs and drops it); "Highest gear" (a wide gear) does not
 ladder, where upstream maps G2 to N1 and G5 to N4; and in #110 the session's
 width comes from the burst that was heard, not from L2 flag 0x80, which on DATA
 is the TX epoch (upstream takes a wide DATA of epoch 1 for a 500 Hz session).
+G0 and N1 exist on both widths, so there 500 Hz is only assumed until a frame
+of the peer settles it (another gear, a late CONN_ACK, a Short-SACK, or a SACK
+whose rec_gear is not N1; on the wire the SACK's narrow flag follows rec_gear).
 Not ported: ML ACM, ML BUSY, the band advisor, telemetry.
 
 `tools/ohf-interop-narrow.js` runs a 500 Hz link against the real daemon (Rust or

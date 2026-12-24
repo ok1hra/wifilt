@@ -804,6 +804,49 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     await sim.run(60, () => streamBytes(a, 5).bytes.length > 0);
     check("#110 sim: linked by the banner with every CONN_ACK lost", a.engine.state === "CONNECTED" && td.decode(streamBytes(a, 5).bytes) === "banner", a.engine.state);
   }
+  // #110: G0 and N1 are on both ladders, so a link that came up on one only guesses 500 Hz
+  {
+    const st = new Sim().add("HB9BRJ"), e = st.engine;
+    const sub = seq => ({streamId: 5, subframes: [{streamId: 5, flags: 0, streamOffset: seq * 2, payload: te.encode("PQ")}]});
+    const up = (sid, gear) => {
+      e.abort(); e.connect("HB9AK-1"); e.sessionId = sid;
+      e.handleRx(burst(mk(L.FT.DATA_BURST, "HB9AK-1", "HB9BRJ", 6, sid, sub(0)), gear, "HB9AK-1"));
+      return e.state === "CONNECTED" && e.narrowOnly;
+    };
+    const sack = (narrow, recGear) => burst(mk(L.FT.SACK, "HB9AK-1", "HB9BRJ", 9, e.sessionId, {flags: L.makeFlags({narrow}), meta: {ackSeq: 1, ok: true, snr: 10, evm: -10, recGear}}), "N1", "HB9AK-1");
+    let g = up(0x5701, "G0");
+    e.handleRx(burst(mk(L.FT.DATA_BURST, "HB9AK-1", "HB9BRJ", 7, 0x5701, sub(1)), "G1", "HB9AK-1"));
+    check("#110 width: G0, then a G1 burst: 2.8 kHz", g && !e.narrowOnly && e.controlGear === "G1" && e.acm.ladder[e.acm.maxIdx].gearId === "G7", [g, e.narrowOnly, e.controlGear]);
+    g = up(0x5702, "N1"); e.handleRx(sack(false, "N1"));
+    check("#110 width: a SACK that recommends N1 tells nothing", g && e.narrowOnly && e.widthGuessed);
+    e.handleRx(sack(false, "G0"));
+    check("#110 width: a G0 SACK without the narrow flag: 2.8 kHz", !e.narrowOnly);
+    g = up(0x5712, "N1"); e.handleRx(sack(false, "G2"));
+    check("#110 width: a G2 SACK: 2.8 kHz", g && !e.narrowOnly);
+    g = up(0x5703, "N1"); e.handleRx(sack(true, "G0")); e.handleRx(sack(false, "G2"));
+    check("#110 width: a SACK with the flag settles 500 Hz for good", g && e.narrowOnly);
+    g = up(0x5704, "N2"); e.handleRx(sack(false, "G2"));
+    check("#110 width: N2 is 500 Hz without a guess", g && e.narrowOnly);
+    g = up(0x5705, "G0");
+    e.handleRx(burst(mk(L.FT.CONN_ACK, "HB9AK-1", "HB9BRJ", 8, 0x5705, {flags: 0, meta: {snr: 4, rec_gear: "G1"}}), "G1", "HB9AK-1"));
+    check("#110 width: a late wide CONN_ACK: 2.8 kHz", g && !e.narrowOnly);
+    up(0x5706, "G0"); e.abort();
+    check("#110 width: closing the link restores the wide base", !e.narrowOnly && !e.widthGuessed);
+  }
+  for (const loss of [0, 0.25]) {
+    const sim = new Sim({snrDb: 4}), a = sim.add("OK1HRA"), b = sim.add("OK4DC"), d1 = pseudo(3000, 3), d2 = pseudo(3000, 5);
+    let x = 7;
+    const rnd = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    sim.fate = rec => (rec.ftype === "CONN_ACK" ? "lost" : a.engine.state === "CONNECTED" && rnd() < loss ? (rnd() < 0.5 ? "crc" : "lost") : "ok");
+    b.engine.on.stateChange = s => { if (s === "CONNECTED") { b.engine.acm.resetTo("G0"); b.engine.sendStreamData(5, d1, {fin: true, compressible: false}); } };
+    a.engine.connect("OK4DC");
+    await sim.run(120, () => a.engine.state === "CONNECTED");
+    const guessed = a.engine.widthGuessed;
+    a.engine.sendStreamData(2, d2, {fin: true, compressible: false}); sim.snrDb = 20;
+    await sim.run(600, () => streamBytes(a, 5).bytes.length === d1.length && streamBytes(b, 2).bytes.length === d2.length);
+    check(`#110 width sim: a wide link up on G0, loss ${loss}: both files, both ends 2.8 kHz`, guessed && eq(streamBytes(a, 5).bytes, d1) && eq(streamBytes(b, 2).bytes, d2) &&
+      !a.engine.narrowOnly && !b.engine.narrowOnly, [guessed, a.engine.narrowOnly, streamBytes(a, 5).bytes.length, streamBytes(b, 2).bytes.length]);
+  }
   // #123: MYCALL alias in the burst header, the learned header call, the ACM reset
   {
     const sim = new Sim(), gw = sim.add("HB9AK-13"), cli = sim.add("HB9BRJ", {initialGear: "G2"});

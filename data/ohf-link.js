@@ -364,7 +364,7 @@
     this.peerWideN1Bridge = false;      // the peer set FLAG_WIDE_N1_BRIDGE on its CONNECT / CONN_ACK
     this.peerNarrowV2 = false;          // ... FLAG_NARROW_V2: Phase B gears and Short-SACKs may go to it
     this.peerL1Call = null;             // the peer's burst-header call when it is not its session call (a MYCALL alias)
-    this.lastConnAckGear = null; this.connAckReceived = false;
+    this.lastConnAckGear = null; this.connAckReceived = false; this.widthGuessed = false;
     this.recentRechunked = [];          // [{seq, gearId, subs}], the last 4 re-packed bursts: their SACK may still come
     this.lastSentSack = null;           // {sackSeq, frame, carrierHz, sessBound, gearId, shortRobust, steppedDown, retried}
     this.outboundReportT = null;        // when the peer last reported SNR on one of our bursts
@@ -436,7 +436,7 @@
     this.sessionId = 0; this.peerCapabilities = []; this.lastConnectSeq = null; this.peerWideN1Bridge = false;
     this.lastSentSack = null; this.outboundReportT = null; this.sackUpgradeBlockedT = null; this.lastDataAckSeq = null; this.sackYieldUntil = 0;
     this.unackedAborts = []; this.peerAbortSeqs = [];
-    this.recentRechunked = []; this.peerNarrowV2 = false; this.lastConnAckGear = null; this.connAckReceived = false;
+    this.recentRechunked = []; this.peerNarrowV2 = false; this.lastConnAckGear = null; this.connAckReceived = false; this.widthGuessed = false;
     // v0.6.1-beta.4: a new session never starts on the gear the last one ended with
     this.acm.setExtendedNarrow(false);
     this.acm.resetTo(this.init.initialGear in this.acm.indexMap ? this.init.initialGear : this.narrowOnly ? "N1" : "G2");
@@ -496,6 +496,16 @@
     this.controlGear = "N1";
   };
 
+  // The width of a link that came up on a G0/N1 burst (its CONN_ACK missed) was a guess: the
+  // peer's first frame that tells it settles it.
+  E.settleWidth = function (narrow) {
+    if (!this.widthGuessed) return;
+    this.widthGuessed = false;
+    if (narrow) return;
+    this.restoreBaseNarrowMode();
+    this.trace("[L2] The peer's session is 2.8 kHz wide: leaving 500 Hz");
+  };
+
   E.connect = function (peer, initialGear, carrierHz) {
     // Never take over a live session silently: the old peer would keep repeating DATA (upstream #62).
     if (this.state === "CONNECTING" || this.state === "CONNECTED")
@@ -540,7 +550,7 @@
     const want = Boolean(enabled);
     if (!want && this.narrowLocked) { this.regulatoryBlocks++; this.trace("[REGULATORY] Wide mode refused: the narrow-only ceiling is locked (<=500 Hz)."); return false; }
     const was = this.narrowOnly;
-    this.narrowOnly = want; this.baseNarrowOnly = want; this.sessionForcedNarrow = false;
+    this.narrowOnly = want; this.baseNarrowOnly = want; this.sessionForcedNarrow = false; this.widthGuessed = false;
     // v0.6.0-beta.2 (#90): a width command that changes nothing (a client's BW2750 while wide)
     // keeps the ACM as it is; going wide builds it from the configured gears, not G2..G7.
     if (want !== was) {
@@ -1825,6 +1835,7 @@
       const ss = rx.shortSack, desc = `(${ss.robust ? "BPSK" : "QPSK"}) @${rx.carrierHz.toFixed(0)}Hz sid=0x${ss.sessionId.toString(16).padStart(4, "0")} ack=${ss.ackSeq} ${ss.ok ? "OK" : "NACK rv=" + ss.nextRv} rec=${ss.recGear} | SNR=${rx.snrDb.toFixed(1)}dB`;
       if (this.state !== "CONNECTED" || !this.narrowOnly || !this.peerAddr || this.sessionId === 0 || ss.sessionId !== this.sessionId ||
           Math.abs(Number(rx.carrierHz) - this.sessionCarrierHz) > 150) { this.trace("[RX] SHORT_SACK overheard " + desc); return; }
+      this.settleWidth(true);
       if (!this.peerNarrowV2) { this.peerNarrowV2 = true; this.acm.setExtendedNarrow(true); }
       this.framesRx++; this.lastPeerRx = this.now();
       const meta = {ackSeq: ss.ackSeq, ok: ss.ok, nextRv: ss.nextRv, subCount: ss.subCount, ackBitmap: ss.ackBitmap, recGear: ss.recGear};
@@ -2017,6 +2028,7 @@
           if (frame.sessionId !== 0) this.sessionId = frame.sessionId;
           this.inFlight = null; this.state = "CONNECTED";
         }
+        this.settleWidth(Boolean(frame.flags & L.FLAG.NARROW));
         if ((frame.flags & L.FLAG.NARROW) && !this.narrowOnly) this.forceNarrowSession();
         this.peerCapabilities = peerCapsWithFlags(frame);
         this.peerWideN1Bridge = Boolean(frame.flags & FLAG_WIDE_N1_BRIDGE);
@@ -2095,7 +2107,13 @@
       return;
     }
 
-    if (frame.ftype === FT.SACK) { if (toUs) this.handleSack(frame); return; }
+    if (frame.ftype === FT.SACK) {
+      if (!toUs) return;
+      // on the wire the flag follows rec_gear, and N1 is recommended on both widths
+      if (fromPeer && frame.meta && frame.meta.recGear !== "N1") this.settleWidth(Boolean(frame.flags & L.FLAG.NARROW));
+      this.handleSack(frame);
+      return;
+    }
 
     if (frame.ftype === FT.DATA || frame.ftype === FT.DATA_BURST) {
       if (!toUs) return;
@@ -2106,10 +2124,12 @@
       if (promote) {
         this.inFlight = null; this.state = "CONNECTED";
         // The burst's own width decides; upstream reads flag 0x80, which on DATA is the transfer epoch.
-        if (h.narrow && !this.narrowOnly) this.forceNarrowSession();
+        // G0 and N1 are on both ladders: 500 Hz for now, settleWidth corrects it.
+        if (h.narrow && !this.narrowOnly) { this.forceNarrowSession(); this.widthGuessed = h.gearId === "G0" || h.gearId === "N1"; }
         this.trace(`[L2] Link up with ${fmt(frame.src)} on its ${L.FT_NAME[frame.ftype]} (sid=0x${this.sessionId.toString(16).padStart(4, "0")}): the CONN_ACK was missed`);
         this.emitState();
       }
+      if (h.gearId !== "G0" && h.gearId !== "N1") this.settleWidth(Boolean(h.narrow));
       // The same seq again: our SACK was lost. Answer it robustly; a lost fast G2 SACK before any
       // report drops our own gear back to the control gear.
       const isDup = this.lastDataAckSeq === frame.seq;
