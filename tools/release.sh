@@ -762,7 +762,9 @@ build_oi3_hex() {
     rm -f "$log"
   else
     rm -rf "$out"
-    OI3_HEX_FAILED="$(grep -m1 '^ERROR' "$log" || tail -n1 "$log")"
+    # The compiler's own first error; arduino-cli ends with a bare "exit status 1".
+    OI3_HEX_FAILED="$(grep -m1 -E '^ERROR|(^|[ :])error: ' "$log" || tail -n1 "$log")"
+    grep -q '^WARNING: .*uncommitted' "$log" && OI3_HEX_FAILED+=" (zdroj OI3 měl necommitnuté změny)"
     warn "  build OI3 selhal (viz $log) -- balíčky bez firmwaru OI3: $OI3_HEX_FAILED"
   fi
   return 0
