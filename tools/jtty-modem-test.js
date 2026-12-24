@@ -140,6 +140,39 @@ function mix(stations, totalS) {
     JSON.stringify(messages.map(x => x.text + "@" + x.audioHz)));
 }
 {
+  // A decode in a fixed channel below the last one: the channels after it in
+  // the same pass still search (they were handed no surface and threw, every
+  // window again: a station at 1200-1400 Hz silenced the receiver).
+  const a = station("CQ OK1HRA CQ", 1300, 0.5, 0.3);
+  const b = station("CQ DL1ABC CQ", 1700, 0.9, 0.2);
+  const {messages} = receive(mix([a, b], 5));
+  check("two stations, both in the fixed channels", messages.length === 2 &&
+    ["CQ OK1HRA CQ", "CQ DL1ABC CQ"].every(t => messages.some(x => x.text === t)),
+    JSON.stringify(messages.map(x => x.text + "@" + x.audioHz)));
+}
+{
+  // WSJT-X since v3.3.0-beta8: the fixed channels tile the whole band
+  const wide = {searchLowHz: 200, searchHighHz: 2800};
+  const n = new M.Receiver(wide).channels();
+  check("200-2800 Hz: nine fixed channels, 10 Hz past their edges", n.length === 10 &&
+    Math.abs(n[1].fc - n[1].fwid - 190) < 1e-9 && Math.abs(n[9].fc + n[9].fwid - 2810) < 1e-9 &&
+    n.slice(2).every((c, i) => Math.abs((n[i + 1].fc + n[i + 1].fwid) - (c.fc - c.fwid) - 20) < 1e-9));
+  const f0 = [250, 600, 1150, 1500, 1900, 2400, 2750];
+  const st = f0.map((f, i) => station(`CQ OK1H${"ABCDEFG"[i]}A CQ`, f, 0.4 + 0.13 * i, 0.1));
+  const {messages} = receive(mix(st, 6), wide);
+  check("seven stations over 200-2800 Hz, each once where it is", messages.length === f0.length &&
+    f0.every((f, i) => messages.some(x => x.text === st[i].packed.text && Math.abs(x.audioHz - f) < 1)),
+    JSON.stringify(messages.map(x => x.text + "@" + x.audioHz)));
+  // on and around a boundary between two channels: found once, at its peak
+  const edge = 200 + 2600 / 9;
+  let wrong = [];
+  for (const d of [-6, -3, 0, 3, 6]) {
+    const {messages} = receive(mix([station("CQ OK1HRA CQ", edge + d, 0.5)], 4), wide);
+    if (messages.length !== 1 || Math.abs(messages[0].audioHz - edge - d) >= 1) wrong.push(d + ": " + JSON.stringify(messages.map(x => x.audioHz)));
+  }
+  check("a signal across a channel boundary: one decode, its frequency right", !wrong.length, wrong.join("; "));
+}
+{
   // overlapping in time and 40 Hz apart: needs subtraction
   const a = station("CQ OK1HRA CQ", 1500, 0.5, 0.3);
   const b = station("CQ G4XYZ CQ", 1540, 0.6, 0.12);

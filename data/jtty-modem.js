@@ -1,10 +1,10 @@
 // JTTY modem: frames -> 4-GFSK audio, and the receiver that finds, decodes and
 // assembles JTTY messages in the AUD1 RX stream. SPDX-License-Identifier:
 // GPL-3.0-or-later. JavaScript port of WSJT-X lib/jtty (C) K1JT, K9AN, G4KLA,
-// N9ADG, DL3WDG, W3SZ, KJ5HST, KD0BTO and contributors, pinned at v3.3.0-beta5
-// d89fe30ca: genjtty.f90, gen_jttywave.f90, tbcc.f90, jtty_tbcc_list_decoder.f90,
+// N9ADG, DL3WDG, W3SZ, KJ5HST, KD0BTO and contributors, pinned at
+// v3.3.0-beta14 70cbf732: genjtty.f90, gen_jttywave.f90, tbcc.f90, jtty_tbcc_list_decoder.f90,
 // jtty_tbcc_decoder.f90, jtty_mdecode.f90, jtty_peakup.f90,
-// jtty_payload_correlators.f90, subtract_jtty.f90, ana64a.f90. Port (C) 2026
+// jtty_payload_correlators.f90, jtty_frequency_mixer.f90, subtract_jtty.f90, ana64a.f90. Port (C) 2026
 // RemoteQTH.com. docs/jtty-implementace.md §3-§4.
 //
 // Where this differs from upstream, it is the sample rate, nothing else.
@@ -77,6 +77,10 @@
   const NTZ = Math.round(0.016 * FS / SYNC_HOP);
   const SMIN = 4.6;
   const MAX_CAND = 100;
+  // Fixed channels tile the search band; each looks 10 Hz past its edges, the
+  // sync peak's half-width, so a signal just over a boundary is found at its
+  // peak (upstream since v3.3.0-beta8, there 200-2800 Hz by default).
+  const CHAN_WIDTH_HZ = 300, CHAN_OVERLAP_HZ = 10, MAX_CHAN = 16;
 
   // jtty_mdecode constants
   const MAX_ACTIVE = 30, MAX_RECENT = MAX_ACTIVE * 16, MAX_GAP = 3, MAX_RETRO = 3;
@@ -90,7 +94,7 @@
   // ── FFT (radix-2, split re/im, unnormalised; sign -1 = forward) ─────────
 
   const fftTables = new Map();
-  function fft(re, im, n, sign) {
+  function fftTable(n) {
     let t = fftTables.get(n);
     if (!t) {
       const bits = Math.log2(n) | 0, rev = new Uint32Array(n);
@@ -104,15 +108,34 @@
       t = {rev, cos, sin};
       fftTables.set(n, t);
     }
-    const {rev, cos, sin} = t;
-    for (let i = 0; i < n; i++) {
-      const j = rev[i];
-      if (j > i) {
-        let x = re[i]; re[i] = re[j]; re[j] = x;
-        x = im[i]; im[i] = im[j]; im[j] = x;
+    return t;
+  }
+
+  // The butterflies from stage `size` up. Two stages run in one sweep over the
+  // memory; every product and sum is the plain radix-2 loop's, in its order, so
+  // the result is the same to the bit.
+  function butterflies(re, im, n, sign, size, t) {
+    const {cos, sin} = t;
+    for (; 2 * size <= n; size <<= 2) {
+      const h = size >> 1, step = n / size, half = step >> 1;
+      for (let start = 0; start < n; start += 2 * size) {
+        for (let k = 0; k < h; k++) {
+          const a = start + k, b = a + h, c = b + h, d = c + h;
+          let wr = cos[k * step], wi = sign * sin[k * step];
+          const br = re[b] * wr - im[b] * wi, bi = re[b] * wi + im[b] * wr;
+          const dr = re[d] * wr - im[d] * wi, di = re[d] * wi + im[d] * wr;
+          const b1r = re[a] - br, b1i = im[a] - bi, a1r = re[a] + br, a1i = im[a] + bi;
+          const d1r = re[c] - dr, d1i = im[c] - di, c1r = re[c] + dr, c1i = im[c] + di;
+          wr = cos[k * half]; wi = sign * sin[k * half];
+          let xr = c1r * wr - c1i * wi, xi = c1r * wi + c1i * wr;
+          re[c] = a1r - xr; im[c] = a1i - xi; re[a] = a1r + xr; im[a] = a1i + xi;
+          wr = cos[(k + h) * half]; wi = sign * sin[(k + h) * half];
+          xr = d1r * wr - d1i * wi; xi = d1r * wi + d1i * wr;
+          re[d] = b1r - xr; im[d] = b1i - xi; re[b] = b1r + xr; im[b] = b1i + xi;
+        }
       }
     }
-    for (let size = 2; size <= n; size <<= 1) {
+    for (; size <= n; size <<= 1) {
       const half = size >> 1, step = n / size;
       for (let start = 0; start < n; start += size) {
         for (let k = 0, w = 0; k < half; k++, w += step) {
@@ -125,6 +148,18 @@
         }
       }
     }
+  }
+
+  function fft(re, im, n, sign) {
+    const t = fftTable(n), rev = t.rev;
+    for (let i = 0; i < n; i++) {
+      const j = rev[i];
+      if (j > i) {
+        let x = re[i]; re[i] = re[j]; re[j] = x;
+        x = im[i]; im[i] = im[j]; im[j] = x;
+      }
+    }
+    butterflies(re, im, n, sign, 2, t);
   }
 
   // ── FEC: CRC-12 + tail-biting K=10 r=1/2 (tbcc.f90) ─────────────────────
@@ -531,18 +566,30 @@
     return t;
   }
 
-  // twkfreq with a(2)=a(3)=0: c1 = c0 * exp(-i 2 pi f t).
-  function shift(c0, f, n, out) {
+  // twkfreq with a(2)=a(3)=0, c1 = c0 * exp(-i 2 pi f t), run on demand
+  // (jtty_frequency_mixer.f90): a candidate mixes its sync symbols first, its
+  // payload only once the sync has passed. Skipped samples still step the
+  // oscillator, so what is mixed is the same, to the bit, as mixed from the
+  // window's start.
+  function mixer(f) {
     const d = -2 * Math.PI * f / FS;
-    const wr = Math.cos(d), wi = Math.sin(d);
-    let pr = 1, pi = 0;
-    for (let i = 0; i < n; i++) {
-      out.re[i] = c0.re[i] * pr - c0.im[i] * pi;
-      out.im[i] = c0.re[i] * pi + c0.im[i] * pr;
+    return {wr: Math.cos(d), wi: Math.sin(d), pr: 1, pi: 0, at: 0};
+  }
+  function mix(c0, m, from, to, out) {
+    const {wr, wi} = m, xr = c0.re, xi = c0.im, or = out.re, oi = out.im;
+    let {pr, pi, at: i} = m;
+    if (to > NCHUNK) to = NCHUNK;
+    for (; i < from && i < to; i++) {
       const t = pr * wr - pi * wi; pi = pr * wi + pi * wr; pr = t;
       if ((i & 1023) === 1023) { const g = 1 / Math.hypot(pr, pi); pr *= g; pi *= g; }
     }
-    return out;
+    for (; i < to; i++) {
+      or[i] = xr[i] * pr - xi[i] * pi;
+      oi[i] = xr[i] * pi + xi[i] * pr;
+      const t = pr * wr - pi * wi; pi = pr * wi + pi * wr; pr = t;
+      if ((i & 1023) === 1023) { const g = 1 / Math.hypot(pr, pi); pr *= g; pi *= g; }
+    }
+    m.pr = pr; m.pi = pi; m.at = i;
   }
 
   // subtract_jtty: matched-filter channel gain, low-passed over ~2 symbols.
@@ -606,14 +653,14 @@
     const c1 = {re: new Float64Array(ib + npsync + 1), im: new Float64Array(ib + npsync + 1)};
     for (let idf = -5; idf <= 5; idf++) {
       const f = f0 + 0.5 * idf;
-      shift(c0, f, ib + npsync, c1);
+      mix(c0, mixer(f), ia, ib + npsync, c1);
       for (let i0 = ia; i0 <= ib; i0 += 4) {
         const p = syncPower(c1, i0);
         if (p > pmax) { pmax = p; fpk = f; xpk = i0 / FS; zbest = {f, i0}; }
       }
     }
     if (zbest) {
-      shift(c0, zbest.f, ib + npsync, c1);
+      mix(c0, mixer(zbest.f), ia, ib + npsync, c1);
       const ph = new Float64Array(NSYNC), zr = new Float64Array(NSYNC), zi = new Float64Array(NSYNC);
       for (let i = 0; i < NSYNC; i++) {
         let sr = 0, si = 0;
@@ -711,6 +758,7 @@
       this.active = [];
       this.recent = [];
       this.aliasRefs = [];
+      this.pristine = new Map();   // window start -> {c0, s0, jlo, jhi} before any subtraction
       this.nextMessageId = 1;
       this.windows = 0;
       this.frames = 0;
@@ -740,11 +788,11 @@
       const updates = [];
       while (this.nextStart + NCHUNK_IN <= this.bufferEnd) {
         if (this.nextStart < this.bufferStart) this.nextStart = this.bufferStart;
-        const t0 = Date.now();
-        this.step(this.nextStart, updates);
+        const t0 = Date.now(), at = this.nextStart;
+        this.nextStart += NSTEP_IN;      // first: a window that throws is not tried again for ever
+        this.step(at, updates);
         this.lastWindowMs = Date.now() - t0;
         this.windows++;
-        this.nextStart += NSTEP_IN;
       }
       return updates;
     }
@@ -779,8 +827,9 @@
       const c = this.config;
       const list = [{fc: c.rxHz, fwid: c.ftolHz, ch: 0}];
       const span = c.searchHighHz - c.searchLowHz;
-      const n = Math.max(1, Math.round(span / 300));
-      for (let i = 0; i < n; i++) list.push({fc: c.searchLowHz + span * (i + 0.5) / n, fwid: span / n / 2, ch: i + 1});
+      const n = Math.max(2, Math.min(MAX_CHAN, Math.round(span / CHAN_WIDTH_HZ)));
+      const half = span / n / 2;
+      for (let i = 0; i < n; i++) list.push({fc: c.searchLowHz + (2 * i + 1) * half, fwid: half + CHAN_OVERLAP_HZ, ch: i + 1});
       return list;
     }
 
@@ -791,7 +840,15 @@
       for (let i = 0; i < x.length; i += 7) if (x[i] !== 0) { any = true; break; }
       if (!any) return [];
       const t0 = istart / RATE_IN;
-      const c0 = analytic(x, NCHUNK_IN);
+      // The audio of a window never changes, so a retro search takes the
+      // conversion (and, below, the sync surface) its forward search made.
+      let kept = this.pristine.get(istart);
+      if (!kept) {
+        kept = {c0: analytic(x, NCHUNK_IN), s0: null, jlo: 0, jhi: -1};
+        this.pristine.set(istart, kept);
+        for (const k of this.pristine.keys()) if (k < istart - MAX_RETRO * NSTEP_IN) this.pristine.delete(k);
+      }
+      const c0 = {re: kept.c0.re.slice(), im: kept.c0.im.slice()};
       if (interferer) subtract(c0, interferer.tones, interferer.f1, interferer.tsync - t0);
 
       const cfg = this.config;
@@ -807,24 +864,26 @@
       if (!channels.length) return [];
       const jlo = Math.min(...channels.map(c => c.ja)), jhi = Math.max(...channels.map(c => c.jb));
 
-      const ctx = {t0, c0, s0: null, jlo, jhi, cands: [], ch0ok: [], subtracted: [], anySubtracted: false,
-        interferer: Boolean(interferer), updates};
+      const ctx = {t0, c0, s0: null, s0Valid: false, jlo, jhi, cands: [], ch0ok: [], subtracted: [], anySubtracted: false,
+        interferer: Boolean(interferer), updates, kept,
+        // the subtracted frame's first sample: only what it covers has changed
+        changedFrom: interferer ? Math.round((interferer.tsync - t0) * FS) : 0};
       const c1 = {re: new Float64Array(NCHUNK), im: new Float64Array(NCHUNK)};
       ctx.c1 = c1;
 
       // Phase A: channel 0 first, up to two passes over the residual.
       for (let pass = 0; pass < 2; pass++) {
         if (pass === 1 && !ctx.anySubtracted) break;
-        if (!ctx.s0) this.buildS0(ctx);
+        if (!ctx.s0Valid) this.buildS0(ctx);
         const ch0 = channels.find(c => c.ch === 0);
         if (ch0) this.processChannel(ctx, ch0);
       }
       ctx.anySubtracted = false;
       for (let pass = 0; pass < 2; pass++) {
         if (pass === 1 && !ctx.anySubtracted) break;
-        if (!ctx.s0) this.buildS0(ctx);
+        if (!ctx.s0Valid) this.buildS0(ctx);
         for (const ch of channels) if (ch.ch !== 0) this.processChannel(ctx, ch);
-        ctx.s0 = null;
+        ctx.s0Valid = false;
       }
       return ctx.subtracted;
     }
@@ -837,73 +896,99 @@
     // 4000/D Hz, so the 237 FFTs shrink by D at the same 0.98 Hz bins. The
     // cut is exact (no aliasing), only the scale of s0 changes, and s0 only
     // ever ranks candidates.
+    //
+    // s0 is a row a start time, its bins side by side. ctx.kept.s0 is the
+    // window's surface before anything was subtracted: a retro search only
+    // recomputes the rows its subtracted frame reaches (D = 1; the cut of a
+    // narrower band is not local in time, there every row is made again).
     buildS0(ctx) {
-      const nb = ctx.jhi - ctx.jlo + 1;
-      const s0 = new Float32Array(nb * NTSTEPS);
-      const jshift = Math.max(0, ctx.jlo - 24);
+      const jlo = ctx.jlo, nb = ctx.jhi - jlo + 1, kept = ctx.kept;
+      const jshift = Math.max(0, jlo - 24);
       const span = (ctx.jhi + 2 + Math.ceil(3 * BAUD / DF_SYNC) + 48 - jshift) * DF_SYNC;
       let D = 8;
       while (D > 1 && FS / D < span) D /= 2;
+      const first = !ctx.s0;
+      const reuse = first && ctx.interferer && D === 1 && kept.s0 && kept.jlo === jlo && kept.jhi === ctx.jhi;
+      const s0 = reuse ? kept.s0.slice() : ctx.s0 || new Float32Array(nb * NTSTEPS);
       const src = D === 1 ? ctx.c0 : decimateBand(ctx.c0, jshift * (NANA / NFFT_SYNC), D);
       const base = D === 1 ? 0 : jshift;
       const sync = syncFor(D);
       const nfft = NFFT_SYNC / D, hop = SYNC_HOP / D, n = NSYNC * NSS / D, mask = nfft - 1;
-      const re = new Float64Array(nfft), im = new Float64Array(nfft);
+      const re = new Float64Array(nfft), im = new Float64Array(nfft), pw = new Float64Array(nb + 4);
+      const table = fftTable(nfft), rev = table.rev;
+      const xre = src.re, xim = src.im, sre = sync.re, sim = sync.im;
       for (let step = 0; step < NTSTEPS; step++) {
         const i0 = step * hop;
+        if (reuse && (i0 + n <= ctx.changedFrom || i0 >= ctx.changedFrom + NFRAME)) continue;
+        // The input fills less than half of the FFT: put down in bit-reversed
+        // order, its first stage is a copy.
         re.fill(0); im.fill(0);
         for (let k = 0; k < n; k++) {
-          const xr = src.re[i0 + k], xi = src.im[i0 + k];
-          re[k] = sync.re[k] * xr + sync.im[k] * xi;
-          im[k] = sync.re[k] * xi - sync.im[k] * xr;
+          const xr = xre[i0 + k], xi = xim[i0 + k], r = rev[k];
+          re[r] = re[r + 1] = sre[k] * xr + sim[k] * xi;
+          im[r] = im[r + 1] = sre[k] * xi - sim[k] * xr;
         }
-        fft(re, im, nfft, -1);
-        const p = j => { const b = (j - base) & mask; return re[b] * re[b] + im[b] * im[b]; };
-        for (let j = ctx.jlo; j <= ctx.jhi; j++)
-          s0[(j - ctx.jlo) * NTSTEPS + step] = p(j - 2) + 2 * p(j - 1) + 3 * p(j) + 2 * p(j + 1) + p(j + 2);
+        butterflies(re, im, nfft, -1, 4, table);
+        for (let q = 0, b = jlo - 2 - base; q < nb + 4; q++, b++) {
+          const r = re[b & mask], i = im[b & mask];
+          pw[q] = r * r + i * i;
+        }
+        for (let q = 0, o = step * nb; q < nb; q++, o++)
+          s0[o] = pw[q] + 2 * pw[q + 1] + 3 * pw[q + 2] + 2 * pw[q + 3] + pw[q + 4];
       }
+      if (first && !ctx.interferer && D === 1) { kept.s0 = s0.slice(); kept.jlo = jlo; kept.jhi = ctx.jhi; }
       ctx.s0 = s0;
+      ctx.s0Valid = true;
     }
 
     processChannel(ctx, ch) {
-      const ja = ch.ja, jb = ch.jb;
-      const s0 = ctx.s0;
+      const ja = ch.ja, jb = ch.jb, w = jb - ja + 1;
       const nc = ch.ch === 0 ? Math.max(2, Math.min(8, Math.round(ch.fwid / (NFZ * DF_SYNC)))) : 2;
       let decoded = false;
-      if (ch.ch !== 0) {
+      // Channel 0 strikes its candidates out of a copy: what it failed on stays
+      // for the fixed channels. Theirs go out of the surface itself.
+      let s0 = ctx.s0, nb = ctx.jhi - ctx.jlo + 1, j0 = ctx.jlo;
+      if (ch.ch === 0) {
+        const own = new Float32Array(w * NTSTEPS);
+        for (let s = 0; s < NTSTEPS; s++) own.set(s0.subarray(s * nb + ja - j0, s * nb + jb - j0 + 1), s * w);
+        s0 = own; nb = w; j0 = ja;
+      } else {
         for (const ok of ctx.ch0ok) {
-          for (let j = Math.max(ja, ok.ja); j <= Math.min(jb, ok.jb); j++)
-            s0.fill(0, (j - ctx.jlo) * NTSTEPS, (j - ctx.jlo + 1) * NTSTEPS);
+          const a = Math.max(ja, ok.ja), b = Math.min(jb, ok.jb);
+          if (a <= b) for (let s = 0; s < NTSTEPS; s++) s0.fill(0, s * nb + a - j0, s * nb + b - j0 + 1);
         }
       }
-      const mask = ch.ch === 0 ? new Uint8Array((jb - ja + 1) * NTSTEPS).fill(1) : null;
+      // The best bin of every start time; a struck-out patch renews only the
+      // rows whose best bin it took (upstream's refresh_peak_columns).
+      const peak = new Float32Array(NTSTEPS), peakBin = new Int32Array(NTSTEPS);
+      const refresh = s => {
+        const row = s * nb - j0;
+        let best = -1, bj = ja;
+        for (let j = ja; j <= jb; j++) if (s0[row + j] > best) { best = s0[row + j]; bj = j; }
+        peak[s] = best; peakBin[s] = bj;
+      };
+      for (let s = 0; s < NTSTEPS; s++) refresh(s);
 
       for (let ic = 0; ic < nc; ic++) {
-        let best = -1, bj = ja, bs = 0;
-        for (let j = ja; j <= jb; j++) {
-          const row = (j - ctx.jlo) * NTSTEPS, mrow = (j - ja) * NTSTEPS;
-          for (let s = 0; s < NTSTEPS; s++) {
-            if (mask && !mask[mrow + s]) continue;
-            if (s0[row + s] > best) { best = s0[row + s]; bj = j; bs = s; }
-          }
-        }
-        if (best <= 0) break;
-        for (let j = Math.max(ja, bj - NFZ); j <= Math.min(jb, bj + NFZ); j++) {
-          for (let s = Math.max(0, bs - NTZ); s <= Math.min(NTSTEPS - 1, bs + NTZ); s++) {
-            if (mask) mask[(j - ja) * NTSTEPS + s] = 0;
-            else s0[(j - ctx.jlo) * NTSTEPS + s] = 0;
-          }
+        const bs = argmax(peak), bj = peakBin[bs];
+        if (peak[bs] <= 0) break;
+        const a = Math.max(ja, bj - NFZ), b = Math.min(jb, bj + NFZ);
+        for (let s = Math.max(0, bs - NTZ); s <= Math.min(NTSTEPS - 1, bs + NTZ); s++) {
+          s0.fill(ch.ch === 0 ? -1 : 0, s * nb + a - j0, s * nb + b - j0 + 1);
+          if (peakBin[s] >= a && peakBin[s] <= b) refresh(s);
         }
         let f1 = bj * DF_SYNC, xdt = bs * SYNC_HOP / FS;
         if (ch.ch === 0) ({xdt, f1} = peakup(ctx.c0, xdt, f1));
         if (ctx.cands.length >= MAX_CAND) break;
         const cand = {f1, xdt};
         ctx.cands.push(cand);
-        shift(ctx.c0, f1, NCHUNK, ctx.c1);
+        const m = mixer(f1), i0 = Math.round(xdt * FS);
+        mix(ctx.c0, m, i0, i0 + NSYNC * NSS, ctx.c1);
         const sync = this.syncStats(ctx.c1, xdt);
         cand.snrdb = sync.snrdb;
         if (ch.ch === 0 && (sync.nsync <= 6 || sync.snrdb < SMIN)) continue;
         if (ch.ch !== 0 && (sync.nsync <= 8 || sync.snrdb < 5)) continue;
+        mix(ctx.c0, m, i0 + NSYNC * NSS, i0 + NSYM * NSS, ctx.c1);
         if (this.decodeAndMerge(ctx, ch, cand, sync, false)) decoded = true;
       }
 
@@ -916,7 +1001,8 @@
           if (xdt < 0 || ctx.cands.length >= MAX_CAND) continue;
           const cand = {f1: m.f1, xdt};
           ctx.cands.push(cand);
-          shift(ctx.c0, cand.f1, NCHUNK, ctx.c1);
+          const i0 = Math.round(xdt * FS);
+          mix(ctx.c0, mixer(cand.f1), i0, i0 + NSYM * NSS, ctx.c1);
           const sync = this.syncStats(ctx.c1, xdt);
           this.decodeAndMerge(ctx, ch, cand, sync, true);
           break;
@@ -982,7 +1068,7 @@
       full.set(IS13); full.set(tones, NSYNC);
       subtract(ctx.c0, full, cand.f1, cand.xdt);
       ctx.anySubtracted = true;
-      ctx.s0 = null;
+      ctx.s0Valid = false;       // rebuilt for the next pass; this pass's other channels still search it
       this.rememberAlias(cand.f1, cand.tsync, full);
       if (!ctx.interferer && ctx.subtracted.length < MAX_SUBTRACTED)
         ctx.subtracted.push({f1: cand.f1, tsync: cand.tsync, tones: full});

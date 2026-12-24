@@ -167,7 +167,8 @@ Upstream: https://sourceforge.net/projects/wsjt/
 JTTY modem (lib/jtty port)
 --------------------------
 data/jtty-codec.js and data/jtty-modem.js are a JavaScript port of the JTTY
-mode of WSJT-X 3.3.0-beta5 (lib/jtty, lib/77bit call28 packing), made by
+mode of WSJT-X 3.3.0-beta5, its receiver of 3.3.0-beta14 (lib/jtty, lib/77bit
+call28 packing), made by
 RemoteQTH.com (2026): the source grammar and minimum-frame text packing, CRC-12,
 the tail-biting K=10 convolutional code and its list-WAVA decoder, the 4-GFSK
 waveform, sync search, peak-up, signal subtraction, alias rejection and message
