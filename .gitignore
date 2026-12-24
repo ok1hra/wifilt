@@ -108,3 +108,4 @@
 #     https://raw.githubusercontent.com/WSJTX/wsjtx/v3.3.0-beta5/samples/JTTY/260807_134110.wav
 /tools/fixtures/jtty/*.wav
 /wl2k-go/
+docs/ohf-upstream-feedback/
