@@ -21,6 +21,14 @@ published.
 * `tools/rtty-stream-record.py` finds both names; its files are named after the interface, so a
   new series `…_WIF.xx_…` starts.
 
+**Raspberry Pi: the RPI menu only on the OI3 that belongs to it.**
+
+* Fixed: with two OI3s on the network both showed the **RPI** menu item. `/wl-host` went to every
+  `OI3.*`; now only to the one picked in local-trx's wizard (`trxnet.peer` in its `config.json`, when
+  CAT, CW or PTT goes over TrxNet), and to none when local-trx uses no OI3.
+* An OI3 that already shows the item by mistake keeps it (as `RPI OFFLINE`) until it is restarted.
+* Tests: `tools/host-status-smoke.cpp`, `tools/host-status-native-check.sh` (a second OI3).
+
 **JTTY: the operating side of WSJT-X 3.3.0-beta14.**
 
 * Function keys in sets of 16 (Run, S&P, Chat, own copies) with beta14's tokens `%[ %] %L %N %R`;

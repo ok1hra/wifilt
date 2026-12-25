@@ -142,13 +142,13 @@ volatile bool cwIpSendPending = false;
 #ifndef LOOP_WARN_MS
   #define LOOP_WARN_MS 200
 #endif
-#define REV 20261224
+#define REV 20261225
 // A second (third, ...) release on the same day: REV stays the date, REV_BUILD
 // counts up (tools/release.sh does both), and the version reads "20261113.1".
 // REV alone stays an 8-digit date wherever an older updater reads it (/health.json
 // "rev", the package's VERSION, latest.json "rev"): those updaters take exactly
 // eight digits, and a same-day build is then simply not offered to them.
-#define REV_BUILD 3
+#define REV_BUILD 0
 #define REV_STR2(x) #x
 #define REV_STR1(x) REV_STR2(x)
 #if REV_BUILD > 0
@@ -9584,7 +9584,7 @@ void TrxNetLoop(){
 #if defined(WIFILT_NATIVE)
 // ---- /wl-host: this Raspberry Pi's state on the OI3 LCD (host_status.h) -------
 //
-// Only from a Pi, only to real OI3s, and only once local-trx has shown up on
+// Only from a Pi, only to the OI3 local-trx uses, and only once local-trx has shown up on
 // TrxNet: the OI3's "RPI" menu is for the headless Pi that runs wifilt and
 // local-trx, with the OI3 as local-trx's CAT/CW/PTT. "Once" is sticky -- when
 // local-trx stops later, the OI3 keeps getting the state with HOST_F_LTX clear
@@ -9593,6 +9593,31 @@ void TrxNetLoop(){
 static HostStatusSched hostStatusSched = {};
 static bool            hostStatusLtxSeen = false;
 static uint32_t        hostStatusCollectMs = 0;
+static char            hostStatusOi3[TRXNET_MAX_DEVICE_NAME] = "";   // "" = none
+
+// Follows the device picked in local-trx's wizard. Read from its config.json --
+// both run as the same user (install.sh) -- so it is known even while local-trx
+// is down. Same place as LocalTrx::defaultConfigDir(); a local-trx started with
+// --config-dir is not found, and then no OI3 gets the state.
+static void hostStatusReadOi3() {
+  const char* xdg = getenv("XDG_CONFIG_HOME");
+  const char* home = getenv("HOME");
+  std::string path;
+  if (xdg && *xdg)        path = std::string(xdg) + "/local-trx/config.json";
+  else if (home && *home) path = std::string(home) + "/.config/local-trx/config.json";
+  else return;
+  FILE* file = fopen(path.c_str(), "rb");
+  if (!file) return;
+  static char text[16384];
+  size_t got = fread(text, 1, sizeof(text) - 1, file);
+  fclose(file);
+  text[got] = '\0';
+  char oi3[TRXNET_MAX_DEVICE_NAME];
+  if (!hostStatusOi3FromConfig(text, oi3, sizeof(oi3)) || strcmp(oi3, hostStatusOi3) == 0) return;
+  strcpy(hostStatusOi3, oi3);
+  hostStatusSched.sent = false;   // the new one hears it at once
+  Serial.printf("TRXNET| /wl-host goes to %s\n", oi3[0] ? oi3 : "nobody (local-trx uses no OI3)");
+}
 
 // nativeAddressIsOwn() leaves loopback out of its interface list; local-trx on
 // this machine may well be heard from 127.0.0.1.
@@ -9639,15 +9664,17 @@ static void hostStatusCollect(HostStatus& s, uint8_t state) {
   snprintf(s.ssid, sizeof(s.ssid), "%s", hn.ssid);
 }
 
-// To every real OI3: an "OI3.*" on another address. local-trx's FSK stand-in
-// carries the same kind of name but this machine's address.
+// To local-trx's OI3 alone: another OI3 on the network would show an "RPI" menu
+// for a Pi it has nothing to do with. Never to this machine's own address, where
+// local-trx's FSK stand-in carries the same kind of name.
 static void hostStatusSend(const HostStatus& s) {
+  if (!hostStatusOi3[0]) return;
   uint8_t buf[HOST_STATUS_MAX];
   size_t len = hostStatusEncode(s, buf);
   int count = net.peerCount();
   for (int i = 0; i < count; i++) {
     const TrxPeer* p = net.peer(i);
-    if (!p || !p->active || strncmp(p->name, "OI3.", 4) != 0 || hostPeerIsOwn(p)) continue;
+    if (!p || !p->active || strcasecmp(p->name, hostStatusOi3) != 0 || hostPeerIsOwn(p)) continue;
     net.publishTo(p->name, HOST_STATUS_TOPIC, buf, len, TRX_NON);
   }
 }
@@ -9662,8 +9689,9 @@ void hostStatusTick() {
   if (!hostStatusLtxSeen) {
     if (!hostLtxPresent()) return;
     hostStatusLtxSeen = true;
-    Serial.println("TRXNET| local-trx seen, /wl-host to the OI3 on");
+    Serial.println("TRXNET| local-trx seen, /wl-host on");
   }
+  hostStatusReadOi3();
   HostStatus s;
   hostStatusCollect(s, HOST_RUN);
   if (hostStatusDue(hostStatusSched, s, now)) hostStatusSend(s);

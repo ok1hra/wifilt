@@ -9,7 +9,8 @@ the OI3 tells you whether the Pi is up, on which WiFi, at which address, whether
 rebooting, updating, or unlocked.
 
 WIFILT sends the state over TrxNet (`/wl-host`) every 5 s and on every change; the OI3 stores
-nothing. The item appears in the menu once WIFILT has been heard with local-trx present. It needs
+nothing. The item appears in the menu once WIFILT has been heard with local-trx present. Only
+the OI3 picked in local-trx's wizard gets it; other OI3s on the network do not. It needs
 OI3 firmware **20261112** or newer, which the [update from the web](update.md) brings along.
 
 > The pictures are drawn from the firmware's own glyphs (`oi3/rpi_status.ino`), not

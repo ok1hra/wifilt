@@ -8,9 +8,9 @@
 // simply on another network. The OI3 that local-trx drives over TrxNet has a
 // 16x2 LCD; wifilt tells it, and the OI3 shows it in its "RPI" menu item.
 //
-// Sent by the native build on a Raspberry Pi only, to every real OI3 (an
-// "OI3.*" peer on another address -- local-trx's own FSK stand-in has this
-// machine's address), and only once local-trx's TrxNet node ("LTX.*") has been
+// Sent by the native build on a Raspberry Pi only, to the one OI3 local-trx uses
+// (hostStatusOi3FromConfig() below; other OI3s on the network have nothing to
+// do with this Pi), and only once local-trx's TrxNet node ("LTX.*") has been
 // seen since wifilt started. TRX_NON: every 5 s, at once on a change, and twice
 // on the way down -- a CON retransmit would die with the process.
 //
@@ -104,6 +104,53 @@ static inline bool hostStatusDecode(const uint8_t* data, size_t len, HostStatus&
   memcpy(s.ip, data + 6, 4);
   memcpy(s.ssid, data + HOST_STATUS_HDR, n);
   s.ssid[n] = '\0';
+  return true;
+}
+
+// The string value of `key` in a JSON text, "" when absent. Not a JSON parser:
+// it is enough for local-trx's config.json, where the keys asked for below occur
+// once. A quote inside a JSON string is escaped, so "key" cannot match there.
+static inline void hostStatusJsonString(const char* json, const char* key, char* out, size_t n) {
+  out[0] = '\0';
+  const char* ws = " \t\r\n";
+  size_t keyLen = strlen(key);
+  for (const char* p = strchr(json, '"'); p; p = strchr(p + 1, '"')) {
+    if (strncmp(p + 1, key, keyLen) != 0 || p[1 + keyLen] != '"') continue;
+    const char* v = p + 2 + keyLen;
+    v += strspn(v, ws);
+    if (*v != ':') continue;
+    v++;
+    v += strspn(v, ws);
+    if (*v != '"') return;
+    v++;
+    size_t len = strcspn(v, "\"");
+    if (v[len] != '"' || len >= n) return;
+    memcpy(out, v, len);
+    out[len] = '\0';
+    return;
+  }
+}
+
+// Which OI3 local-trx uses for CAT, CW or PTT, from its config.json: the wizard's
+// trxnet.peer when at least one of the three goes over TrxNet. out = "" when it
+// uses none. false = the text is not a complete config (missing, being written):
+// keep what was known.
+static inline bool hostStatusOi3FromConfig(const char* json, char* out, size_t n) {
+  const char* ws = " \t\r\n";
+  json += strspn(json, ws);
+  size_t len = strlen(json);
+  while (len && strchr(ws, json[len - 1])) len--;
+  if (len < 2 || json[0] != '{' || json[len - 1] != '}') return false;
+  static const char* const backends[] = { "backend", "cwBackend", "pttBackend" };
+  bool uses = false;
+  for (size_t i = 0; i < sizeof(backends) / sizeof(backends[0]); i++) {
+    char value[16];
+    hostStatusJsonString(json, backends[i], value, sizeof(value));
+    if (strcmp(value, "trxnet") == 0) uses = true;
+  }
+  out[0] = '\0';
+  if (uses) hostStatusJsonString(json, "peer", out, n);
+  if (strncmp(out, "OI3.", 4) != 0) out[0] = '\0';
   return true;
 }
 

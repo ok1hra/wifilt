@@ -8,12 +8,17 @@
 # wifilt plays a Raspberry Pi (WIFILT_HOST_LABEL=RPI). Around it:
 #   - a real OI3, OI3.77, in a namespace of its own behind a veth pair, so its
 #     address is truly not this machine's
+#   - a second OI3, OI3.78, the same way: on the network, but not local-trx's
+#   - local-trx's config.json, with OI3.77 picked in its wizard
 #   - local-trx's FSK stand-in, OI3.10, on wifilt's own address
 #   - local-trx's TrxNet node, LTX.42, also on the own address, started late
 # Checked:
 #   - nothing is sent before LTX.* shows up
 #   - then /wl-host reaches OI3.77 at once: version 1, RUN, LTX set, the address
-#   - again after ~5 s; never to the stand-in on the own address
+#   - again after ~5 s; never to the stand-in on the own address, nor to OI3.78
+#   - OI3.78 picked in the wizard instead -> it gets the state, OI3.77 no more;
+#     and back, with config.json half-written in between
+#   - local-trx without an OI3 (serial CAT/CW/PTT) -> nobody gets it
 #   - an update in the updater's status file -> UPDATE with its percentage
 #   - POST /restart -> RESTART before the re-exec, then RUN again
 #   - SIGTERM -> STOP
@@ -32,6 +37,8 @@ ip link set lo up
 ip link add wifilt0 type dummy && ip addr add 10.99.0.1/24 dev wifilt0 && ip link set wifilt0 up
 ip link add vethA type veth peer name vethB
 ip addr add 10.98.0.1/24 dev vethA && ip link set vethA up
+ip link add vethC type veth peer name vethD
+ip addr add 10.97.0.1/24 dev vethC && ip link set vethC up
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BINARY="$ROOT/native/build/wifilt"
@@ -67,12 +74,29 @@ sleep 0.3
 ip link set vethB netns "$OI3_PID"
 nsenter -t "$OI3_PID" -n sh -c 'ip link set lo up; ip addr add 10.98.0.2/24 dev vethB; ip link set vethB up'
 
+unshare -n python3 "$NODE" --name OI3.78 --target 10.97.0.1:5683 --every 2 --seconds 150 \
+  --record "$WORK/other.jsonl" &
+OTHER_PID=$!
+PIDS+=("$OTHER_PID")
+sleep 0.3
+ip link set vethD netns "$OTHER_PID"
+nsenter -t "$OTHER_PID" -n sh -c 'ip link set lo up; ip addr add 10.97.0.2/24 dev vethD; ip link set vethD up'
+
+mkdir -p "$WORK/xdg/local-trx"
+cat > "$WORK/xdg/local-trx/config.json" <<'EOF'
+{
+  "cat": { "backend": "trxnet" },
+  "keying": { "cwBackend": "trxnet", "pttBackend": "trxnet" },
+  "trxnet": { "netId": 66, "peer": "OI3.77" }
+}
+EOF
+
 # local-trx's FSK stand-in: same kind of name, but this machine's address.
 python3 "$NODE" --name OI3.10 --bind 10.99.0.1 --port 5685 --target 10.99.0.1:5683 --every 2 \
   --seconds 150 --record "$WORK/own.jsonl" &
 PIDS+=("$!")
 
-WIFILT_HOST_LABEL=RPI WIFILT_UPDATE_STATE="$WORK/upd" \
+XDG_CONFIG_HOME="$WORK/xdg" WIFILT_HOST_LABEL=RPI WIFILT_UPDATE_STATE="$WORK/upd" \
   "$BINARY" --port "$HTTP_PORT" --data-dir "$ROOT/data" --config-dir "$WORK" \
   > "$WORK/app.log" 2>&1 &
 APP_PID=$!
@@ -108,14 +132,19 @@ def decode(b):
     return {"ver": b[0], "state": b[1], "flags": b[2], "rssi": b[3] - 256 if b[3] > 127 else b[3],
             "pct": b[4], "ip": ".".join(str(x) for x in b[6:10]), "ssid": b[11:11 + n].decode()}
 
-def wait_for(pred, seconds):
+def wait_for(pred, seconds, fname="oi3.jsonl"):
     end = time.time() + seconds
     while time.time() < end:
-        got = [p for p in packets("oi3.jsonl") if pred(p)]
+        got = [p for p in packets(fname) if pred(p)]
         if got:
             return got
         time.sleep(0.1)
     return []
+
+def set_oi3(peer, backend="trxnet"):
+    with open(os.path.join(work, "xdg", "local-trx", "config.json"), "w") as f:
+        json.dump({"cat": {"backend": backend}, "keying": {"cwBackend": backend, "pttBackend": backend},
+                   "trxnet": {"netId": 66, "peer": peer}}, f, indent=2)
 
 def set_update(body):
     tmp = os.path.join(work, "upd", "status.json.tmp")
@@ -150,6 +179,28 @@ if first:
           f"{second[0][0] - t1:.1f} s" if second else "none")
 check("never to the OI3.* on this machine's own address", not packets("own.jsonl"),
       f"{len(packets('own.jsonl'))} packets")
+
+# -- only the OI3 local-trx uses ---------------------------------------------------
+check("never to another OI3 on the network", not packets("other.jsonl"),
+      f"{len(packets('other.jsonl'))} packets")
+t0 = time.time()
+set_oi3("OI3.78")
+moved = wait_for(lambda p: p[0] > t0, 4, "other.jsonl")
+check("another OI3 picked in local-trx's wizard -> that one gets it at once", moved)
+t0 = time.time()
+open(os.path.join(work, "xdg", "local-trx", "config.json"), "w").write('{ "cat": { "backend": "tr')
+check("a half-written config.json changes nothing",
+      wait_for(lambda p: p[0] > t0, 7, "other.jsonl"))
+check("  and the previous OI3 gets no more", not [p for p in packets("oi3.jsonl") if p[0] > t0])
+set_oi3("OI3.77", "serial")
+time.sleep(1.5)
+t0 = time.time()
+time.sleep(6)
+check("local-trx uses no OI3 -> nobody gets it",
+      not [p for f in ("oi3.jsonl", "other.jsonl") for p in packets(f) if p[0] > t0])
+t0 = time.time()
+set_oi3("OI3.77")
+check("and back to the first one", wait_for(lambda p: p[0] > t0, 4))
 
 # -- an update in progress --------------------------------------------------------
 t0 = time.time()

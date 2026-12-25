@@ -73,6 +73,26 @@ int main() {
   future[0] = 2;
   assert(hostStatusDecode(future, n + 4, b) && strcmp(b.ssid, "Domov") == 0);
 
+  // Which OI3 it goes to, from local-trx's config.json.
+  char oi3[16] = "keep";
+  assert(hostStatusOi3FromConfig("{\n  \"cat\": {\n    \"backend\": \"trxnet\"\n  },\n  \"keying\": {\"cwBackend\": "
+         "\"serial\"},\n  \"trxnet\": {\n    \"netId\": 1,\n    \"peer\": \"OI3.03\"\n  }\n}\n", oi3, sizeof(oi3)));
+  assert(strcmp(oi3, "OI3.03") == 0);
+  assert(hostStatusOi3FromConfig("{\"keying\":{\"pttBackend\":\"trxnet\"},\"trxnet\":{\"peer\":\"OI3.0a\"}}", oi3, sizeof(oi3)));
+  assert(strcmp(oi3, "OI3.0a") == 0);                   // PTT alone is enough
+  assert(hostStatusOi3FromConfig("{\"cat\":{\"backend\":\"hamlib\"},\"trxnet\":{\"peer\":\"OI3.03\"}}", oi3, sizeof(oi3)));
+  assert(oi3[0] == '\0');                               // picked once, not used now
+  assert(hostStatusOi3FromConfig("{\"cat\":{\"backend\":\"trxnet\"},\"trxnet\":{\"peer\":\"WIF.01\"}}", oi3, sizeof(oi3)));
+  assert(oi3[0] == '\0');                               // not an OI3
+  assert(hostStatusOi3FromConfig("{}", oi3, sizeof(oi3)) && oi3[0] == '\0');
+  // "peer" inside another string or as a value is not the key.
+  assert(hostStatusOi3FromConfig("{\"a\":\"\\\"peer\\\":\\\"OI3.99\\\"\",\"b\":\"peer\",\"cwBackend\":\"trxnet\",\"peer\":\"OI3.03\"}", oi3, sizeof(oi3)));
+  assert(strcmp(oi3, "OI3.03") == 0);
+  // Missing or half-written: refused, what was known stays.
+  assert(!hostStatusOi3FromConfig("", oi3, sizeof(oi3)));
+  assert(!hostStatusOi3FromConfig("{\"cat\":{\"backend\":\"trx", oi3, sizeof(oi3)));
+  assert(strcmp(oi3, "OI3.03") == 0);
+
   // Changes worth sending at once.
   HostStatus c = a;
   c.rssi = -64; assert(!hostStatusChanged(a, c));       // 2 dB: wait for the period

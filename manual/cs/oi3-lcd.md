@@ -8,7 +8,8 @@ stav Pi. Je určená pro Pi bez obrazovky: když webová stránka neodpovídá, 
 na jaké WiFi, na jaké adrese, zda se restartuje, aktualizuje nebo je odemčené.
 
 WIFILT posílá stav přes TrxNet (`/wl-host`) každých 5 s a při každé změně; OI3 nic neukládá.
-Položka se v menu objeví, jakmile OI3 uslyší WIFILT s běžícím local-trx. Vyžaduje firmware OI3
+Položka se v menu objeví, jakmile OI3 uslyší WIFILT s běžícím local-trx. Dostane ji jen OI3
+vybrané v průvodci local-trx, ostatní OI3 v síti ne. Vyžaduje firmware OI3
 **20261112** nebo novější, který přinese [aktualizace z webu](update.md).
 
 > Obrázky jsou vykreslené z vlastních znaků firmware (`oi3/rpi_status.ino`), ne vyfocené.

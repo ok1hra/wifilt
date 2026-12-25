@@ -568,7 +568,8 @@ of the address the second row says `UPDATE 45%` during an update from the web, `
 `WIFILT STOP`, `RPI REBOOT` or `RPI OFFLINE` with a running clock, and every other two seconds
 `local-trx off` or `TRX not linked` when one of the two is missing. CW and RTTY sent by the OI3
 still show on the second row; the Pi's state comes back two seconds after the transmission.
-The item appears in the menu once WIFILT has seen local-trx; it needs OI3 firmware 20261112 or
+The item appears in the menu once WIFILT has seen local-trx, and only on the OI3 picked in
+local-trx's wizard, not on others in the network; it needs OI3 firmware 20261112 or
 newer, which the update from the web brings by itself (below). Details: the OI3 README,
 section *RPI status*; the TrxNet topic `/wl-host`, INTEGRATION.md §7.4. Page by page, with
 photos of the display: [manual/en/oi3-lcd.md](manual/en/oi3-lcd.md).
