@@ -156,6 +156,26 @@ Tick the columns to show. Hiding *Mode*, *Spotter* or *×* also switches their f
 
 Spot activity per band — a quick look at which bands are open.
 
+## IonoMap — IonoSpotter's map
+
+With *IonoSpotter map in the DX cluster* ticked in [SETUP → DX Cluster](setup.md#dx-cluster), the
+toolbar has an **IonoMap** button. It opens the spotter's map in a floating palette: drag it by
+its head, size it by its bottom right corner. In QRPLog it floats over the whole log.
+
+- **Hover** over a station: frequency, mode, SNR.
+- **Click** a station: as a click on *kHz* — left **TRX1**, middle **TRX2**, right **TRX3**; the
+  call goes to QRPLog's *Call* and the cursor with it.
+- **Grey** stations are in the active log on that band already.
+- **last 5 / 10 / 15 / 30 min** and **− / + / auto** (or the wheel) set the age and the zoom here.
+  Everything else — layers, bands, modes, filters — is what IonoSpotter's own map is set to: this
+  browser's settings when both pages are on the same host, otherwise those a signed-in manager of
+  the spotter set last.
+
+**The spotter has to allow it once:** in IonoSpotter, *Settings → Spots out → Link → Applications
+that may link*, add the address this page is opened at, e.g. `http://192.168.1.19`. A public
+spotter may also ask for your call the first time. WIFILT opened over https cannot show a
+spotter that is on http.
+
 ## VOACAP — propagation palette
 
 **Linux PC and Raspberry Pi only** (the system package `voacapl`; `pi-setup` installs it).

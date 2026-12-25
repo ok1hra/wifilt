@@ -587,6 +587,17 @@
                 <span class="help-tip" data-tip="Host or host:port of an IP-rotator whose map should show these DX spots. The DXC page posts a snapshot there every 5 s, so the rotator never opens a second client on the cluster relay. Empty = off.">?</span>
               </div>
             </label>
+            <label class="checkbox-row">
+              <input type="checkbox" name="ionomapon">
+              IonoSpotter map in the DX cluster
+              <span class="help-tip" data-tip="Adds the IonoMap button to the DX cluster's toolbar: the spotter's map in a floating palette. A click on a station works like a click on kHz. The browser loads the map from the spotter; the interface never talks to it.">?</span>
+            </label>
+            <label>IonoSpotter address
+              <div class="input-with-tip">
+                <input type="text" name="ionomapurl" maxlength="64" placeholder="https://ionospotter.remoteqth.com" spellcheck="false" autocomplete="off" value="">
+                <span class="help-tip" data-tip="The address its page opens at, http:// or https://. Empty = ionospotter.remoteqth.com. The spotter must allow this page: there, Settings → Spots out → Link → Applications that may link, add the address this page is opened at.">?</span>
+              </div>
+            </label>
             <p class="setup-note">Logs in as <b id="dxcLoginCall">—</b>, from the Identity section above.</p>
           </div>
         </details>
@@ -956,7 +967,7 @@
           'ssid', 'pswd', 'ssid2', 'pswd2', 'trxnetport', 'trxnetprio', 'panetid',
           'baud',
           'dxchost', 'dxcport',
-          'dxccall', 'dxclocator', 'dxcmaphost', 'blockedDxcc',
+          'dxccall', 'dxclocator', 'dxcmaphost', 'ionomapon', 'ionomapurl', 'blockedDxcc',
           'rkeyenable', 'rkeyoutput', 'rkeyport', 'rkeydelay', 'rkeykey'
         ];
         ['trx1', 'trx2', 'trx3'].forEach(function (prefix) {

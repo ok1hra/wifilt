@@ -180,7 +180,11 @@ A whole matrix at once: **CAL PLAN** in the top bar of the DATA pages.
 3. **DXC port** — commonly `7300` or `23`.
 4. **Rotator map host** — `host` or `host:port` of an IP-rotator whose map should show the
    spots. Empty = off (the default).
-5. **Logs in as** — the callsign from Identity (nothing to type here).
+5. **IonoSpotter map in the DX cluster** — adds the **IonoMap** button to the DX cluster
+   ([IonoSpotter's map](dxc.md#ionomap--ionospotters-map)). Off by default.
+6. **IonoSpotter address** — where the spotter's page opens, e.g. `http://192.168.1.20:8074`.
+   Empty = `https://ionospotter.remoteqth.com`.
+7. **Logs in as** — the callsign from Identity (nothing to type here).
 
 ### Remote CW key
 

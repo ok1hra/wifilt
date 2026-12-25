@@ -1931,6 +1931,19 @@ function loadLogVoacap() {
   document.head.appendChild(sc);
 }
 
+// ── IonoSpotter's map (data/iono-map.js), on in SETUP → DX Cluster ──────────
+// The DX cluster's button in the split pane opens this document's palette, so
+// it can lie anywhere over the log; one left open comes back with the page.
+function loadLogIonoMap(info) {
+  const t = document.getElementById('ionoJs');
+  if (window.IonoMap || !t || loadLogIonoMap.on) return;
+  loadLogIonoMap.on = true;
+  const sc = document.createElement('script');
+  sc.src = t.content.querySelector('script').getAttribute('src');
+  sc.onload = () => IonoMap.setup(info, 'log');
+  document.head.appendChild(sc);
+}
+
 function openLogVoacap() {
   const call = inpCall.value.trim().toUpperCase();
   if (!window.Voacap || !call) return false;
@@ -5253,6 +5266,7 @@ function init() {
   fetch('/dxcinfo').then(r => r.json()).then(d => {
     if (d.locator) window._deviceLocator = d.locator;
     if (d.voacap) loadLogVoacap();
+    if (d.ionomap) loadLogIonoMap(d);
   }).catch(() => {});
 
   // Load global LOG settings from ESP32 /log-config (shared across browsers)

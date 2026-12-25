@@ -11,6 +11,17 @@ published.
 
 ## Working tree — not committed
 
+**DX cluster: IonoSpotter's map in a floating palette (IonoMap).**
+
+* SETUP → DX Cluster → *IonoSpotter map in the DX cluster* (off by default) adds the button; the
+  palette is moved and sized freely, in QRPLog over the whole log.
+* The map is the spotter's own page (`linkmap.html`) in an iframe, with the spotter's layers and
+  filters; the age and the zoom can be set in the palette. Hover: frequency, mode, SNR. A click
+  works as on kHz: left / middle / right = TRX1 / 2 / 3, the call and the cursor to *Call*.
+* Stations in the active log on the same band are grey.
+* Needs an IonoSpotter with `linkmap.html` and this page's address in its *Applications that may link*.
+* EEPROM grows 424 → 489 bytes (424–488); stored settings are kept. Test: `tools/iono-map-smoke.js`.
+
 **⚠️ TrxNet: the interface is now `WIF.xx`, no longer `705.xx`.**
 
 * The old prefix named one radio out of the many WIFILT drives. The TrxNet ID after the dot is

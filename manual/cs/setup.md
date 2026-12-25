@@ -177,7 +177,11 @@ Celou matici najednou: **CAL PLAN** v horní liště stránek DATA.
 3. **DXC port** — obvykle `7300` nebo `23`.
 4. **Rotator map host** — `host` nebo `host:port` IP-rotátoru, na jehož mapě se mají spoty
    zobrazovat. Prázdné = vypnuto (výchozí).
-5. **Logs in as** — značka z Identity (zde se nic nepíše).
+5. **IonoSpotter map in the DX cluster** — přidá do DX clusteru tlačítko **IonoMap**
+   ([mapa z IonoSpotteru](dxc.md#ionomap--mapa-z-ionospotteru)). Výchozí vypnuto.
+6. **IonoSpotter address** — adresa stránky spotteru, např. `http://192.168.1.20:8074`.
+   Prázdné = `https://ionospotter.remoteqth.com`.
+7. **Logs in as** — značka z Identity (zde se nic nepíše).
 
 ### Remote CW key
 

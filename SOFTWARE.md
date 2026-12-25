@@ -4764,6 +4764,7 @@ to hear it.
 | **DXC host** | hostname or IP of the telnet server, e.g. `ve7cc.net` |
 | **DXC port** | telnet port; commonly `7300` or `23` |
 | **Rotator map host** | host, or `host:port`, of an IP-rotator whose map should show these spots — `ip-rotator.local`. **Empty turns the feed off**, which is the default. What it does is [section 4.6](#46-feeding-the-spots-to-a-rotators-map); the interface itself never talks to the rotator, the DXC page in your browser does. |
+| **IonoSpotter map in the DX cluster**, **IonoSpotter address** | the IonoMap button in the DX cluster and the spotter it shows; off by default. See [IonoMap in the DXC manual](manual/en/dxc.md#ionomap--ionospotters-map) |
 
 The section says which callsign it will log in with, taken from Identity. There is nothing
 to type here — a second copy of the callsign is a second thing to get wrong.

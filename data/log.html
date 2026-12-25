@@ -400,7 +400,7 @@
   <script src="/log-db.js?v=84a052c3"></script>
   <script src="/station-identity.js?v=a1a20249"></script>
   <script src="/log-export.js?v=d2501b9a"></script>
-  <script src="/log.js?v=7bee7872"></script>
+  <script src="/log.js?v=6c807fc9"></script>
   <!-- After log.js: it reads window.LogRadio (for setRunMode) and log.js reads
        window.LogDxcSplit only from inside a channel callback, never at load. -->
   <script src="/log-dxc-split.js?v=295ebac7"></script>
@@ -441,6 +441,9 @@
        /health.json says the build has them. Never fetched on the box. -->
   <!-- VOACAP palette, native Linux only: log.js loads it when /dxcinfo says
        "voacap" (the same rule as dxc.html). Never fetched on the box. -->
+  <!-- IonoSpotter's map: log.js loads it when SETUP has it on (/dxcinfo
+       "ionomap"); its button is in the DX cluster's toolbar. -->
+  <template id="ionoJs"><script src="/iono-map.js?v=c6a5e3f4"></script></template>
   <template id="voaJs"><script src="/voacap.js?v=0280c52c"></script></template>
   <!-- CW palette (DeepCW), PC/RPi/Windows only: log.js loads these when
        /health.json says "deepCw" (the worker and the weights come after). -->

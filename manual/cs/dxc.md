@@ -154,6 +154,26 @@ Zaškrtněte sloupce, které chcete vidět. Skrytí *Mode*, *Spotter* nebo *×* 
 
 Aktivita spotů po pásmech — rychlý přehled, která pásma jsou otevřená.
 
+## IonoMap — mapa z IonoSpotteru
+
+Je-li v [SETUP → DX Cluster](setup.md#dx-cluster) zaškrtnuto *IonoSpotter map in the DX cluster*,
+přibude v liště tlačítko **IonoMap**. Otevře mapu spotteru v plovoucí paletce: za hlavičku se
+přesouvá, za pravý dolní roh se mění její velikost. V QRPLogu plave nad celým logem.
+
+- **Najetí** na stanici: kmitočet, mód, SNR.
+- **Kliknutí** na stanici: jako kliknutí na *kHz* — levé **TRX1**, prostřední **TRX2**, pravé
+  **TRX3**; značka přejde do pole *Call* v QRPLogu a s ní i kurzor.
+- **Šedé** stanice už jsou v aktivním deníku na stejném pásmu.
+- **last 5 / 10 / 15 / 30 min** a **− / + / auto** (nebo kolečko) nastavují stáří a zoom zde.
+  Všechno ostatní — vrstvy, pásma, módy, filtry — je tak, jak je nastavená mapa IonoSpotteru:
+  podle tohoto prohlížeče, když jsou obě stránky na stejném počítači (hostu), jinak tak, jak ji
+  naposled nastavil přihlášený správce spotteru.
+
+**Spotter to musí jednou povolit:** v IonoSpotteru *Settings → Spots out → Link → Applications
+that may link* přidejte adresu, na které otevíráte tuto stránku, např. `http://192.168.1.19`.
+Veřejný spotter se také může napoprvé zeptat na značku. WIFILT otevřený přes https nemůže
+zobrazit spotter, který je na http.
+
 ## VOACAP — paletka šíření
 
 **Jen Linux PC a Raspberry Pi** (systémový balík `voacapl`; `pi-setup` ho nainstaluje).

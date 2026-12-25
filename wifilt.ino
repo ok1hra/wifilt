@@ -173,7 +173,7 @@ volatile bool cwIpSendPending = false;
 #endif
 
 #include "EEPROM.h"
-#define EEPROM_SIZE 424
+#define EEPROM_SIZE 489
 /*
   0|Byte    1|128
   1|Char    1|A
@@ -240,6 +240,9 @@ volatile bool cwIpSendPending = false;
                       bit0 on, bit1 viewers may take RX audio for a waterfall)
   423 SCREEN choice (screen_dim.h; 0xff = never set = dim in digital modes
                       only; bit0 dim in digital modes, bit1 in the others)
+  424 IONOMAP       (0xff = never set = off; bit0 the DX cluster's IonoSpotter
+                      map button is shown)
+  425-488 IONOMAP address of the IonoSpotter (64B; empty = IONOMAP_DEFAULT_URL)
 
   !! Increment EEPROM_SIZE #define !!
 */
@@ -1024,6 +1027,13 @@ int incomingByte = 0;   // for incoming serial data
   // uses it -- dxc.html reads it out of /config and POSTs there from the browser,
   // so the DXC relay keeps its single WebSocket slot. Empty = feature off.
   String DxcMapHost = "";
+  // The IonoSpotter whose map dxc.html and QRPlog show in a palette (iono-map.js,
+  // an iframe of that spotter's own page). The browser alone talks to it. Off =
+  // no button in the DX cluster.
+  #define IONOMAP_EEPROM 424
+  #define IONOMAP_DEFAULT_URL "https://ionospotter.remoteqth.com"
+  bool IonoMapOn = false;
+  String IonoMapUrl = "";
 
   // Paddle2IP remote CW key (rkey_net.h). Read at boot; SETUP saves and restarts.
   #define RKEY_EEPROM_FLAGS 400
@@ -2393,6 +2403,8 @@ void handleSetupData(){
   j += ",\"dxccall\":\""; j += configJsonEscape(DxcCallsign); j += "\"";
   j += ",\"dxclocator\":\""; j += configJsonEscape(DxcLocator); j += "\"";
   j += ",\"dxcmaphost\":\""; j += configJsonEscape(DxcMapHost); j += "\"";
+  j += ",\"ionomapon\":"; j += IonoMapOn ? "true" : "false";
+  j += ",\"ionomapurl\":\""; j += configJsonEscape(IonoMapUrl); j += "\"";
   j += ",\"rkeyenable\":"; j += RkeyEnable ? "true" : "false";
   j += ",\"rkeyoutput\":\""; j += RkeyOutput ? "gpio" : "civ"; j += "\"";
   j += ",\"rkeyport\":\""; j += RkeyPort; j += "\"";
@@ -3704,6 +3716,26 @@ static bool dxcMapHostValid(const String &v) {
   return true;
 }
 
+// The IonoSpotter's address for the map palette: http(s)://host[:port][/path],
+// put into an iframe's src by iono-map.js, so only plain URL characters pass.
+// "host:port" alone gets http://, a trailing slash goes. false = refused.
+static bool ionoMapUrlNormalize(String &v) {
+  v.trim();
+  while (v.endsWith("/")) v.remove(v.length() - 1);
+  if (v.length() == 0) return true;
+  if (v.indexOf("://") < 0) v = "http://" + v;
+  if (!v.startsWith("http://") && !v.startsWith("https://")) return false;
+  if (v.length() > 64) return false;
+  for (size_t i = 0; i < v.length(); i++) {
+    char c = v[i];
+    bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+              (c >= 'a' && c <= 'z') || c == '.' || c == '-' || c == ':' ||
+              c == '/' || c == '_' || c == '[' || c == ']';
+    if (!ok) return false;
+  }
+  return true;
+}
+
 static String eepromReadStr(int addr, int maxLen) {
   String out;
   out.reserve(maxLen);
@@ -4249,6 +4281,8 @@ void handleConfigDownload() {
   j += ",\"dxccall\":\"";    j += configJsonEscape(DxcCallsign); j += "\"";
   j += ",\"dxclocator\":\""; j += configJsonEscape(DxcLocator);  j += "\"";
   j += ",\"dxcmaphost\":\""; j += configJsonEscape(DxcMapHost);  j += "\"";
+  j += ",\"ionomapon\":";     j += IonoMapOn ? "true" : "false";
+  j += ",\"ionomapurl\":\""; j += configJsonEscape(IonoMapUrl);  j += "\"";
   j += ",\"rkeyenable\":";  j += RkeyEnable ? "true" : "false";
   j += ",\"rkeyoutput\":\""; j += RkeyOutput ? "gpio" : "civ"; j += "\"";
   j += ",\"rkeyport\":";    j += RkeyPort;
@@ -4446,6 +4480,14 @@ void handleConfigUpload() {
   if (body.indexOf("\"dxcmaphost\"") >= 0) {
     String dxcmaphost = extractJsonString(body, "dxcmaphost");
     if(dxcMapHostValid(dxcmaphost)){ DxcMapHost = dxcmaphost; eepromWriteStr(DxcMapHost, 360, 40); }
+  }
+  if (body.indexOf("\"ionomapon\"") >= 0) {
+    IonoMapOn = extractJsonBool(body, "ionomapon", IonoMapOn);
+    EEPROM.writeByte(IONOMAP_EEPROM, IonoMapOn ? 1 : 0);
+  }
+  if (body.indexOf("\"ionomapurl\"") >= 0) {
+    String ionomapurl = extractJsonString(body, "ionomapurl");
+    if(ionoMapUrlNormalize(ionomapurl)){ IonoMapUrl = ionomapurl; eepromWriteStr(IonoMapUrl, IONOMAP_EEPROM + 1, 64); }
   }
   if (body.indexOf("\"dxclocator\"") >= 0) {
     String dxclocator = extractJsonString(body, "dxclocator");
@@ -6648,6 +6690,8 @@ void setupWebServer(void){
              + "\",\"trx2netid\":" + String(radioSlots[1].enabled ? 1 : 0)
              + ",\"trx3netid\":" + String(radioSlots[2].enabled ? 1 : 0)
              + ",\"maphost\":\"" + DxcMapHost + "\""
+             // the IonoSpotter map's button (iono-map.js); "" = off in SETUP
+             + ",\"ionomap\":\"" + (IonoMapOn ? (IonoMapUrl.length() ? IonoMapUrl : String(IONOMAP_DEFAULT_URL)) : String("")) + "\""
 #if CAP_VOACAP
              + ",\"voacap\":1"     // dxc.html loads voacap.js: the icon after each call
 #endif
@@ -6982,6 +7026,10 @@ void setup(){
 
     // 360-399 DXC map host (40B)
     DxcMapHost = eepromReadStr(360, 40);
+
+    // 424-488 IonoSpotter map palette
+    IonoMapOn = EEPROM.read(IONOMAP_EEPROM) == 1;
+    IonoMapUrl = eepromReadStr(IONOMAP_EEPROM + 1, 64);
 
     // 400-420 Paddle2IP remote CW key
     {
@@ -11987,6 +12035,10 @@ void handleSet() {
       if(dxclocator.length() <= 6){ DxcLocator = dxclocator; eepromWriteStr(DxcLocator, 219, 6); }
       String dxcmaphost = requestArg("dxcmaphost");
       if(dxcMapHostValid(dxcmaphost)){ DxcMapHost = dxcmaphost; eepromWriteStr(DxcMapHost, 360, 40); }
+      IonoMapOn = requestHasArg("ionomapon");
+      EEPROM.writeByte(IONOMAP_EEPROM, IonoMapOn ? 1 : 0);
+      String ionomapurl = requestArg("ionomapurl");
+      if(ionoMapUrlNormalize(ionomapurl)){ IonoMapUrl = ionomapurl; eepromWriteStr(IonoMapUrl, IONOMAP_EEPROM + 1, 64); }
     }
 
     // TrxNet priority prefixes — takes effect after the restart that follows this save.
