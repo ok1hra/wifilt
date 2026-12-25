@@ -1724,7 +1724,7 @@ settled:
 | `PA.01/?`, amber | it does not say — its daemon predates `/pa-src` — or follows no radio at all |
 
 The tooltip on the title says which, and what to set. A peer name maps onto a TRX this way:
-this interface's own name (`705.xx`) is **TRX1**; an `OI3.xx` configured as a TrxNet TRX slot
+this interface's own name (`WIF.xx`) is **TRX1**; an `OI3.xx` configured as a TrxNet TRX slot
 is that slot; the RTTY page's external FSK keyer, when it is no slot of its own, is **TRX1**
 (it sits on TRX1's CI-V bus).
 

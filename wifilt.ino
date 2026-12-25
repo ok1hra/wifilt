@@ -108,7 +108,7 @@ String PSWD         = "";
 String SSID2        = "";
 String PSWD2        = "";
 // TrxNet config — NET_ID 0x00 = disabled sentinel (TrxNet not activated)
-byte     TRXNET_ID      = 0x01;   // own device NET_ID → device name "705.01"
+byte     TRXNET_ID      = 0x01;   // own device NET_ID → device name "WIF.01"
 byte     TRX2_NET_ID    = 0xff;   // peer NET_ID for TRX2 Band Decoder slot (0x00 = disabled)
 byte     TRX3_NET_ID    = 0x00;   // peer NET_ID for TRX3 Band Decoder slot (0x00 = disabled)
 byte     TRX2_CONN_TYPE = 0x00;   // 0=TrxNet, 1=CI-V, 2=LAN (EEPROM byte 44)
@@ -193,7 +193,7 @@ volatile bool cwIpSendPending = false;
   0 APmode
   1-20 SSID1
   22-39 PSWD1
-  41 TRXNET_ID       (own NET_ID, 0x00=disabled → device name "705.XX")
+  41 TRXNET_ID       (own NET_ID, 0x00=disabled → device name "WIF.XX")
   42 TRX2_NET_ID     (peer NET_ID for TRX2 BD slot, 0x00=disabled)
   43 TRX3_NET_ID     (peer NET_ID for TRX3 BD slot, 0x00=disabled)
   44 TRX2_CONN_TYPE (0=TrxNet, 1=CI-V, 2=LAN; 0xff=unprogrammed → default 0x00)
@@ -7214,7 +7214,7 @@ void setup(){
 
     // TrxNet init — after WiFi is up; NET_ID 0x00 = disabled
     if (TRXNET_ID != 0x00) {
-      snprintf(trxDeviceName, sizeof(trxDeviceName), "705.%02x", TRXNET_ID);
+      snprintf(trxDeviceName, sizeof(trxDeviceName), "WIF.%02x", TRXNET_ID);
       net.setPort(TRXNET_PORT);
       net.setPriorityPrefixes(trxPrioCount ? trxPrioPtrs : NULL, trxPrioCount);  // before begin()
       net.begin(trxDeviceName);
@@ -9933,7 +9933,7 @@ void onPaSrc(const char* from, const uint8_t* data, size_t len) {
 
 // A peer name onto one of this interface's radio slots, 0..2, or -1.
 //
-//   this device ("705.xx")  -> TRX1: the only /hz it publishes is TRX1's.
+//   this device ("WIF.xx")  -> TRX1: the only /hz it publishes is TRX1's.
 //   OI3.xx set up in a slot  -> that slot (TrxNet transport, that NET_ID).
 //   the FSK OI3 otherwise    -> TRX1: it sits on TRX1's CI-V bus, the same
 //                               assumption TUNE+ has always made.
@@ -10030,7 +10030,7 @@ bool fskOi3Name(char* out, size_t n) {
 // itself follows (/pa-src): an OI3 whose /hz retunes the amplifier is by
 // definition the keyer on the radio in front of it, and that is the only
 // radio a tuning carrier is any use from. Only when the amplifier follows
-// something else -- this interface itself, 705.xx -- does the RTTY page's FSK
+// something else -- this interface itself, WIF.xx -- does the RTTY page's FSK
 // keyer stand in, and tunePlusAvailable() then checks it keys the same radio.
 //
 // Until 2026-09-29 it was the FSK keyer alone, which left a station whose
@@ -11972,7 +11972,7 @@ void handleSet() {
     // silently zero it -- exactly what happened to fskOutputMode once already.
     //
     // No uniqueness check against TRXNET_ID or the TRX slots. "PA.01" and
-    // "705.01" are different names on the wire; they cannot collide, and
+    // "WIF.01" are different names on the wire; they cannot collide, and
     // refusing that pair would only be superstition.
     if (requestHasArg("panetid")) {
       String v = requestArg("panetid");

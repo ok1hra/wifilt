@@ -11,6 +11,16 @@ published.
 
 ## Working tree — not committed
 
+**⚠️ TrxNet: the interface is now `WIF.xx`, no longer `705.xx`.**
+
+* The old prefix named one radio out of the many WIFILT drives. The TrxNet ID after the dot is
+  unchanged, and so is everything the interface publishes and subscribes to.
+* **After the update, change it wherever another device was told the old name by hand:** the
+  amplifier daemon's `--trxnet-freq-from` and `--trxnet-allow`, AntHub's `/hz` source, local-trx's `trxnet.peer` if it names this
+  interface, and `705` in the *Priority prefixes* of OI3, ROT, ANT and PA (→ `WIF`).
+* `tools/rtty-stream-record.py` finds both names; its files are named after the interface, so a
+  new series `…_WIF.xx_…` starts.
+
 **JTTY: the operating side of WSJT-X 3.3.0-beta14.**
 
 * Function keys in sets of 16 (Run, S&P, Chat, own copies) with beta14's tokens `%[ %] %L %N %R`;

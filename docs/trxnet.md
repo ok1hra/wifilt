@@ -91,17 +91,17 @@ Open **`http://wifilt.local/setup`** and find the **TrxNet** section.
 
 | Field | Format | Default | Description |
 |-------|--------|---------|-------------|
-| **Device NET_ID** | 2-digit hex `01`–`ff` | `01` | Own device identifier. Forms the device name **`705.01`** (or `705.XX` for other values). Set `00` to disable TrxNet entirely. |
+| **Device NET_ID** | 2-digit hex `01`–`ff` | `01` | Own device identifier. Forms the device name **`WIF.01`** (or `WIF.XX` for other values). Set `00` to disable TrxNet entirely. |
 | **TRX2 peer NET_ID** | 2-digit hex | `ff` | NET_ID of the k3ng keyer assigned to the **TRX2** Band Decoder slot. Set `00` to disable. |
 | **TRX3 peer NET_ID** | 2-digit hex | `00` | NET_ID of the k3ng keyer assigned to the **TRX3** Band Decoder slot. Set `00` to disable. |
 
-The read-only **Device name** field shows the assembled device name (e.g. `705.01`) that will be broadcast to the network after save & restart.
+The read-only **Device name** field shows the assembled device name (e.g. `WIF.01`) that will be broadcast to the network after save & restart.
 
 ### Choosing NET_ID values
 
 - `NET_ID = 0x00` is a **reserved sentinel** meaning *disabled*. Never assign it as a real device ID.
-- Each device type (`705`, `OI3`, `ROT`, …) has its own ID space. IDs only need to be unique within a type — `705.01` and `OI3.01` can coexist.
-- The WIFILT uses the prefix `705`. OI3 keyesr (k3ng) use the prefix `OI3`.
+- Each device type (`WIF`, `OI3`, `ROT`, …) has its own ID space. IDs only need to be unique within a type — `WIF.01` and `OI3.01` can coexist.
+- The WIFILT uses the prefix `WIF` (up to firmware 20261224.3 it was `705`; a device that was told `705` or `705.xx` by hand needs the new name). OI3 keyesr (k3ng) use the prefix `OI3`.
 
 ---
 

@@ -84,7 +84,7 @@ const server = http.createServer((request, response) => {
   // frequency and TX state. A test that sets any of these itself wins -- that is
   // how the amplifier gets put behind TRX2 while the log stays on TRX1.
   if (url.pathname === "/pa.json") {
-    const pa = Object.assign({trx: 1, trxLabel: "TRX1", src: "705.01",
+    const pa = Object.assign({trx: 1, trxLabel: "TRX1", src: "WIF.01",
                               hz: radioFreq, trxTx: radioTx},
                              paJson || paState({present: false}));
     if (typeof pa.flags === "number" && pa.pinned !== false) pa.flags |= 0x800;
@@ -1284,7 +1284,7 @@ const PAGE_SCRIPT = `
 
     // A source that is only "whoever moved last".
     await setPa(base({flags:F.ON|F.LINK, pinned:false, trx:1, trxLabel:"IC-7610",
-                      src:"705.01", hz:14025000}));
+                      src:"WIF.01", hz:14025000}));
     check("an unpinned source is drawn, but in amber",
       txt("paName") === "PA.01/IC-7610" && $("paNameTrx").classList.contains("pa-head-trx-warn"),
       txt("paName") + " " + $("paNameTrx").className);

@@ -118,14 +118,14 @@ def lines(path):
 today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
 
 # ---- 1. one interface: discovery, subscription, the two files -------------------
-a = Iface("705.01", "10.99.0.2"); ifaces[:] = [a]
+a = Iface("WIF.01", "10.99.0.2"); ifaces[:] = [a]
 rec = recorder("one", "--idle", "3")
 pump(3.0)
-check("the only 705.* is chosen and subscribed to", a.subs() == [1], a.got)
+check("the only WIF.* is chosen and subscribed to", a.subs() == [1], a.got)
 check("an ANNOUNCE precedes the subscription",
       any(p[0] == "disc" and p[1] == 0x02 and p[2] == "RTY.01" for p in a.got), a.got)
 
-stranger = Iface("705.99", "10.99.0.3")
+stranger = Iface("WIF.99", "10.99.0.3")
 a.send(coap("/rtty1", b"\x00CQ TEST "))
 a.send(coap("/rtty2", b"\x00CQ TEXT "))
 a.send(coap("/rtty1", b"\x01DE OK1"))
@@ -143,14 +143,14 @@ pump(0.3)
 
 # the interface reboots: a PROBE, its seq starts over
 a.got.clear()
-a.send(disc("705.01", 0x01))
+a.send(disc("WIF.01", 0x01))
 pump(0.3)
 check("a restarted interface is subscribed to at once", a.subs() == [1], a.got)
 a.send(coap("/rtty1", b"\x00AFTER"))
 
 # it comes back on another address
-b = Iface("705.01", "10.99.0.4")
-b.send(disc("705.01", 0x02))
+b = Iface("WIF.01", "10.99.0.4")
+b.send(disc("WIF.01", 0x02))
 ifaces.append(b)
 pump(0.3)
 check("an interface that moved is followed", b.subs() == [1], b.got)
@@ -158,7 +158,7 @@ b.send(coap("/rtty1", b"\x01 MOVED"))
 a.send(coap("/rtty1", b"\x09OLD ADDRESS"))
 pump(0.3)
 
-second = recorder("one", "--port", "5684", "--target", "10.99.0.4", "--iface", "705.01")
+second = recorder("one", "--port", "5684", "--target", "10.99.0.4", "--iface", "WIF.01")
 try:
     err2 = second.communicate(timeout=5)[1]
 except subprocess.TimeoutExpired:
@@ -177,12 +177,12 @@ check("SIGHUP ends it cleanly", rec.returncode == 0, (rec.returncode, err))
 check("with /s-rtty 0 on the way out", b.subs() == [0], b.got)
 check("the Priority prefixes hint is printed", "Priority prefixes" in err and "RTY" in err, err)
 
-r1 = lines(os.path.join(WORK, "one", f"{today}_705.01_rtty1.jsonl"))
-r2 = lines(os.path.join(WORK, "one", f"{today}_705.01_rtty2.jsonl"))
+r1 = lines(os.path.join(WORK, "one", f"{today}_WIF.01_rtty1.jsonl"))
+r2 = lines(os.path.join(WORK, "one", f"{today}_WIF.01_rtty2.jsonl"))
 pk = lambda ls: [l for l in ls if "ev" not in l]
 ev = lambda ls: [l["ev"] for l in ls if "ev" in l]
 check("each file opens with the schema header",
-      r1[0].get("ev") == "open" and r1[0].get("v") == 1 and r1[0].get("iface") == "705.01"
+      r1[0].get("ev") == "open" and r1[0].get("v") == 1 and r1[0].get("iface") == "WIF.01"
       and r1[0].get("me") == "RTY.01" and r1[0].get("topic") == "/rtty1"
       and r2[0].get("topic") == "/rtty2", (r1[:1], r2[:1]))
 check("/rtty1 holds DEC 1's text, CR LF kept",
@@ -207,7 +207,7 @@ for i in ifaces + [stranger]:
     i.sock.close()
 
 # ---- 2. two interfaces answer: refuse to guess -----------------------------------
-ifaces[:] = [Iface("705.01", "10.99.0.2"), Iface("705.02", "10.99.0.3")]
+ifaces[:] = [Iface("WIF.01", "10.99.0.2"), Iface("WIF.02", "10.99.0.3")]
 rec = recorder("two")
 pump(3.0)
 try:
@@ -215,15 +215,15 @@ try:
 except subprocess.TimeoutExpired:
     rec.kill(); err = rec.communicate()[1]
 check("two interfaces and no --iface: it stops and names them",
-      rec.returncode == 2 and "705.01" in err and "705.02" in err, (rec.returncode, err))
-rec = recorder("two", "--iface", "705.02")
+      rec.returncode == 2 and "WIF.01" in err and "WIF.02" in err, (rec.returncode, err))
+rec = recorder("two", "--iface", "WIF.02")
 pump(3.0)
 check("--iface picks one of them", ifaces[1].subs() == [1] and ifaces[0].subs() == [], ifaces[0].got)
 rec.terminate(); rec.wait(5)
 for i in ifaces:
     i.sock.close()
 
-# ---- 3. none yet: the first to appear is taken --------------------------------------
+# ---- 3. none yet: the first to appear is taken (old firmware: 705.xx) --------------------------------------
 ifaces[:] = []
 rec = recorder("late")
 pump(3.0)
@@ -243,13 +243,13 @@ midnight = (int(t) // 86400 + 1) * 86400
 offset = midnight - t - 4.0                     # the recorder's clock: 4 s before 00:00Z
 day0 = datetime.datetime.fromtimestamp(midnight - 1, datetime.timezone.utc).strftime("%Y-%m-%d")
 day1 = datetime.datetime.fromtimestamp(midnight + 1, datetime.timezone.utc).strftime("%Y-%m-%d")
-open(os.path.join(mid, "2020-01-01_705.01_rtty1.jsonl"), "w").write('{"t":1,"seq":0,"gap":0,"text":"OLD"}\n')
-open(os.path.join(mid, "2020-01-02_705.01_rtty2.jsonl"), "w").write('{"t":3,"seq":1,"gap":0,"text":"B"}\n')
-with gzip.open(os.path.join(mid, "2020-01-02_705.01_rtty2.jsonl.gz"), "wt") as f:
+open(os.path.join(mid, "2020-01-01_WIF.01_rtty1.jsonl"), "w").write('{"t":1,"seq":0,"gap":0,"text":"OLD"}\n')
+open(os.path.join(mid, "2020-01-02_WIF.01_rtty2.jsonl"), "w").write('{"t":3,"seq":1,"gap":0,"text":"B"}\n')
+with gzip.open(os.path.join(mid, "2020-01-02_WIF.01_rtty2.jsonl.gz"), "wt") as f:
     f.write('{"t":2,"seq":0,"gap":0,"text":"A"}\n')
-open(os.path.join(mid, "2020-01-01_705.02_rtty1.jsonl"), "w").write("{}\n")   # not ours
-a = Iface("705.01", "10.99.0.2"); ifaces[:] = [a]
-rec = recorder("midnight", "--iface", "705.01",
+open(os.path.join(mid, "2020-01-01_WIF.02_rtty1.jsonl"), "w").write("{}\n")   # not ours
+a = Iface("WIF.01", "10.99.0.2"); ifaces[:] = [a]
+rec = recorder("midnight", "--iface", "WIF.01",
                env={"RTTY_REC_TEST_CLOCK_OFFSET": repr(offset)})
 pump(1.0)
 a.send(coap("/rtty1", b"\x00BEFORE"))
@@ -259,16 +259,16 @@ pump(0.5)
 rec.terminate(); rec.wait(5)
 names = sorted(os.listdir(mid))
 check("earlier days are compressed at start",
-      "2020-01-01_705.01_rtty1.jsonl.gz" in names and "2020-01-01_705.01_rtty1.jsonl" not in names, names)
+      "2020-01-01_WIF.01_rtty1.jsonl.gz" in names and "2020-01-01_WIF.01_rtty1.jsonl" not in names, names)
 check("an existing .gz gets the rest appended, readable as one",
-      [l["text"] for l in lines(os.path.join(mid, "2020-01-02_705.01_rtty2.jsonl.gz"))] == ["A", "B"]
-      and "2020-01-02_705.01_rtty2.jsonl" not in names, names)
-check("another interface's files are left alone", "2020-01-01_705.02_rtty1.jsonl" in names, names)
+      [l["text"] for l in lines(os.path.join(mid, "2020-01-02_WIF.01_rtty2.jsonl.gz"))] == ["A", "B"]
+      and "2020-01-02_WIF.01_rtty2.jsonl" not in names, names)
+check("another interface's files are left alone", "2020-01-01_WIF.02_rtty1.jsonl" in names, names)
 check("at midnight the day just ended is compressed",
-      f"{day0}_705.01_rtty1.jsonl.gz" in names and f"{day0}_705.01_rtty1.jsonl" not in names
-      and f"{day0}_705.01_rtty2.jsonl.gz" in names, names)
-old, new = lines(os.path.join(mid, f"{day0}_705.01_rtty1.jsonl.gz")), \
-           lines(os.path.join(mid, f"{day1}_705.01_rtty1.jsonl"))
+      f"{day0}_WIF.01_rtty1.jsonl.gz" in names and f"{day0}_WIF.01_rtty1.jsonl" not in names
+      and f"{day0}_WIF.01_rtty2.jsonl.gz" in names, names)
+old, new = lines(os.path.join(mid, f"{day0}_WIF.01_rtty1.jsonl.gz")), \
+           lines(os.path.join(mid, f"{day1}_WIF.01_rtty1.jsonl"))
 check("it ends with a rotate close, holding what came before",
       [l.get("text") for l in pk(old)] == ["BEFORE"] and old[-1].get("reason") == "rotate", old)
 check("and the new day opens with a header and goes on",

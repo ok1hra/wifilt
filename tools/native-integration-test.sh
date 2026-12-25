@@ -160,7 +160,7 @@ check "CI-V frequency reached /state"  "$([[ "${FREQ:-0}" == "7035920" ]] && ech
 # one TrxNet::_sendDiscovery writes -- magic, version, type, name, port.
 TRXNET_OK=$(python3 - "$HTTP_PORT" <<'PYEOF'
 import socket, struct, sys, time, urllib.request
-name = b"705.42"
+name = b"WIF.42"
 packet = bytes([0xAA, 0x01, 0x02, len(name)]) + name + struct.pack(">H", 5683)
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -169,7 +169,7 @@ time.sleep(3)
 try:
     body = urllib.request.urlopen(
         f"http://127.0.0.1:{sys.argv[1]}/trxnet-peers.json", timeout=5).read().decode()
-    print("1" if b"705.42".decode() in body else "0")
+    print("1" if b"WIF.42".decode() in body else "0")
 except Exception:
     print("0")
 PYEOF

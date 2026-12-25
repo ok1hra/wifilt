@@ -6,9 +6,9 @@ it subscribes to /rtty1 (DEC 1) and /rtty2 (DEC 2) of ONE interface, keeps the
 subscription alive, and writes each decoder to its own file, one JSON object per
 line, so the two can be lined up afterwards by time.
 
-  tools/rtty-stream-record.py                          # the one 705.* on the LAN
-  tools/rtty-stream-record.py --iface 705.01 --dir ~/rtty-rec
-  tools/rtty-stream-record.py --target 127.0.0.1:5683 --port 5690 --iface 705.01
+  tools/rtty-stream-record.py                          # the one WIF.* on the LAN
+  tools/rtty-stream-record.py --iface WIF.01 --dir ~/rtty-rec
+  tools/rtty-stream-record.py --target 127.0.0.1:5683 --port 5690 --iface WIF.01
 
 Before it hears anything:
   - DATA / RTTY-ICOM / SETTINGS: the RTTY stream switch must be on;
@@ -21,8 +21,8 @@ Before it hears anything:
     subscription only renews the first's and it hears nothing.
 
 Files, in --dir (UTC dates):
-  2026-09-25_705.01_rtty1.jsonl    today's, written line by line (tail -f works)
-  2026-09-24_705.01_rtty1.jsonl.gz earlier days, compressed at midnight and at start
+  2026-09-25_WIF.01_rtty1.jsonl    today's, written line by line (tail -f works)
+  2026-09-24_WIF.01_rtty1.jsonl.gz earlier days, compressed at midnight and at start
 A restart on the same day appends. Every line has "t", Unix time in seconds of
 THIS computer's clock (keep it on NTP); a line is either a packet
   {"t":…, "seq":17, "gap":0, "text":"CQ TEST "}
@@ -41,7 +41,7 @@ packet, or characters the interface dropped because a buffer overflowed (it
 skips one number for that). Characters stay exactly as decoded, \\r\\n included.
 
 Reading it back:
-  zcat -f 2026-09-2*_705.01_rtty2.jsonl* | jq -j 'select(.text and (.ev|not)) | .text'
+  zcat -f 2026-09-2*_WIF.01_rtty2.jsonl* | jq -j 'select(.text and (.ev|not)) | .text'
 
 The protocol functions below are a COPY of tools/rtty-stream-listen.py -- this
 file is meant to be copied to another PC on its own. Change one, change both.
@@ -60,7 +60,8 @@ RETRY_BIND_S = 5
 STATS_S = 3600
 SCHEMA = 1
 TYPE = "RTY"              # TrxNet device type, INTEGRATION.md §2
-IFACE_TYPE = "705."       # a WIFILT's name, "705.<netid>"
+# A WIFILT's name, "WIF.<netid>"; "705.<netid>" up to firmware 20261224.3.
+IFACE_TYPES = ("WIF.", "705.")
 RX = ("/rtty1", "/rtty2")
 
 
@@ -279,7 +280,7 @@ class Recorder:
     def wanted(self, name):
         if self.args.iface:
             return name == self.args.iface
-        return self.target is not None or name.startswith(IFACE_TYPE)
+        return self.target is not None or name.startswith(IFACE_TYPES)
 
     def choose(self, name, addr):
         self.iface, self.iface_addr = name, addr
@@ -326,7 +327,7 @@ class Recorder:
                 self.choose(name, addr)     # named, or the first heard after an empty round
             return
         if name != self.iface:
-            if name.startswith(IFACE_TYPE) and name not in self.others:
+            if name.startswith(IFACE_TYPES) and name not in self.others:
                 self.others.add(name)
                 log(f"ignoring {name} at {ip} -- recording {self.iface}")
             return
@@ -461,8 +462,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split("\n", 2)[2])
-    ap.add_argument("--iface", help="the interface's TrxNet name, e.g. 705.01 "
-                    "(default: the only 705.* that answers)")
+    ap.add_argument("--iface", help="the interface's TrxNet name, e.g. WIF.01 "
+                    "(default: the only WIF.* that answers)")
     ap.add_argument("--dir", default="./rtty-rec", help="where the files go (default ./rtty-rec)")
     ap.add_argument("--netid", type=lambda v: int(v, 16), default=0x01,
                     help=f"this recorder's NET_ID, hex (default 01 -> {TYPE}.01)")
