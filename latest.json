@@ -1,9 +1,9 @@
 {
-  "rev": "20261224", "build": 3, "version": "20261224.3",
-  "oi3": { "fw": "20261224", "rev": "20261224b" },
+  "rev": "20261225", "build": 0, "version": "20261225",
+  "oi3": { "fw": "20261225", "rev": "20261225" },
   "assets": {
-    "linux-x86_64": { "name": "wifilt-20261224.3-linux-x86_64.tar.gz", "size": 10284899, "sha256": "90fd5b6b401a67ecfa213026bae4eb46a9824963daff4ef365ba7f227515732d" },
-    "linux-arm64": { "name": "wifilt-20261224.3-linux-arm64.tar.gz", "size": 16491531, "sha256": "0873f911c503c511e56de7f589bdb52334bf66397801805a3adfc1c7475edab6" },
-    "windows-x64": { "name": "wifilt-20261224.3-windows-x64.zip", "size": 17367607, "sha256": "597995e69b6c1522c417832e3905a95b4747af0a5a7d408187603833b2b4e4ae" }
+    "linux-x86_64": { "name": "wifilt-20261225-linux-x86_64.tar.gz", "size": 10289117, "sha256": "23ab774d7c66831215802e1d937b2f3e8ab3738dcf8dd066a9e2dfd953168668" },
+    "linux-arm64": { "name": "wifilt-20261225-linux-arm64.tar.gz", "size": 16493212, "sha256": "b8fe0fb27a3fc476af996d047db847a7a707bc602172c702322db3251474f273" },
+    "windows-x64": { "name": "wifilt-20261225-windows-x64.zip", "size": 17370701, "sha256": "99b01cc3bc023beed0ba8d5e1ff7202e32613fae40f769049a0613c114f0a335" }
   }
 }
