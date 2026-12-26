@@ -89,6 +89,28 @@ is('A60AAP/2', 'UAE');                       // the 6 is UAE's, not a call area
 is('S50A/1', 'Slovenia');
 is('OK1HRA/P', 'Czech Republic');
 is('DL/OK1HRA', 'Germany');
+// What only says how a call is operated, or where in its own country, is no
+// country (IonoSpotter's rule, its src/dxcc_test.c): W1AW/8OH was Botswana.
+['8OH', '1NH', '8MI', '4FL', '7WA', '0NE', '5TX', '9IL', '6CA', '1NH/P', '250', '4/P']
+  .forEach(s => is('W1AW/' + s, 'USA'));
+['P', 'A', 'B', 'F', 'K', 'M', 'R', 'LH', 'LGT', 'QRP', 'QRPP', 'BCN']
+  .forEach(s => is('OK1XYZ/' + s, 'Czech Republic'));
+is('SM5U/K', 'Sweden');
+is('K/SM5U', 'USA');
+is('M/DL1ABC', 'England');
+is('MM/OZ2I', 'Scotland');                   // before the call, not maritime mobile
+is('F/OK1XYZ/P', 'France');
+is('OK1XYZ/9A', 'Croatia');
+is('9A/OK1XYZ', 'Croatia');
+is('OK1XYZ/OE', 'Austria');
+is('OK1XYZ/HB0', 'Liechtenstein');
+is('OK1XYZ/4X', 'Israel');
+is('OK1XYZ/3B8', 'Mauritius');
+is('OK1XYZ/9M6', 'Malaysia (E)');
+is('OK1XYZ/3DA', L('3DA0AB').country);       // three characters, yet a prefix
+is('W1AW/KH6', 'Hawaii');
+is('W1AW/KP4', 'Puerto Rico');
+is('R1BJA/0/P', 'Asiatic Russia');           // the call area under a /P
 check('OK1HRA/MM has no DXCC', L('OK1HRA/MM') === null, show(L('OK1HRA/MM')));
 check('nothing for nothing', L('') === null && L(null) === null);
 

@@ -218,6 +218,8 @@ const PAGE_SCRIPT = `
       ["HG19ABC", "HG19"], ["LY1000A", "LY1000"], ["E73A", "E73"], ["2E0ABC", "2E0"],
       ["4U1ITU", "4U1"], ["RAEM", "RA0"], ["XEFTJW", "XE0"],
       ["PA/N8BJQ", "PA0"], ["N8BJQ/KH9", "KH9"], ["VP2E/K1ABC", "VP2"], ["F/OK1HRA", "F0"],
+      ["W1AW/8OH", "W8"], ["W1AW/1NH/P", "W1"], ["K3TW/250", "K3"], ["OK1XYZ/LGT", "OK1"],
+      ["OK1XYZ/3DA", "3DA0"], ["OK1XYZ/9A", "9A0"], ["OK1XYZ/3B8", "3B8"], ["MM/OZ2I", "MM0"],
       ["W1AW/4", "W4"], ["OK1HRA/2", "OK2"], ["OK1HRA/P", "OK1"], ["OK1HRA/MM", "OK1"],
       ["OK1HRA/QRP", "OK1"], ["DL/OK1HRA/P", "DL0"], ["ok1hra", "OK1"],
       ["", null], ["599", null], ["K", null], ["OK1-HRA", null],

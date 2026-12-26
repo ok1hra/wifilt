@@ -56,7 +56,7 @@
   // What may follow a call without being a place: portable, mobile, maritime
   // and aeronautical mobile, QRP, lighthouse. Any single letter after the call
   // is read the same way (/P, /M, /A, /E, /J ...).
-  var WPX_NOT_A_PLACE = { MM: 1, AM: 1, QRP: 1, QRPP: 1, LH: 1 };
+  var WPX_NOT_A_PLACE = { MM: 1, AM: 1, LH: 1 };
 
   var el = null, open = false, pos = null;
   var userPos = false;   // pos is where the operator put it, not the anchor
@@ -94,7 +94,11 @@
   //   a place designator replaces the call's own prefix, and one without a
   //   digit gets the same 0: PA/N8BJQ -> PA0, N8BJQ/KH9 -> KH9, VP2E/K1ABC -> VP2
   //   a bare digit after the call moves it to that call area: W1AW/4 -> W4
-  //   /P /M /MM /AM /QRP and any single letter after the call change nothing.
+  //   and so does a digit with a state or district behind it: W1AW/8OH -> W8
+  //   (3DA is Eswatini's prefix, the one place of that shape)
+  //   /P /M /MM /AM /QRP /LH, any single letter, three letters or more and a
+  //   longer number (/250) after the call change nothing -- the same parts
+  //   DXCC.lookupDxcc() reads as no country. In front of it MM is Scotland.
   // Which part is the call: the longest one. A designator is never longer than
   // the call it is put in front of or behind.
   function wpxPrefix(call) {
@@ -110,10 +114,13 @@
     parts.forEach(function (p, i) {
       if (i === bi) return;
       if (/^\d$/.test(p)) { area = p; return; }
-      if (WPX_NOT_A_PLACE[p] || (i > bi && /^[A-Z]$/.test(p))) return;
+      if (i > bi && /^\d[A-Z]{2,}$/.test(p) && p !== '3DA') { area = p.charAt(0); return; }
+      if (/^\d+$/.test(p)) return;
+      if (i > bi && (WPX_NOT_A_PLACE[p] || /^([A-Z]|[A-Z]{3,})$/.test(p))) return;
       if (!place) place = p;
     });
     function head(s) {
+      if (/^\d[A-Z]+$/.test(s)) return s + '0';   // 9A, 4X, 3DA: that digit is the country's
       var m = /^(.*\d)[A-Z]*$/.exec(s);
       return m ? m[1] : s.slice(0, 2) + '0';
     }

@@ -11,6 +11,18 @@ published.
 
 ## Working tree — not committed
 
+**DXCC: a call with something behind the slash gets its own country.**
+
+* `W1AW/8OH` (America 250: Ohio) was logged as Botswana, `/8MI` as Japan, `/4FL` as the Philippines.
+  The part behind the slash is now judged by IonoSpotter's rule: digits, a single character, `/LH`,
+  three letters or more, and a digit with two letters or more that is no prefix are no country;
+  `SM5U/K` is Sweden, `OK1XYZ/9A` still Croatia, `OK1XYZ/3DA` still Eswatini.
+* QRPLog, the DX cluster, the DATA page and the log viewer share the lookup. QSOs already logged are
+  shown with the right country; the stored record is not rewritten.
+* Statistics: the WPX prefix of `W1AW/8OH` is `W8` (was `8`), of `MM/OZ2I` `MM0`,
+  of `OK1XYZ/9A` `9A0` (was `9`).
+* 739 fewer exceptions in the country table. Test: `tools/dxcc-lookup-test.js`.
+
 **DX cluster: IonoSpotter's map in a floating palette (IonoMap).**
 
 * SETUP → DX Cluster → *IonoSpotter map in the DX cluster* (off by default) adds the button; the
