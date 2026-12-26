@@ -257,6 +257,12 @@ button { color: inherit; cursor: pointer; }
 .tt-cell:hover { border-color: var(--cyan); }
 .tt-cell.filled { border-color: #3d675e; background: #10231f; color: var(--cyan); }
 .tt-cell.now { outline: 2px solid var(--amber); outline-offset: -1px; }
+/* The half hour the sun rises or sets in, with the minute it does. The band
+   gives way before the time does. */
+.tt-cell.sun { display: flex; justify-content: center; gap: 5px; padding-inline: 2px; }
+.tt-cell.sun.sun { border-style: dashed; border-color: #a8843f; }
+.tt-sun { flex: none; color: #ffd76a; font-weight: 700; }
+.tt-sun.set { color: #ff9a62; }
 
 .tt-popover {
   position: absolute; z-index: 90; width: min(300px, calc(100vw - 24px));

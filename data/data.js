@@ -108,7 +108,7 @@ const dom = {
   freqTimetableButton:$("freqTimetableButton"), freqTimetableValue:$("freqTimetableValue"),
   freqTimetablePanel:$("freqTimetablePanel"), freqTimetableEnable:$("freqTimetableEnable"),
   freqTimetableClear:$("freqTimetableClear"), freqTimetableGrid:$("freqTimetableGrid"),
-  freqTimetablePopover:$("freqTimetablePopover"),
+  freqTimetablePopover:$("freqTimetablePopover"), freqTimetableSun:$("freqTimetableSun"),
   trxReconnect:$("trxReconnect"),
   utcClock:$("utcClock"), timingState:$("timingState"), modeSelect:$("modeSelect"),
   modemState:$("modemState"), js8:$("js8Interface"),
@@ -2166,7 +2166,7 @@ function renderFrequencyMenu() {
 // boundaries. It runs on the page-wide scheduler and stores itself in
 // Js8Settings. Empty slots leave the radio alone (no catch-up); a due change is
 // held back while transmitting or disconnected and lands once the radio is free.
-const ttRuntime = {appliedSlotIndex:null, appliedHz:null, appliedBand:null, shownSlotIndex:-1, editSlot:null};
+const ttRuntime = {appliedSlotIndex:null, appliedHz:null, appliedBand:null, shownSlotIndex:-1, shownGrid:null, editSlot:null};
 
 function timetable() { return settings.freqTimetable || (settings.freqTimetable={enabled:false, slots:{}}); }
 function slotIndexNow() { const d=new Date(); return d.getUTCHours()*2 + (d.getUTCMinutes()>=30 ? 1 : 0); }
@@ -2194,19 +2194,56 @@ function renderTimetableButton() {
   dom.freqTimetableEnable.setAttribute("aria-checked",String(timetable().enabled));
 }
 
+// Sunrise and sunset at lat/lon within the UTC day of `date`, in order:
+// {events:[{type:"rise"|"set", minute}], up}, `minute` counted from 00:00 UTC.
+// The sun's upper edge on the horizon, refraction included (centre at -0.833
+// degrees), as almanacs give it. A day has one of each, except near the poles,
+// where there may be none -- `up` then says whether it is day or night all day.
+function sunTimes(date, lat, lon) {
+  const rad=Math.PI/180, day0=Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate());
+  const altitude=minute => {
+    const n=(day0+minute*60000)/86400000+2440587.5-2451545;
+    const g=(357.528+0.9856003*n)*rad;
+    const lambda=(280.460+0.9856474*n+1.915*Math.sin(g)+0.020*Math.sin(2*g))*rad;
+    const eps=23.439*rad, dec=Math.asin(Math.sin(eps)*Math.sin(lambda));
+    const ra=Math.atan2(Math.cos(eps)*Math.sin(lambda),Math.cos(lambda));
+    const hour=((18.697374558+24.06570982441908*n)%24*15+lon)*rad-ra;
+    return Math.asin(Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(hour))/rad+0.833;
+  };
+  const events=[], step=5;
+  let before=altitude(0);
+  for (let minute=step; minute<=1440; minute+=step) {
+    const now=altitude(minute);
+    if ((before>0)!==(now>0)) events.push({type:now>0?"rise":"set", minute:Math.min(1439,Math.round(minute-step*now/(now-before)))});
+    before=now;
+  }
+  return {events, up:before>0};
+}
+
+const SUN_ARROW={rise:"\u2191", set:"\u2193"}, SUN_WORD={rise:"Sunrise", set:"Sunset"};
+function clockText(minute) { return `${String(Math.floor(minute/60)).padStart(2,"0")}:${String(minute%60).padStart(2,"0")}`; }
+
 function renderTimetableGrid() {
-  const tt=timetable(), nowIndex=slotIndexNow();
+  const tt=timetable(), nowIndex=slotIndexNow(), grid=currentJs8().grid||"";
+  const position=self.DXCC ? DXCC.locatorToLatLon(grid) : null;
+  const sun=position ? sunTimes(new Date(),position.lat,position.lon) : null;
+  dom.freqTimetableSun.textContent=!sun ? "Set your locator in SETUP to see sunrise and sunset here."
+    : `${sun.events.length ? sun.events.map(e=>`${SUN_WORD[e.type]} ${clockText(e.minute)}`).join(" · ")+" UTC"
+      : sun.up ? "The sun does not set today" : "The sun does not rise today"} · ${grid}`;
   let html="";
   for (let hour=0; hour<24; hour++) {
     html+=`<div class="tt-row"><span class="tt-hour">${String(hour).padStart(2,"0")}</span>`
       + [hour*2, hour*2+1].map(index => {
           const slot=tt.slots[index];
-          return `<button class="tt-cell${slot?" filled":""}${index===nowIndex?" now":""}" type="button" data-slot="${index}" title="${slotLabel(index)} UTC">${slotText(slot)||"·"}</button>`;
+          // A custom frequency fills the cell: its mark goes without the sun.
+          const marks=sun ? sun.events.filter(e=>Math.floor(e.minute/30)===index) : [];
+          return `<button class="tt-cell${slot?" filled":""}${index===nowIndex?" now":""}${marks.length?" sun":""}" type="button" data-slot="${index}" title="${slotLabel(index)} UTC${marks.map(e=>` · ${SUN_WORD[e.type].toLowerCase()} ${clockText(e.minute)}`).join("")}">${slotText(slot)||"·"}`
+            + marks.map(e=>`<span class="tt-sun ${e.type}">${slot&&!slot.band?"":"\u2600\uFE0E"}${SUN_ARROW[e.type]}${clockText(e.minute)}</span>`).join("")+`</button>`;
         }).join("")
       + `</div>`;
   }
   dom.freqTimetableGrid.innerHTML=html;
-  ttRuntime.shownSlotIndex=nowIndex;
+  ttRuntime.shownSlotIndex=nowIndex; ttRuntime.shownGrid=grid;
 }
 
 function openTimetablePopover(index, cell) {
@@ -2274,7 +2311,7 @@ function setTimetableEnabled(enabled) {
 // after any edit, so it also serves as the "retry once TX clears" mechanism.
 function reconcileTimetable() {
   const tt=timetable(), index=slotIndexNow();
-  if (index!==ttRuntime.shownSlotIndex && !dom.freqTimetablePanel.hidden) renderTimetableGrid();
+  if ((index!==ttRuntime.shownSlotIndex || (currentJs8().grid||"")!==ttRuntime.shownGrid) && !dom.freqTimetablePanel.hidden) renderTimetableGrid();
   if (!tt.enabled) {
     ttRuntime.appliedSlotIndex=null; ttRuntime.appliedHz=null; ttRuntime.appliedBand=null;
     renderTimetableButton();
@@ -9223,6 +9260,7 @@ async function init() {
     aprsGateDue(){for(const entry of aprsGate.entries)
       if(entry.state==="queued")entry.nextMs=js8Clock.now();},
     async aprsGatePump(){await pumpAprsGate();},
+    sunTimes(iso,grid){const p=DXCC.locatorToLatLon(grid);return sunTimes(new Date(iso),p.lat,p.lon);},
     ttSlotNow(){return slotIndexNow();},
     ttSet(index,hz,band){setTimetableSlot(Number(index),Number(hz),band||null);},
     ttEnable(on){setTimetableEnabled(Boolean(on));},

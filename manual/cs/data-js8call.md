@@ -74,6 +74,10 @@ Standardní kmitočty JS8 pro jednotlivá pásma. Kliknutí přeladí rádio a n
 4. **Mřížka** — 24 hodin po půlhodinách; kliknutím na buňku zvolíte pásmo. Prázdné buňky
    rádio nechají být. Změna nikdy neproběhne během vysílání.
 
+Dvě buňky nesou čas **východu** (☀↑, žlutě) a **západu slunce** (☀↓, oranžově) v UTC, spočítaný na
+dnešek z lokátoru stanice (SETUP → Identity); řádek pod mřížkou je opakuje. Jen ukazují, kdy
+přechází šedá zóna, rádio nepřelaďují. Bez lokátoru se značky nezobrazí.
+
 ### CAL PLAN
 
 ![CAL PLAN](../img/data-js8-calplan.png)

@@ -2130,6 +2130,27 @@ f.onload=()=>{
       d.querySelector('#frequencyMenu [data-menu-close]').click();
       checks.dialMenuCloses=d.querySelector('#frequencyMenu').hidden&&
         d.querySelector('#trxFrequency').getAttribute('aria-expanded')==='false';
+      // Sunrise and sunset in the timetable, from the station's locator (JO70).
+      {
+        const T=f.contentWindow.__dataTest, near=(e,type,m)=>e&&e.type===type&&Math.abs(e.minute-m)<=2;
+        const at=(iso,g)=>T.sunTimes(iso,g), hm=(h,m)=>h*60+m;
+        const w=at('2026-12-26T12:00:00Z','JO70FC'), s=at('2026-06-21T12:00:00Z','JO70FC');
+        const p=at('2026-06-21T12:00:00Z','JP99'), q=at('2026-12-21T12:00:00Z','JP99');
+        checks.sunTimesPrague=w.events.length===2&&near(w.events[0],'rise',hm(7,1))&&near(w.events[1],'set',hm(15,4))&&
+          near(s.events[0],'rise',hm(2,52))&&near(s.events[1],'set',hm(19,16));
+        // West coast: the sun sets just after 00 UTC, before it rises.
+        const c=at('2026-12-26T12:00:00Z','CM87');
+        checks.sunTimesWrap=c.events.length===2&&c.events[0].type==='set'&&c.events[1].type==='rise';
+        checks.sunTimesPolar=!p.events.length&&p.up===true&&!q.events.length&&q.up===false;
+        d.querySelector('#freqTimetableButton').click();
+        const today=at(new Date().toISOString(),'JO70').events, marks=[...d.querySelectorAll('#freqTimetableGrid .tt-sun')];
+        checks.timetableSunMarks=marks.length===2&&today.every(e=>{
+          const cell=d.querySelector('#freqTimetableGrid [data-slot="'+Math.floor(e.minute/30)+'"]'), m=cell.querySelector('.tt-sun.'+e.type);
+          const t=String(Math.floor(e.minute/60)).padStart(2,'0')+':'+String(e.minute%60).padStart(2,'0');
+          return m&&m.textContent.endsWith(t)&&cell.scrollWidth<=cell.clientWidth&&cell.title.includes(t);
+        })&&d.querySelector('#freqTimetableSun').textContent.includes('JO70');
+        d.querySelector('#freqTimetableClose').click();
+      }
       d.querySelector('#freqTimetableButton').click();
       d.querySelector('#freqTimetableClose').click();
       checks.timetableCloses=d.querySelector('#freqTimetablePanel').hidden&&

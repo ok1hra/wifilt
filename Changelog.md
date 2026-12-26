@@ -11,6 +11,13 @@ published.
 
 ## Working tree — not committed
 
+**JS8Call: sunrise and sunset in the frequency timetable.**
+
+* The half-hour cells of today's sunrise (☀↑) and sunset (☀↓) show the time in UTC, from the
+  station's locator; a line under the grid repeats them, and says so when the sun does not rise or
+  set that day. For orientation only, nothing is tuned by them.
+* Test: `tools/data-browser-smoke.js` (`sunTimes*`, `timetableSunMarks`).
+
 **DXCC: a call with something behind the slash gets its own country.**
 
 * `W1AW/8OH` (America 250: Ohio) was logged as Botswana, `/8MI` as Japan, `/4FL` as the Philippines.

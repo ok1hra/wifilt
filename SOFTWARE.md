@@ -3593,6 +3593,9 @@ active or planned band is named on the button in the top bar.
 
 Click a cell to set the band for that half hour.
 
+The half hours of today's **sunrise** (☀↑) and **sunset** (☀↓) carry their time in UTC, worked out
+from the station's locator. They are for orientation only and tune nothing.
+
 > **A scheduled change never happens during a transmission.** The band change waits for the
 > transmission to finish.
 

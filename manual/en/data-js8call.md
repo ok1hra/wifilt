@@ -77,6 +77,10 @@ The standard JS8 dial frequencies per band. A click retunes the radio and sets U
 4. **Grid** — 24 hours in half-hour cells; click a cell to choose the band for it. Empty cells
    leave the radio alone. A change never happens during a transmission.
 
+Two cells carry the time of **sunrise** (☀↑, yellow) and **sunset** (☀↓, orange) in UTC, worked out
+for today from the station's locator (SETUP → Identity); the line under the grid repeats them. They
+only show where the greyline falls and never tune the radio. Without a locator there are no marks.
+
 ### CAL PLAN
 
 ![CAL PLAN](../img/data-js8-calplan.png)
