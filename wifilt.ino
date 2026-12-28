@@ -492,6 +492,7 @@ char CwMsg[37] = "";
 #if CAP_WATCH
   #include "watch_hub.h"        // viewers follow the holder's data page (native only)
 #endif
+#include "swr_sweep.h"          // SWR over a band, measured with the radio's own meter (data/swr.js)
 #include "trx_power.h"          // wake / standby / shutdown of the LAN radio from the web UI
 #include "screen_dim.h"         // IC-705 screen dimming by mode, topbar icon
 #include "addon_hooks.h"        // optional add-ons from addons/ (see the end of this file)
@@ -658,6 +659,9 @@ LanRadioSnapshot lanRadioSnap;
 // The one power operation the web UI may have running, on the LAN radio's slot
 // (trxPowerSlot, 0xFF = none). See trx_power.h.
 TrxPowerOp trxPowerOp;
+// The SWR measurement (swr_sweep.h). On the heap, from the first run on: .bss
+// has no room to spare and most sessions never measure.
+SwrSweep *swrRun = nullptr;
 uint8_t trxPowerSlot = 0xFF;
 // IC-705 screen dimming on the same slot (screen_dim.h). EEPROM 423 / 242-245.
 #define SCREEN_PREFS_EEPROM 423
@@ -1367,6 +1371,13 @@ extern "C" void SHA1Final(unsigned char digest[20], SHA1_CTX* context){
   uint8_t trxPowerControlSlot(void);
   const char *trxPowerRequest(TrxPowerTarget target);
   void trxPowerService(void);
+  bool swrBusy(void);
+  bool swrTakesFrame(uint8_t slot, const uint8_t *frame, size_t len);
+  uint8_t swrTargetSlot(bool lanView);
+  const char *swrRefusal(uint8_t slot);
+  void swrService(void);
+  void handleSwrGet(void);
+  void handleSwrPost(void);
   void screenDimService(void);
   const char *screenDimRequest(bool dim);
   String jsonEscape(const String &value);
@@ -2673,6 +2684,12 @@ void handlePaCmd(){
   // one, and ""..toInt() is 0 -- which is a legitimate value here. Length first.
   int    val  = valS.length() ? valS.toInt() : -1;
 
+  // The SWR measurement goes through the amplifier's bypass: it stays that way.
+  if (val == 1 && swrBusy()) {
+    webServer.send(409, "application/json", "{\"error\":\"trx_tx\"}");
+    return;
+  }
+
   // TUNE+ is not a command to the amplifier but a run of several, owned by
   // paTunePlusTick(); this only asks for it to start or stop.
   if (what == "tuneplus") {
@@ -2763,7 +2780,7 @@ static const char* icomScanRefusal() {
   if (APmode) return "ap";
   if (WiFi.status() != WL_CONNECTED) return "no_wifi";
   if (icomScanPhase != ISCAN_IDLE && icomScanPhase != ISCAN_DONE) return "busy";
-  if (txRealtimeNow()) return "tx";
+  if (txRealtimeNow() || swrBusy()) return "tx";
   if (modemBusyNow()) return "link";
   return nullptr;
 }
@@ -3504,6 +3521,17 @@ void handlePostCmd(){
   String body = webServer.arg("plain");
   if (body.length() == 0) { webServer.send(400, "application/json", "{\"error\":\"empty body\"}"); return; }
   String type = extractJsonString(body, "type");
+
+  // The SWR measurement has borrowed frequency, mode and power: nothing may
+  // change them under it (a page's automatic RF power would raise it), and what
+  // stops a transmission stops the measurement.
+  if (swrBusy() && type != "civ.read") {
+    if (type == "abortCw") {
+      swrStop(*swrRun, "stop", millis());
+      webServer.send(200, "application/json", "{\"ok\":true}");
+    } else webServer.send(409, "application/json", "{\"error\":\"swr_busy\"}");
+    return;
+  }
 
   // Always the LAN radio, whatever TRX1 is -- standby only exists on Icom LAN.
   // Accepted means started; /state "powerOp" and "radioPower" tell the outcome.
@@ -5585,7 +5613,7 @@ void lanTxBufferTick() {
   }
   // Apply: a reconnect, only with no page on the audio and the radio receiving.
   bool tx = slot == 0 ? stateTx : lanRadioSnap.tx;
-  if (client->txBufferMs() != client->txBufferWantedMsValue() && !AudioWsClient.connected() && !tx) {
+  if (client->txBufferMs() != client->txBufferWantedMsValue() && !AudioWsClient.connected() && !tx && !swrBusy()) {
     Serial.printf("LAN | TX buffer now %u ms, reconnecting the radio\n", (unsigned)client->txBufferWantedMsValue());
     lanReconnectRequested = true;
   }
@@ -5733,7 +5761,7 @@ void handleOi3SetHz() {
 
   uint8_t slot = trxN - 1;
   RadioSlotConfig &cfg = radioSlots[slot];
-  if (!cfg.enabled) {
+  if (!cfg.enabled || (swrBusy() && slot == swrRun->slot)) {
     webServer.send(503, "application/json", "{\"error\":\"unavailable\"}");
     return;
   }
@@ -6492,6 +6520,8 @@ void setupWebServer(void){
   webServer.on("/trxnet-topics.json", HTTP_GET, handleTrxTopics);
   webServer.on("/pa.json", HTTP_GET, handlePaJson);
   webServer.on("/pa/cmd", HTTP_POST, handlePaCmd);
+  webServer.on("/swr", HTTP_GET,  handleSwrGet);
+  webServer.on("/swr", HTTP_POST, handleSwrPost);
   webServer.on("/restart", HTTP_POST, [](){
     webServer.sendHeader("Connection", "close");
     webServer.client().setNoDelay(true);
@@ -7443,7 +7473,7 @@ void loop(){
   if (trxFreqPending) {
     trxFreqPending = false;
     uint32_t f = trxPendingHz;
-    if (f > 0) {
+    if (f > 0 && !swrBusy()) {
       if (radioSetFrequency(f)) {
         if (Debug) Serial.printf("CAT | set VFO %lu\n", (unsigned long)f);
       } else {
@@ -7862,9 +7892,10 @@ void lanClientLoop(){
   // that succeed) and the probe replies would go to the wrong one.
   if (icomScanSuspendLan) return;
   // An ARQ link on the AUD1 page: the radio's CI-V rotation keeps to essentials.
-  if (IcomLanClient *audioRadio = lanRadioClient()) audioRadio->setQuiet(modemBusyNow());
+  if (IcomLanClient *audioRadio = lanRadioClient()) audioRadio->setQuiet(modemBusyNow() || swrBusy());
   secondaryLanClientsLoop();
   trxPowerService();
+  swrService();
   screenDimService();
   lanTxBufferTick();
   if (radioSlots[0].transport != RADIO_LAN) return;
@@ -9236,6 +9267,7 @@ void lanRadioCivSnapshot(const uint8_t *frame, size_t len) {
 void lanCivFrameRoute(uint8_t slot, const uint8_t *frame, size_t len) {
   if (slot == trxPowerSlot) trxPowerOnFrame(trxPowerOp, frame, len);
   if (slot == screenDimSlot) screenDimOnFrame(screenDimOp, frame, len);
+  if (swrTakesFrame(slot, frame, len)) return;
   if (slot == 0) { lanCivFrameHandler(frame, len); return; }
   lanSecondaryCivFrameHandler(slot, frame, len);
   if (slot == lanRadioSnap.slot) lanRadioCivSnapshot(frame, len);
@@ -9291,6 +9323,139 @@ void trxPowerService(void) {
   }
 }
 
+// ---- SWR over a band (swr_sweep.h, data/swr.js) -------------------------------
+
+bool swrBusy(void) { return swrRun && swrRun->busy(); }
+
+bool swrTakesFrame(uint8_t slot, const uint8_t *frame, size_t len) {
+  return swrBusy() && slot == swrRun->slot && swrOnFrame(*swrRun, frame, len);
+}
+
+// TRX1 when it has full CAT, else the LAN radio; a DATA page (radio=lan) always
+// means the LAN radio, as in /state. 0xFF = none: TrxNet can tune, not key.
+uint8_t swrTargetSlot(bool lanView) {
+  if (!lanView && (radioSlots[0].transport == RADIO_LAN || radioSlots[0].transport == RADIO_CIV)) return 0;
+  return lanRadioSlotIndex();
+}
+
+static bool swrLinkUp(uint8_t slot) {
+  if (slot > 2 || !radioSlotConnected(slot)) return false;
+  if (radioSlots[slot].transport != RADIO_LAN) return true;
+  IcomLanClient *client = radioLanClient(slot);
+  return client && client->radioPowered();
+}
+
+// Why a measurement cannot start now, nullptr when it can.
+const char *swrRefusal(uint8_t slot) {
+  if (slot == 0xFF) return "unsupported";
+  if (swrBusy()) return "busy";
+  if (!swrLinkUp(slot)) return "offline";
+  if (trxPowerOp.busy()) return "offline";
+  if (trxPowerSlotTransmitting(slot) || txRealtimeNow() || aud1TxState == AUD1_TX_READY ||
+      (tpState >= TP_START && tpState <= TP_STOPPING)) return "tx";
+  if (modemBusyNow()) return "link";
+  if (paPeerActive(paPeerName) && (paState.flags & PA_F_OPERATE)) return "pa";
+  return nullptr;
+}
+
+// From lanClientLoop(), which also runs inside long page loads -- a keyed point
+// is bounded whatever the web server is doing.
+void swrService(void) {
+  if (!swrBusy()) return;
+  uint8_t slot = swrRun->slot, body[8];
+  SwrSweep::Phase before = swrRun->phase;
+  size_t n = swrTick(*swrRun, millis(), swrLinkUp(slot), body);
+  if (n) {
+    IcomLanClient *client = radioSlots[slot].transport == RADIO_LAN ? radioLanClient(slot) : nullptr;
+    if (!client) civSend(radioSlots[slot].civAddr, body, n);
+    else if (n == 3 && body[0] == 0x1C && body[1] == 0x00)
+      client->sendPriorityCommand(body, n, body[2] ? IcomLanClient::CIV_CONTROL : IcomLanClient::CIV_SAFETY);
+    else client->sendCommand(body, n);
+  }
+  if (before != SwrSweep::IDLE && !swrRun->busy())
+    Serial.printf(" SWR| done%s%s\n", swrRun->error[0] ? ": " : "", swrRun->error);
+}
+
+static void swrSendJson(int code, const String &body) {
+  webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  webServer.sendHeader("Connection", "close");
+  webServer.client().setNoDelay(true);
+  webServer.send(code, "application/json", body);
+}
+
+// ?id=<run> is what keeps that run alive; without it this only looks.
+void handleSwrGet(void) {
+  static const char *const phases[] = {"idle", "prep", "prep", "run", "run", "run", "hold", "restore"};
+  uint8_t slot = swrBusy() ? swrRun->slot : swrTargetSlot(webServer.arg("radio") == "lan");
+  const char *why = swrRefusal(slot);
+  String j;
+  j.reserve(1400);
+  j = "{\"state\":\"";
+  j += phases[swrRun ? swrRun->phase : 0];
+  j += "\",\"why\":\""; j += why ? why : "";
+  j += "\",\"slot\":"; j += slot == 0xFF ? 0 : slot + 1;
+  if (slot != 0xFF) {
+    j += ",\"radio\":\"";
+    j += radioSlots[slot].transport == RADIO_LAN ? configJsonEscape(String(radioNameForJson(radioLanClient(slot)))) : String("CI-V");
+    j += "\",\"hz\":"; j += (unsigned long)(slot == 0 ? frequency : g_trxFreq[slot - 1]);
+  }
+  if (swrRun) {
+    if (swrRun->busy() && webServer.arg("id").toInt() == swrRun->id) swrRun->seenMs = millis();
+    j += ",\"id\":";    j += swrRun->id;
+    j += ",\"error\":\""; j += swrRun->error;
+    j += "\",\"batch\":"; j += swrRun->batch;
+    j += ",\"count\":"; j += swrRun->count;
+    j += ",\"pts\":[";
+    for (uint8_t i = 0; i < swrRun->done; i++) {
+      char pt[40];
+      snprintf(pt, sizeof(pt), "%s[%lu,%u,%u]", i ? "," : "", (unsigned long)swrRun->pts[i].hz,
+               (unsigned)swrRun->pts[i].swr, (unsigned)swrRun->pts[i].po);
+      j += pt;
+    }
+    j += "]";
+  }
+  j += "}";
+  swrSendJson(200, j);
+}
+
+// {"op":"start","pct":"10","points":"14001000,..."}  -> {"ok":true,"id":N}
+// {"op":"more","id":"N","points":"..."}  the next batch, in "hold" only
+// {"op":"stop"}                          from any page: it is the carrier
+void handleSwrPost(void) {
+  String body = webServer.arg("plain");
+  String op = extractJsonString(body, "op");
+  if (op == "stop") {
+    if (swrBusy()) swrStop(*swrRun, extractJsonString(body, "done") == "1" ? "" : "stop", millis());
+    swrSendJson(200, "{\"ok\":true}");
+    return;
+  }
+  uint32_t hz[SWR_BATCH_MAX];
+  uint8_t count = 0;
+  String list = extractJsonString(body, "points");
+  const char *p = list.c_str(), *err = nullptr;
+  while (*p && !err) {
+    char *end;
+    unsigned long v = strtoul(p, &end, 10);
+    if (end == p || count >= SWR_BATCH_MAX) { err = "points"; break; }
+    hz[count++] = v;
+    p = *end == ',' ? end + 1 : end;
+  }
+  if (!err && op == "start") {
+    uint8_t slot = swrTargetSlot(webServer.arg("radio") == "lan");
+    err = swrRefusal(slot);
+    if (!err && !swrRun) swrRun = new (std::nothrow) SwrSweep;
+    if (!err && !swrRun) err = "memory";
+    if (!err) err = swrStart(*swrRun, slot, radioSlots[slot].localTrx, (uint8_t)extractJsonString(body, "pct").toInt(),
+                             hz, count, millis());
+    if (!err) Serial.printf(" SWR| TRX%u, %s %%\n", slot + 1, extractJsonString(body, "pct").c_str());
+  } else if (!err && op == "more") {
+    if (!swrBusy() || swrRun->phase != SwrSweep::HOLD || extractJsonString(body, "id").toInt() != swrRun->id) err = "gone";
+    else err = swrBatch(*swrRun, hz, count, millis());
+  } else if (!err) err = "op";
+  if (err) { swrSendJson(409, String("{\"error\":\"") + err + "\"}"); return; }
+  swrSendJson(200, "{\"ok\":true,\"id\":" + String((unsigned)swrRun->id) + ",\"batch\":" + String((unsigned)swrRun->batch) + "}");
+}
+
 // The LAN radio's mode text with the DATA suffix ("USB-D"), "" when unknown.
 static const char *screenDimMode(uint8_t slot) {
   static char text[sizeof(modes)];
@@ -9322,7 +9487,7 @@ void screenDimService(void) {
   if (slot == 0xFF) return;
   IcomLanClient *client = radioLanClient(slot);
   bool ready = client->connected() && client->radioPowered() &&
-               !trxPowerSlotTransmitting(slot) && !trxPowerOp.busy();
+               !trxPowerSlotTransmitting(slot) && !trxPowerOp.busy() && !swrBusy();
   ScreenDimOp::Phase before = screenDimOp.phase;
   bool savedChanged = false;
   uint8_t body[6];
@@ -10453,7 +10618,7 @@ static void civHandleFrame() {
       read_buffer[1] = START_BYTE;
       memcpy(read_buffer + 2, civRxBuf, civRxLen);
       radio_address = fromAddr;
-      processCivBuffer((uint8_t)fullLen);
+      if (!swrTakesFrame(0, read_buffer, fullLen)) processCivBuffer((uint8_t)fullLen);
       primarySerialHasData = true;
     }
   } else if ((cmd == CMD_READ_FREQ || cmd == CMD_TRANS_FREQ) && plLen >= 5) {
@@ -10537,6 +10702,7 @@ void civPollTick() {
   }
 
   // CIV_IDLE
+  if (swrBusy() && radioSlots[swrRun->slot].transport == RADIO_CIV) return;   // its bus
   if ((int32_t)(now - civNextRun) < 0) return;
 
   // advance to the next enabled slot in the schedule
@@ -10696,6 +10862,7 @@ static void gpsSendQuery(uint8_t slot, uint8_t sub) {
 // query waits for the freq/mode poller's idle gap so two frames never collide;
 // the LAN client queues and paces its CI-V channel internally.
 void gpsPollTick(void) {
+  if (swrBusy()) return;
   static uint32_t lastTick = 0, tickGap = 500;
   uint32_t now = millis();
   if (now - lastTick < tickGap) return;
@@ -13427,6 +13594,7 @@ static void aud1HandleControl(const String& json){
     return;
   }
   if(type != "tx.prepare") return;
+  if(swrBusy()){ aud1TxId = txId; aud1TxAbort("SWR measurement running"); return; }
 
   uint64_t slotUtcMs = aud1JsonU64(json, "slotUtcMs");
   uint64_t clientUtcMs = aud1JsonU64(json, "clientUtcMs");

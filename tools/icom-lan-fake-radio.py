@@ -328,6 +328,8 @@ class CivChannel(Channel):
         self.display = ({0x36: b"\x01\x28", 0x37: b"\x01", 0x38: b"\x04", 0x39: b"\x00"}
                         if civ_addr == 0xA4 else {})
         self.seq_b = 0
+        self.antenna = None                  # --antenna: (resonance Hz, half-width Hz)
+        self.switches = {}                   # split, TX, tuner, dTX (only with --antenna)
         self.levels = {}                     # 14 xx sub-command -> 2 BCD bytes
         self.opened = False
         self.answered = 0
@@ -342,6 +344,25 @@ class CivChannel(Channel):
         self.shutdown = False
         # 18 01 boots the radio; data replies start only after BOOT_SECONDS.
         self.boot_at = 0.0
+
+    def level(self):
+        v = self.levels.get(0x0A, b"\x00\x00")
+        return (v[0] & 15) * 100 + (v[1] >> 4) * 10 + (v[1] & 15)
+
+    def meter(self, which):
+        """15 xx while keyed in RTTY: Po and the SWR of --antenna, on ICOM's scale."""
+        if not self.antenna or not self.switches.get(b"\x1C\x00") or self.mode != 0x04:
+            return 0
+        if which == 0x11:
+            return self.level()
+        if which != 0x12:
+            return 0
+        f0, half = self.antenna              # SWR 1.1 at f0, 1.5 at f0 +- half
+        swr = 1.1 + 0.4 * (abs(self.freq_hz - f0) / half) ** 1.5
+        if self.switches.get(b"\x1C\x01"):  # the tuner in line hides the antenna
+            swr = 1.0
+        raw = (swr - 1) * 96 if swr <= 1.5 else 48 + (swr - 1.5) * 64 if swr <= 2 else 80 + (swr - 2) * 40
+        return min(255, int(round(raw)))
 
     def tick(self, now):
         if self.boot_at and now >= self.boot_at:
@@ -467,12 +488,29 @@ class CivChannel(Channel):
         elif cmd == 0x04:                    # read operating mode
             reply(bytes([0x04, self.mode, 0x01]))
         elif cmd == 0x15:                    # meters (S-meter, SWR, power...)
-            reply(bytes([0x15]) + bytes(body[:1]) + b"\x00\x00")
+            raw = self.meter(body[0]) if body else 0
+            reply(bytes([0x15]) + bytes(body[:1]) + bytes([raw // 100, (raw // 10 % 10) << 4 | raw % 10]))
         elif cmd == 0x14 and len(body) == 3:  # set a level (14 0A = RF power): kept
             self.levels[body[0]] = bytes(body[1:3])
             reply(b"\xFB")
         elif cmd == 0x14:                    # levels: what was set, else 0
             reply(bytes([0x14]) + bytes(body[:1]) + self.levels.get(body[0] if body else 0, b"\x00\x00"))
+        elif self.antenna and (cmd == 0x0F or (cmd in (0x1C, 0x21) and body[:1] in (b"\x00", b"\x01", b"\x02"))
+                               and (cmd, body[0]) != (0x21, 0) and (cmd, body[0]) != (0x21, 1)):
+            # split, TX state, tuner, dTX: kept (--antenna, the SWR measurement)
+            key = bytes([cmd]) + (b"" if cmd == 0x0F else body[:1])
+            value = body if cmd == 0x0F else body[1:]
+            if value:
+                self.switches[key] = value[0]
+                if key == b"\x1C\x00":
+                    self.log(f"-- TX {'ON' if value[0] else 'OFF'} {self.freq_hz} mode {self.mode:02x} "
+                             f"level {self.level()} atu {self.switches.get(bytes([0x1C, 1]), 0)} "
+                             f"split {self.switches.get(bytes([0x0F]), 0)} dtx {self.switches.get(bytes([0x21, 2]), 0)}")
+                else:
+                    self.log(f"-- switch {key.hex()} = {value[0]:02x}")
+                reply(b"\xFB")
+            else:
+                reply(key + bytes([self.switches.get(key, 0)]))
         elif cmd == 0x1C:                    # TX state / tuner
             reply(bytes([0x1C]) + bytes(body[:1]) + b"\x00")
         else:
@@ -687,6 +725,9 @@ def main():
                         help="port: RX audio is s16le PCM received on 127.0.0.1:PORT instead of the tone")
     parser.add_argument("--tx-udp", type=int, default=0,
                         help="port: TX audio, decoded to s16le PCM, is sent to 127.0.0.1:PORT")
+    parser.add_argument("--antenna", default=None,
+                        help='"<Hz>:<Hz>" resonance and the half-width of SWR < 1.5: Po and SWR '
+                             'meters, tuner ON, split ON, RF power 78 %% (tools/swr-native-check.sh)')
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -695,6 +736,10 @@ def main():
                                  args.user, args.password)
         civ = CivChannel(args.ip, args.verbose, args.civ, args.freq, args.mode,
                          args.data, args.mode_file)
+        if args.antenna:
+            civ.antenna = tuple(int(v) for v in args.antenna.split(":"))
+            civ.switches = {b"\x1C\x01": 1, b"\x0F": 1, b"\x21\x02": 1}
+            civ.levels[0x0A] = b"\x02\x00"
         audio = AudioChannel(args.ip, args.verbose, rx_stall_ms=args.rx_stall, tx_dump=args.tx_dump,
                              rx_udp=args.rx_udp, tx_udp=args.tx_udp)
     except OSError as error:

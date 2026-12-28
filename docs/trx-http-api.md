@@ -454,6 +454,22 @@ on this interface at all, so nothing can subscribe.
 
 ---
 
+### 2.9 `/swr` — SWR over a band
+
+`POST {"op":"start","pct":"10","points":"14001000,14030000"}` (Hz, at most 48) keys the radio at
+each frequency and reads its SWR meter; answer `{"ok":true,"id":N,"batch":1}`, or 409 with
+`error` (`unsupported`, `offline`, `busy`, `tx`, `link`, `pa`, `points`, `power`).
+`{"op":"more","id":"N","points":…}` adds a batch in state `hold`; `{"op":"stop"}` ends the run and
+restores the radio. `?radio=lan` as in `/state`.
+
+`GET /swr?id=N` returns `state` (`idle`, `prep`, `run`, `hold`, `restore`), `error` of the last run,
+`why` a new one cannot start, and `pts` = `[[hz, swr × 100, Po raw], …]` of this batch, SWR 0 = no
+reading. **It has to be asked at least every 5 s with the run's `id`, otherwise the run ends.**
+Meanwhile `/state` keeps the operator's frequency, mode and power, and `/cmd` answers
+409 `swr_busy` (`abortCw` stops the measurement).
+
+---
+
 ## 3. Legacy interfaces (kept for compatibility)
 
 ### 3.1 HTTP CAT port (default 81)

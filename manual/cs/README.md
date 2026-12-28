@@ -51,6 +51,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 4. **DATA** — digitální druhy provozu ([JS8Call](data-js8call.md), [RTTY](data-rtty.md),
    [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md)), vybírané ve vlastní
    podnavigaci stránky. Rádio smí v jednu chvíli ovládat jen jeden z nich.
+   **SWR** vedle ní otevře [měření SWR](#swr--anténa-přes-celé-pásmo).
 5. **SETUP** — [nastavení](setup.md); vede i na [LOGSYNC](logsync.md). Na desce s
    [pásmovým dekodérem](bd.md) následuje záložka **BD**.
 6. **Stavový roh** — zprava: verze firmware (`FW 20261208`); **síla WiFi** v dBm (červeně od
@@ -64,6 +65,33 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
    [stránku aktualizace](update.md)); u rádia s GPS (IC-705) lokátor **`GPS JO60WC`** — kliknutím
    se otevře panel s úplnou polohou, MGRS, výškou, rychlostí a stářím fixu. Červené **OFFLINE**
    znamená, že prohlížeč ztratil spojení s interfejsem.
+
+## SWR — anténa přes celé pásmo
+
+![Paletka SWR](../img/swr-palette.png)
+
+**SWR** v navigační liště otevře na kterékoli stránce plovoucí paletku (posouvá se za hlavičku).
+**Measure SWR** vysílá nosnou postupně na kmitočtech přes celé pásmo, na kterém rádio stojí, čte
+SWR metr samotného rádia a kreslí křivku.
+
+- **Vysílá se po celém pásmu.** Nejdřív poslouchejte a berte ohled na ostatní. Jeden bod je
+  zaklíčovaný nejvýš asi dvě sekundy, obvykle několik desetin. **STOP**, `Esc` nebo zavření
+  paletky měření hned ukončí.
+- **Zeleně** je SWR pod 1,5, **oranžově s vyplněnou plochou** nad 1,5. Kmitočty, kde křivka hranici
+  1,5 protíná, jsou na stupnici tučně; řádek nad grafem uvádí minimum a rozsah pod 1,5. Jednotlivé
+  hodnoty ukáže najetí myší.
+- **Body si měření volí samo**, asi 25–60: třináct přes celé pásmo, potom jemněji tam, kde je SWR
+  pod 1,5, kolem minima a v místech, kde 1,5 protíná.
+- **Výkon** je standardně 10 % a nikdy ne větší, než na jaký bylo rádio nastavené. U stowattových
+  rádií ICOM pro přesný údaj žádá aspoň 30 W: vypadá-li SWR při 10 % podezřele nízké, zvolte 30 %.
+- **Nastavení rádia se jen půjčí**: RTTY, snížený výkon, vypnutý anténní tuner, split a ∂TX. Rádio
+  je musí potvrdit před první nosnou a na konci se vrátí zpět, i když prohlížeč spadne. Hlásí-li
+  paletka **CHECK THE RADIO**, vrácení se nepodařilo ověřit.
+- Potřebuje rádio s plným CAT: ICOM LAN, CI-V na TRX1 nebo local-trx. Na stránkách DATA je to rádio na LAN,
+  jinde TRX1. Nespustí se, když rádio vysílá, během datového spojení ani s
+  [koncovým stupněm](qrplog.md) v OPERATE.
+- Okraje pásma se řídí regionem IARU podle vašeho lokátoru. Kde rádio odmítne vysílat, bod není.
+  Poslední výsledek každého pásma zůstává v prohlížeči.
 
 ## Kde WIFILT běží
 
@@ -102,7 +130,8 @@ Před aktualizací si stáhněte konfiguraci (SETUP → *Download config*).
 Tyto funkce klíčují vysílač, některé i bez toho, abyste v tu chvíli cokoli mačkali: kalibrace TX
 audia a **CAL PLAN**, **maják WSPR**, **heartbeaty** JS8, **automatické odpovědi**, **Repeat
 CQ** a **SEND LATER**, **TUNE** na stránkách DATA, **Mercury** (volání, CQ, přenosy, odpovědi v
-LISTEN), vysílání RTTY/JTTY, **makra QRPLogu** (Enter), **TUNE/TUNE+ koncového stupně**.
+LISTEN), vysílání RTTY/JTTY, **makra QRPLogu** (Enter), **TUNE/TUNE+ koncového stupně**,
+měření **SWR**.
 
 - **Enable radio TX** (SETTINGS stránky JS8 / WSPR) je hlavní vypínač; vypnutý = žádná funkce
   DATA nevysílá.

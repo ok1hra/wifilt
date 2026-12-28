@@ -313,6 +313,7 @@ Every page carries the same bar:
 | **QRPLog** | `/log` | the logbook |
 | **DXC** | `/dxc.html` | the DX cluster client — splits the QRPLog page in two; its own 600×750 window from anywhere else |
 | **DATA** | `/data` | the modes over the radio's LAN audio, chosen in the page's own sub-navigation: **JS8Call-ICOM**, **RTTY-ICOM**, **JTTY**, **WSPR**, **Mercury** and **OHF**. Only one of them can run at a time — see [section 12](#12-transmit-safety). |
+| **SWR** | — | measures the antenna's SWR over the whole current band, in a floating palette on the page you are on — see [SWR in the manual](manual/en/README.md#swr--the-antenna-over-the-whole-band). It transmits. |
 | **SETUP** | `/setup` | configuration; also the way to **LOGSYNC** (`/datasync`: log backup file, import, device-to-device sync) |
 | **BD** | `/bd` | band decoder — hidden unless the hardware has it |
 

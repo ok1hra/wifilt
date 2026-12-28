@@ -11,6 +11,18 @@ published.
 
 ## Working tree — not committed
 
+**SWR over the whole band, from the menu of every page.**
+
+* **SWR** in the navigation bar opens a palette; *Measure SWR* keys the radio across the current band
+  at 10 % (20, 30) power and draws the curve from the radio's own SWR meter. Over 1.5 it is orange
+  and filled, and the frequencies where it crosses 1.5 are on the scale.
+* The points are chosen by themselves: a coarse pass, then finer under 1.5, around the minimum and at the
+  crossings (`data/swr.js`, loaded by the first click).
+* The firmware does the keying (`swr_sweep.h`, `/swr`): RTTY, reduced power, tuner, split and dTX off
+  are read back before the first carrier and restored at the end, also when the page falls silent.
+  Other transmissions and `/cmd` are refused meanwhile.
+* Tests: `tools/swr-sweep-smoke.cpp`, `tools/swr-core-test.js`, `tools/swr-native-check.sh`.
+
 **JS8Call: sunrise and sunset in the frequency timetable.**
 
 * The half-hour cells of today's sunrise (☀↑) and sunset (☀↓) show the time in UTC, from the

@@ -50,6 +50,7 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
 4. **DATA** — the digital modes ([JS8Call](data-js8call.md), [RTTY](data-rtty.md),
    [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md)), chosen in the page's
    own sub-navigation. Only one can drive the radio at a time.
+   **SWR**, next to it, opens the [SWR measurement](#swr--the-antenna-over-the-whole-band).
 5. **SETUP** — [configuration](setup.md); also the way to [LOGSYNC](logsync.md). A **BD** tab
    follows on a board with the [band decoder](bd.md).
 6. **Status corner** — from the right: the firmware revision (`FW 20261208`); the **WiFi signal**
@@ -62,6 +63,33 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
    [update page](update.md)); on a radio with GPS (IC-705) the locator **`GPS JO60WC`** — click it
    for a panel with the full position, MGRS, altitude, speed and fix age. A red **OFFLINE** means
    the browser lost contact with the interface.
+
+## SWR — the antenna over the whole band
+
+![SWR palette](../img/swr-palette.png)
+
+**SWR** in the navigation bar opens a floating palette on any page (drag it by its head).
+**Measure SWR** transmits a carrier at one frequency after another across the whole band the
+radio is on, reads the radio's own SWR meter and draws the curve.
+
+- **It transmits on the whole band.** Listen first, and mind who else is using it. Each point
+  is keyed for about two seconds at most, typically a few tenths. **STOP**, `Esc` or closing the palette
+  ends it at once.
+- **Green** is under 1.5, **orange with a filled area** over it. The frequencies where the curve
+  crosses 1.5 stand in bold on the scale; the line above the chart gives the minimum and the range
+  under 1.5. Move the pointer over the chart for a single reading.
+- **The points are chosen by themselves**, about 25–60 of them: thirteen across the band, then finer where
+  the SWR is under 1.5, around the minimum and where it crosses 1.5.
+- **Power** is 10 % by default, and never more than the radio was set to. ICOM asks for 30 W or
+  more for an exact reading on its 100 W radios: choose 30 % if 10 % reads suspiciously low.
+- **The radio's settings are borrowed**: RTTY, reduced power, antenna tuner, split and ∂TX off —
+  confirmed by the radio before the first carrier, and put back at the end, also when the browser
+  dies. If the palette says **CHECK THE RADIO**, they could not be confirmed back.
+- It needs a radio with full CAT: ICOM LAN, CI-V on TRX1, or local-trx. On the DATA pages it is the LAN
+  radio, elsewhere TRX1. It does not start while the radio transmits, during a data link, or with
+  the [amplifier](qrplog.md) in OPERATE.
+- The band edges follow your locator's IARU region. Where the radio refuses to transmit there is no
+  point. The last result of each band stays in the browser.
 
 ## Where WIFILT runs
 
@@ -100,7 +128,8 @@ Back the log up with [GIT LOG SYNC](qrplog.md#git-log-sync--the--palette) or
 These key the transmitter, some without you pressing anything at that moment: TX audio
 calibration and **CAL PLAN**, the **WSPR beacon**, JS8 **heartbeats**, **auto-reply**, **Repeat
 CQ** and **SEND LATER**, **TUNE** on the DATA pages, **Mercury** (calls, CQ, transfers, LISTEN
-answers), RTTY/JTTY sending, **QRPLog macros** (Enter), **PA TUNE/TUNE+**.
+answers), RTTY/JTTY sending, **QRPLog macros** (Enter), **PA TUNE/TUNE+**,
+the **SWR** measurement.
 
 - **Enable radio TX** (JS8 / WSPR SETTINGS) is the master switch; off, none of the DATA functions
   transmit.
