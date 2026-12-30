@@ -126,7 +126,7 @@ for (let i = 0; i < C.GEAR_IDS.length; i++) {
     ackBitmap: (i * 17) & 0xFF, recGear: C.GEAR_IDS[i], snrDb: -10 + i * 2.5, evmDb: -25.5 + i * 1.5, robust: i % 3 === 0};
   const raw = C.packShortSack(ss), u = C.unpackShortSack(raw);
   const ok = u && u.sessionId === ss.sessionId && u.ackSeq === ss.ackSeq && u.ok === ss.ok && u.nextRv === ss.nextRv && u.subCount === ss.subCount &&
-    u.ackBitmap === ss.ackBitmap && u.recGear === ss.recGear && u.robust === ss.robust && Math.abs(u.snrDb - ss.snrDb) <= 0.51 && Math.abs(u.evmDb - ss.evmDb) <= 0.51;
+    u.ackBitmap === ss.ackBitmap && u.recGear === (ss.recGear === "G1H" ? "G1" : ss.recGear) && u.robust === ss.robust && Math.abs(u.snrDb - ss.snrDb) <= 0.51 && Math.abs(u.evmDb - ss.evmDb) <= 0.51;
   const bad = Uint8Array.from(raw); bad[i % 12] ^= 0x04;
   check("short-sack round trip " + C.GEAR_IDS[i], ok && C.unpackShortSack(bad) === null, JSON.stringify(u));
 }
@@ -134,8 +134,24 @@ check("short-sack: 0xFF = no SNR / EVM, EVM > 0 not sent", (() => {
   const u = C.unpackShortSack(C.packShortSack({sessionId: 1, ackSeq: 2, ok: true, nextRv: 0, subCount: 0, ackBitmap: 0, recGear: "G0", snrDb: null, evmDb: 1.0}));
   return u && u.snrDb === null && u.evmDb === null;
 })());
-// gears 11..15 in the header's 4-bit field, the payload geometry
-check("gear ids 0..15", C.GEAR_IDS.length === 16 && ["N0", "N1H", "N2H", "N4", "N5"].every((g, i) => C.GEAR_IDS[11 + i] === g));
+// gears 11..15 in the header's 4-bit field, the payload geometry; v0.7.0's G1H: 8 without the narrow flag
+check("gear ids 0..16", C.GEAR_IDS.length === 17 && ["N0", "N1H", "N2H", "N4", "N5", "G1H"].every((g, i) => C.GEAR_IDS[11 + i] === g));
+{
+  const H = {gearId: "G1H", narrow: false, nPayloadBlocks: 9, payloadLen: 49, callsign: "NT7S-2", seqNum: 1234, rv: 0, isBeacon: false};
+  const raw = C.packHeader(H), n1 = C.unpackHeader(C.packHeader(Object.assign({}, H, {gearId: "N1", narrow: true})));
+  check("G1H: 8 without the narrow flag, N1 with it", (raw[1] & 0x4F) === 0x08 && C.unpackHeader(raw).gearId === "G1H" && n1.gearId === "N1");
+  // a gear of the other width is no header (GearId::from_wire): every 4 bits, both flags, the CRC right
+  const bad = [];
+  for (let wi = 0; wi < 16; wi++) for (const narrow of [false, true]) {
+    const b = raw.slice();
+    b[1] = wi | (narrow ? 0x40 : 0);
+    const c = C.crc24q(b.subarray(0, 15));
+    b[15] = c >> 16 & 255; b[16] = c >> 8 & 255; b[17] = c & 255;
+    const u = C.unpackHeader(b), want = narrow ? (wi === 0 || wi >= 8 ? C.GEAR_IDS[wi] : null) : (wi >= 1 && wi <= 7 ? C.GEAR_IDS[wi] : wi === 8 ? "G1H" : null);
+    if ((u ? u.gearId : null) !== want) bad.push([wi, narrow, u && u.gearId]);
+  }
+  check("header: the gear with its width", !bad.length, JSON.stringify(bad));
+}
 check("payload geometry", ["N0", "N2H", "N1H", "N4", "N5", "N1", "G4"].map(g => C.payloadGeom(g).nData).join() === "32,40,48,48,48,24,96");
 
 // beacons from the bench golden file

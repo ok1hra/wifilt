@@ -29,6 +29,20 @@ the preamble it reads. Where upstream's Python bench (`BenchModem`) differs
 from the Rust modem (the split payload tracked from the header's start, no
 refinement), the Rust modem and `phy_bridge.py` are followed.
 
+From v0.7.1-beta.2 (fe174cd9a12f5e241c39877482543a87e2d057dd) come the wide
+gear G1H (QPSK 1/3 between G1 and G2; the header's 8 without the narrow flag,
+index 16) -- received only: this page neither advertises `WIDE_G1H` nor sends
+it --, the CONNECT flags `WIDE_G1H` 0x01 and `FAST_TURN` 0x40 and a compact
+SACK's G1H, read, and OHFD's receiver: the schemas 1, 2, 5, 6 and 7 as v0.7.0
+redefined them (a frame does not say which version it is), the blanking by
+2-s blocks, the soft bits capped, the SNR over the quiet bins. Of v0.7.0 not
+ported: the reworked burst equaliser and turbo decoder (measured by
+IonoSpotter on fading and noise bursts against libohf 0.7.1: 1 % more headers,
+7 % more payloads there), and the link's fast turn-around and G1H in the ACM.
+One step of `ohf-deep.js` is ours: `blankWide` takes strong wide bursts (an OHF
+burst on the same dial) out before the blanking, which upstream leaves in and
+loses a weak frame with.
+
 The transmitter and the link follow v0.6.1-beta.4
 (81e3dcf2e1aeaa5a94e035cf4cfb29cee7291873, `modem/open_hf_l2/{link_engine,acm,
 tx_check,l2_frames}.py` and their Rust counterparts; bursts, tables and band
@@ -66,11 +80,11 @@ Short-SACKs, with noise (`OHF_SNR=8`), and as a station without
 
 Its public Open Specification (OHF-001..004) is checked by
 `tools/ohf-spec-test.js` against the specification's tables and golden
-vectors of v0.6.1-beta.3 (`tools/fixtures/ohf/spec/`, copied verbatim from
-upstream `spec/`): L1 to every gear's 48 kHz audio within 1e-6 (16 gears),
+vectors of v0.7.1-beta.2 (`tools/fixtures/ohf/spec/`, copied verbatim from
+upstream `spec/`): L1 to every gear's 48 kHz audio within 1e-6 (17 gears),
 the OHFD frames and symbols, every L2 frame type byte for byte.
 `tools/fixtures/ohf/golden_l1_l2_v2.json` is upstream's
-`native/test_vectors` file of the same commit (N0..N5 bursts and the two
+`native/test_vectors` file of the same commit (N0..N5 and G1H bursts and the two
 Short-SACKs, checked by `tools/ohf-core-test.js`). v0.6's link changes
 that reach a station without coordinated QSY are ported (`data/ohf-link.js`):
 a width command (a client's BW500 / BW2750) keeps the ACM when nothing
@@ -109,7 +123,7 @@ stays on frequency after its fallback. BUSY ignores muted blocks already
 (digital silence below -100 dB is not learned, #92's crest guard).
 
 `data/ohf-deep.js` is OHFD's receive path (OHFD30 / OHFD60 / OHFD120,
-`native/crates/ohf-phy/src/deep_snr.rs` of d9922de, frame for frame with
+`native/crates/ohf-phy/src/deep_snr.rs` of fe174cd, frame for frame with
 IonoSpotter's C port of it); `data/ohf-modem.js` runs it beside the bursts
 with `deep: true`. No page here uses it yet, and it does not go on the box
 (`tools/prepare-spiffs-tree.sh`); no OHFD transmitter.

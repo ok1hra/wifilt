@@ -83,10 +83,16 @@ check("inflates Python zlib", new TextDecoder().decode(L.decompressPayload(py, L
 // (0x20) with codes 0..4; the legacy names keep 0x20 clear. WIFILT never recommends one, it only reads them.
 {
   const A = L.address("NT7S"), B = L.address("K5PO");
-  for (const [rg, flags] of [["N0", 0xA0], ["N1H", 0xA0], ["N2H", 0xA0], ["N4", 0xA0], ["N5", 0xA0], ["N1", 0x80], ["N3", 0x80], ["G0", 0x00], ["G4", 0x00]]) {
+  for (const [rg, flags] of [["N0", 0xA0], ["N1H", 0xA0], ["N2H", 0xA0], ["N4", 0xA0], ["N5", 0xA0], ["N1", 0x80], ["N3", 0x80], ["G0", 0x00], ["G4", 0x00], ["G1H", 0x20]]) {
     const fr = {ftype: L.FT.SACK, src: A, dst: B, seq: 7, sessionId: 0x5150, flags: 0, meta: {ackSeq: 73, ackBitmap: 0x1F, subCount: 5, ok: true, nextRv: 0, recGear: rg}};
     const raw = L.packFrame(fr), back = L.unpackFrame(raw);
     check("compact SACK rec gear " + rg, (back.flags & 0xA0) === flags && back.meta.recGear === rg, (back.flags & 0xA0).toString(16) + " " + back.meta.recGear);
+    // v0.7.0: a wide SACK with NARROW_V2 and any other code recommends nothing
+    if (rg === "G1H") for (let code = 1; code < 8; code++) {
+      const w = Uint8Array.from(raw);
+      w[L.L2_HDR_BYTES + 4] = (w[L.L2_HDR_BYTES + 4] & ~0x38) | (code << 3);
+      check("compact SACK wide code " + code + " reserved", L.unpackFrame(w).meta.recGear === undefined);
+    }
   }
 }
 

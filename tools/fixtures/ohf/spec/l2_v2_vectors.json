@@ -154,6 +154,19 @@
     },
     {
       "dst": "NT7S-7",
+      "flags_hex": "0x20",
+      "ftype": 4,
+      "ftype_hex": "0x04",
+      "name": "sack_compact_wide_g1h",
+      "seq": 4,
+      "session_id": 18977,
+      "src": "W1AW",
+      "stream_id": 0,
+      "wire_hex": "3204200000044a21b85a5e27a77220008a43a3a6e254e01c00030007c10306e9",
+      "wire_len": 32
+    },
+    {
+      "dst": "NT7S-7",
       "flags_hex": "0x80",
       "ftype": 4,
       "ftype_hex": "0x04",

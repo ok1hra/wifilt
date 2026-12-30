@@ -42,6 +42,14 @@ published.
   of `OK1XYZ/9A` `9A0` (was `9`).
 * 739 fewer exceptions in the country table. Test: `tools/dxcc-lookup-test.js`.
 
+**OHF: open-hf-2800 v0.7.1-beta.2, the receiver.**
+
+* The new wide gear G1H (between G1 and G2) is received; this page does not send it nor offer it.
+* `ohf-deep.js`: the OHFD beacons' new contents (balloon, weather, self-spot, position, control), upstream's
+  new blanking and SNR, and a step of our own that keeps a weak beacon readable beside strong OHF bursts.
+  About 15 % less CPU than before, the same decodes. No page here uses it yet, IonoSpotter does.
+* Test: `tools/ohf-core-test.js`, `tools/ohf-spec-test.js`, `tools/ohf-l2-test.js` on upstream's new vectors.
+
 **DX cluster: IonoSpotter's map in a floating palette (IonoMap).**
 
 * SETUP → DX Cluster → *IonoSpotter map in the DX cluster* (off by default) adds the button; the

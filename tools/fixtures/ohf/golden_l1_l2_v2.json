@@ -30,6 +30,20 @@
       "n_bb_samples": 129408,
       "n_payload_blocks": 36
     },
+    "G1H_rv0": {
+      "bb_sha256": "9b3be2856e5c8d6a98012e8e97f56c063b78607ebc8ebd0c0672b6e249f97922",
+      "header_hex": "42088a43a3a6e254e01c09003104d27906bf",
+      "n_bb_samples": 17856,
+      "n_payload_blocks": 9,
+      "n_usb_samples": 44640,
+      "usb_sha256": "1f9600399fb3df02e5636a288ddc45ded95277cc0a191a1fa668efc03335c67e"
+    },
+    "G1H_rv1": {
+      "bb_sha256": "8d15ee885de74df7ed8a95b17eec4d5d582f7be9a4a5b3ed51a8a40444e181cf",
+      "header_hex": "42188a43a3a6e254e01c05003104d2f9acb9",
+      "n_bb_samples": 13760,
+      "n_payload_blocks": 5
+    },
     "G1_rv0": {
       "bb_sha256": "e24c03299e33a52c303041f0004cc3d4c249b05ccf51627828a7f18de1a3fcc2",
       "header_hex": "42018a43a3a6e254e01c12003104d2148943",
@@ -1996,8 +2010,8 @@
       "file_rv0": "rx_fixtures/g4_harq_rv0.cf32",
       "file_rv1": "rx_fixtures/g4_harq_rv1.cf32",
       "mode": "wide",
-      "rv0_corrupted_bytes": 23,
-      "snr_db": 8.0
+      "rv0_corrupted_bytes": 27,
+      "snr_db": 7.5
     },
     "g4_hostile": {
       "expected_callsign": "NT7S-7",
@@ -2007,9 +2021,9 @@
       "expected_seq": 1234,
       "file": "rx_fixtures/g4_hostile.cf32",
       "mode": "wide",
-      "py_cfo_hz": 87.51709873599174,
-      "py_est_snr_db": 14.556037443238036,
-      "py_sro_ppm": 58.040857842378756
+      "py_cfo_hz": 87.51709733698775,
+      "py_est_snr_db": 14.555364974688489,
+      "py_sro_ppm": 57.88102445761259
     },
     "g7_hum120": {
       "expected_callsign": "NT7S-7",
@@ -2019,8 +2033,8 @@
       "expected_seq": 4321,
       "file": "rx_fixtures/g7_hum120.cf32",
       "mode": "wide",
-      "py_hum_freq_hz": 60.0,
-      "py_hum_gain_db": 4.974921410572021
+      "py_hum_freq_hz": 59.975,
+      "py_hum_gain_db": 5.300889391536686
     },
     "n3_narrow": {
       "expected_callsign": "NT7S-2",
@@ -2030,8 +2044,8 @@
       "expected_seq": 321,
       "file": "rx_fixtures/n3_narrow.cf32",
       "mode": "auto",
-      "py_cfo_hz": 22.497766305900324,
-      "py_est_snr_db": 16.95470040604142
+      "py_cfo_hz": 22.498490680472017,
+      "py_est_snr_db": 16.290003477346332
     }
   },
   "schema_version": 1,

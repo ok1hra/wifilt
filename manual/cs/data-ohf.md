@@ -10,7 +10,8 @@ nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty 
 hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.4-beta.1
 (commit `c1f4a3d`; v0.6 přidává majáky OHFD, které stránka jen přijímá; v0.6.1 přidává pět stupňů pro
 500 Hz, N0, N1H, N2H, N4 a N5, a krátké úzkopásmové potvrzení, které stránka přijímá i vysílá; má
-spojení z v0.6.1-beta.4 a projde zveřejněnými testovacími vektory v0.6.1-beta.3) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+spojení z v0.6.1-beta.4 a projde zveřejněnými testovacími vektory v0.7.1-beta.2; v0.7 přidává široký
+stupeň G1H, který stránka jen přijímá, a nový obsah majáků OHFD) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
 v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).

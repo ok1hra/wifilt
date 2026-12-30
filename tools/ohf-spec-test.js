@@ -128,6 +128,10 @@ for (const v of ohfd.vectors) {
     (v.grid == null ? f.grid === "" : f.grid.toUpperCase() === v.grid.toUpperCase()) && (v.power_dbm == null ? !f.hasPower : f.hasPower && f.powerDbm === v.power_dbm), f);
   if (!f) continue;
   check("OHFD " + v.name + " packs back", hex(Dp.pack(f)) === v.info_15b_hex, hex(Dp.pack(f) || []));
+  const js = JSON.parse(Dp.payloadJson(f)), num = {mode: "mode_id"}, tenth = {voltage_dv: "voltage_v", temp_tenths_c: "temp_c", battery_dv: "battery_v"};
+  const off = Object.entries(v.payload).filter(([k, x]) => k === "bits35" ? parseInt(js.bits35_hex, 16) !== x
+    : JSON.stringify(tenth[k] ? Math.round(js[tenth[k]] * 10) : js[num[k] || k]) !== JSON.stringify(x));
+  check("OHFD " + v.name + " payload " + Dp.payloadBrief(f), !off.length, JSON.stringify([off, js]));
   const syms = Dp.encodeSymbols(f, TIER[v.tier]);
   check("OHFD " + v.name + " 172 symbols", syms && Array.from(syms).join("") === v.symbols_172);
 }

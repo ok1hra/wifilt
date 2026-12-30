@@ -8,7 +8,8 @@
 // bench/open_hf_bench/framing.py, modem/open_hf_l2/harq.py); v0.6.1-beta.3
 // (50a75f4) added the five split-geometry narrow gears N0/N1H/N2H/N4/N5 and
 // the 12-byte Compact Narrow Short-SACK (native/crates/ohf-phy/src/{tables,
-// framing}.rs). Bit-exactness is checked by tools/ohf-core-test.js against
+// framing}.rs); v0.7.0 the wide gear G1H (the header's 8 without the narrow
+// flag). Bit-exactness is checked by tools/ohf-core-test.js against
 // upstream's own golden vectors.
 // docs/ohf-implementace.md is the map.
 //
@@ -685,8 +686,10 @@
   const HDR_FLAG_NARROW = 0x40, HDR_FLAG_BEACON = 0x80;
   const CALL_ALPHABET = " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ/";
   const HDR_CALL_CHARS = 11;
-  // the header's 4-bit gear field: v0.6.1-beta.3 fills 11..15 with the split-geometry narrow gears
-  const GEAR_IDS = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "N1", "N2", "N3", "N0", "N1H", "N2H", "N4", "N5"];
+  // the gears by their index: 0..15 the header's 4 bits (v0.6.1-beta.3 fills 11..15 with the
+  // split-geometry narrow gears), 16 = G1H (v0.7.0), in the header 8 without the narrow flag
+  const GEAR_IDS = ["G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "N1", "N2", "N3", "N0", "N1H", "N2H", "N4", "N5", "G1H"];
+  const GEAR_G1H = 16;
   const GRID_NONE = 0x1FFFFFF;
   const BEACON_CAPS = {QRP: 0x01, POTA: 0x02, SOTA: 0x04, IGATE: 0x08, BBS: 0x10, WINLINK: 0x20, WIDE: 0x40, SPOTTER: 0x80};
 
@@ -774,7 +777,7 @@
       body.set(packHdrCallsign(hdr.callsign, bseq >> 6), 2);
       n1 = caps; w1 = mid; w2 = lo;
     } else {
-      body[1] = (gidx & 0x0F) | (((hdr.rv | 0) & 3) << 4) | nf;
+      body[1] = ((gidx === GEAR_G1H ? 8 : gidx) & 0x0F) | (((hdr.rv | 0) & 3) << 4) | nf;
       body.set(packHdrCallsign(hdr.callsign, 0), 2);
       n1 = hdr.nPayloadBlocks | 0; w1 = hdr.payloadLen | 0; w2 = (hdr.seqNum | 0) & 0xFFFF;
     }
@@ -804,8 +807,10 @@
       return {gearId: narrow ? "G0" : "G1", narrow, nPayloadBlocks: 0, payloadLen: 0, callsign,
         seqNum: beacon.beaconSeq, version: ver, rv: 0, isBeacon: true, beacon};
     }
-    const gidx = gf & 0x0F;
-    if (gidx >= GEAR_IDS.length) return null;
+    // GearId::from_wire: the 4 bits with the narrow flag -- 8 is N1 narrow, G1H wide; a gear
+    // of the other width is no header (before v0.7: taken)
+    const wi = gf & 0x0F, gidx = !narrow && wi === 8 ? GEAR_G1H : wi;
+    if (GEARS[GEAR_IDS[gidx]].narrow !== narrow) return null;
     return {gearId: GEAR_IDS[gidx], narrow, nPayloadBlocks: nBlk, payloadLen: f1, callsign,
       seqNum: f2, version: ver, rv: (gf >> 4) & 3, isBeacon: false, beacon: null};
   }
@@ -829,6 +834,7 @@
   const GEARS = {
     G0: {id: "G0", label: "Narrow 400Bd pi/2-BPSK R1/3", modulation: "pi2_bpsk", rate: "1/3", narrow: true},
     G1: {id: "G1", label: "Wide 2400Bd pi/2-BPSK R1/3", modulation: "pi2_bpsk", rate: "1/3", narrow: false},
+    G1H: {id: "G1H", label: "Wide 2400Bd QPSK R1/3", modulation: "qpsk", rate: "1/3", narrow: false},   // v0.7.0
     G2: {id: "G2", label: "Wide 2400Bd QPSK R1/2", modulation: "qpsk", rate: "1/2", narrow: false},
     G3: {id: "G3", label: "Wide 2400Bd 8-PSK R2/3", modulation: "8psk", rate: "2/3", narrow: false},
     G4: {id: "G4", label: "Wide 2400Bd 16-APSK R3/4", modulation: "16apsk", rate: "3/4", narrow: false},
@@ -875,7 +881,7 @@
     body[0] = SHORT_SACK_MAGIC_NIBBLE | (ss.ok ? 0x08 : 0) | (ss.robust ? 0x04 : 0) | ((ss.nextRv | 0) & 3);
     body[1] = (ss.sessionId >> 8) & 0xFF; body[2] = ss.sessionId & 0xFF;
     body[3] = (ss.ackSeq >> 8) & 0xFF; body[4] = ss.ackSeq & 0xFF;
-    body[5] = (((ss.subCount | 0) & 0x0F) << 4) | (gidx & 0x0F);
+    body[5] = (((ss.subCount | 0) & 0x0F) << 4) | (gidx === GEAR_G1H ? 1 : gidx & 0x0F);   // G1H, wide only: G1
     body[6] = (ss.ackBitmap | 0) & 0xFF;
     const snr = ss.snrDb == null ? NaN : Number(ss.snrDb), evm = ss.evmDb == null ? NaN : Number(ss.evmDb);
     body[7] = Number.isFinite(snr) ? Math.min(254, Math.max(0, roundAway((snr + 30) * 2))) : 0xFF;

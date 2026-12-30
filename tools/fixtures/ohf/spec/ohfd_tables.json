@@ -882,6 +882,20 @@
   "msg_bits": 144,
   "msg_bytes": 18,
   "parity_bits": 288,
+  "pota_top12_entities": [
+    "CA",
+    "GB",
+    "DE",
+    "AU",
+    "JP",
+    "FR",
+    "IT",
+    "ES",
+    "PL",
+    "NL",
+    "SE",
+    "NZ"
+  ],
   "power_na_index": 31,
   "power_table_dbm": [
     -30,
@@ -914,6 +928,136 @@
     60
   ],
   "spec": "OHF-002",
+  "spot_freq_count": 32322,
+  "spot_freq_na_idx": 32767,
+  "spot_freq_segments": [
+    {
+      "band": "160m",
+      "count": 2001,
+      "start_hz": 1800000,
+      "step_hz": 100
+    },
+    {
+      "band": "80m",
+      "count": 5001,
+      "start_hz": 3500000,
+      "step_hz": 100
+    },
+    {
+      "band": "60m",
+      "count": 1601,
+      "start_hz": 5250000,
+      "step_hz": 100
+    },
+    {
+      "band": "40m",
+      "count": 3001,
+      "start_hz": 7000000,
+      "step_hz": 100
+    },
+    {
+      "band": "30m",
+      "count": 501,
+      "start_hz": 10100000,
+      "step_hz": 100
+    },
+    {
+      "band": "20m",
+      "count": 3501,
+      "start_hz": 14000000,
+      "step_hz": 100
+    },
+    {
+      "band": "17m",
+      "count": 1001,
+      "start_hz": 18068000,
+      "step_hz": 100
+    },
+    {
+      "band": "15m",
+      "count": 4501,
+      "start_hz": 21000000,
+      "step_hz": 100
+    },
+    {
+      "band": "12m",
+      "count": 1001,
+      "start_hz": 24890000,
+      "step_hz": 100
+    },
+    {
+      "band": "10m",
+      "count": 2001,
+      "start_hz": 28000000,
+      "step_hz": 100
+    },
+    {
+      "band": "10m",
+      "count": 2001,
+      "start_hz": 28300000,
+      "step_hz": 100
+    },
+    {
+      "band": "10m",
+      "count": 41,
+      "start_hz": 29500000,
+      "step_hz": 5000
+    },
+    {
+      "band": "6m",
+      "count": 1501,
+      "start_hz": 50000000,
+      "step_hz": 100
+    },
+    {
+      "band": "6m",
+      "count": 1001,
+      "start_hz": 50250000,
+      "step_hz": 100
+    },
+    {
+      "band": "6m",
+      "count": 21,
+      "start_hz": 52500000,
+      "step_hz": 5000
+    },
+    {
+      "band": "2m",
+      "count": 3501,
+      "start_hz": 144000000,
+      "step_hz": 100
+    },
+    {
+      "band": "2m",
+      "count": 33,
+      "start_hz": 145200000,
+      "step_hz": 12500
+    },
+    {
+      "band": "2m",
+      "count": 41,
+      "start_hz": 146400000,
+      "step_hz": 5000
+    },
+    {
+      "band": "2m",
+      "count": 34,
+      "start_hz": 147420000,
+      "step_hz": 5000
+    },
+    {
+      "band": "70cm",
+      "count": 17,
+      "start_hz": 433400000,
+      "step_hz": 12500
+    },
+    {
+      "band": "70cm",
+      "count": 21,
+      "start_hz": 446000000,
+      "step_hz": 5000
+    }
+  ],
   "subband_bw_hz": 200.0,
   "sync_positions": [
     0,

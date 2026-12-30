@@ -1602,7 +1602,8 @@
       "modulation": "pi2_bpsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 80.0,
-      "payload_n_data_symbols": 24
+      "payload_n_data_symbols": 24,
+      "wire_index": 0
     },
     {
       "baud": 2400.0,
@@ -1616,7 +1617,23 @@
       "modulation": "pi2_bpsk",
       "narrow_mode": false,
       "net_payload_bps_approx": 600.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 1
+    },
+    {
+      "baud": 2400.0,
+      "bits_per_symbol": 2,
+      "code_rate": "1/3",
+      "id": "G1H",
+      "index": 16,
+      "label": "Wide 2400Bd QPSK R1/3",
+      "ldpc_k_bits": 192,
+      "ldpc_n_bits": 576,
+      "modulation": "qpsk",
+      "narrow_mode": false,
+      "net_payload_bps_approx": 1200.0,
+      "payload_n_data_symbols": 96,
+      "wire_index": 8
     },
     {
       "baud": 2400.0,
@@ -1630,7 +1647,8 @@
       "modulation": "qpsk",
       "narrow_mode": false,
       "net_payload_bps_approx": 1800.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 2
     },
     {
       "baud": 2400.0,
@@ -1644,7 +1662,8 @@
       "modulation": "8psk",
       "narrow_mode": false,
       "net_payload_bps_approx": 3600.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 3
     },
     {
       "baud": 2400.0,
@@ -1658,7 +1677,8 @@
       "modulation": "16apsk",
       "narrow_mode": false,
       "net_payload_bps_approx": 5400.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 4
     },
     {
       "baud": 2400.0,
@@ -1672,7 +1692,8 @@
       "modulation": "32apsk",
       "narrow_mode": false,
       "net_payload_bps_approx": 6750.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 5
     },
     {
       "baud": 2400.0,
@@ -1686,7 +1707,8 @@
       "modulation": "64apsk",
       "narrow_mode": false,
       "net_payload_bps_approx": 9000.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 6
     },
     {
       "baud": 2400.0,
@@ -1700,7 +1722,8 @@
       "modulation": "128apsk",
       "narrow_mode": false,
       "net_payload_bps_approx": 10500.0,
-      "payload_n_data_symbols": 96
+      "payload_n_data_symbols": 96,
+      "wire_index": 7
     },
     {
       "baud": 400.0,
@@ -1714,7 +1737,8 @@
       "modulation": "qpsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 177.8,
-      "payload_n_data_symbols": 32
+      "payload_n_data_symbols": 32,
+      "wire_index": 11
     },
     {
       "baud": 400.0,
@@ -1728,7 +1752,8 @@
       "modulation": "qpsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 240.0,
-      "payload_n_data_symbols": 24
+      "payload_n_data_symbols": 24,
+      "wire_index": 8
     },
     {
       "baud": 400.0,
@@ -1742,7 +1767,8 @@
       "modulation": "qpsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 450.0,
-      "payload_n_data_symbols": 48
+      "payload_n_data_symbols": 48,
+      "wire_index": 12
     },
     {
       "baud": 400.0,
@@ -1756,7 +1782,8 @@
       "modulation": "8psk",
       "narrow_mode": true,
       "net_payload_bps_approx": 480.0,
-      "payload_n_data_symbols": 24
+      "payload_n_data_symbols": 24,
+      "wire_index": 9
     },
     {
       "baud": 400.0,
@@ -1770,7 +1797,8 @@
       "modulation": "16apsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 761.9,
-      "payload_n_data_symbols": 40
+      "payload_n_data_symbols": 40,
+      "wire_index": 13
     },
     {
       "baud": 400.0,
@@ -1784,7 +1812,8 @@
       "modulation": "16apsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 720.0,
-      "payload_n_data_symbols": 24
+      "payload_n_data_symbols": 24,
+      "wire_index": 10
     },
     {
       "baud": 400.0,
@@ -1798,7 +1827,8 @@
       "modulation": "32apsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 1000.0,
-      "payload_n_data_symbols": 48
+      "payload_n_data_symbols": 48,
+      "wire_index": 14
     },
     {
       "baud": 400.0,
@@ -1812,7 +1842,8 @@
       "modulation": "64apsk",
       "narrow_mode": true,
       "net_payload_bps_approx": 1500.0,
-      "payload_n_data_symbols": 48
+      "payload_n_data_symbols": 48,
+      "wire_index": 15
     }
   ],
   "geometries": {

@@ -1,5 +1,5 @@
 // OHFD: open-hf-2800's (NT7S, MIT) Deep-SNR beacon and telemetry mode --
-// OHFD30 / OHFD60 / OHFD120 of upstream v0.6.0 -- receive path in plain JS.
+// OHFD30 / OHFD60 / OHFD120 of upstream v0.7.1 -- receive path in plain JS.
 // A frame: 120 information bits (an 8-character Base-38 callsign, SSID, a
 // 6-character grid or none, TX power, a 3-bit sequence, a schema 0..7 and
 // its 38-bit payload) + CRC-24Q, QC-LDPC(432,144), whitened and interleaved,
@@ -17,7 +17,7 @@
 // window, scanned every 15 s of audio, each transmission reported once.
 //
 // Follows IonoSpotter's C port src/ohf/ohf_deep.c of open-hf-2800
-// v0.6.0-beta.3 (commit d9922de405ca2808432cf4409247b60154f776a7,
+// v0.7.1-beta.2 (commit fe174cd9a12f5e241c39877482543a87e2d057dd,
 // native/crates/ohf-phy/src/deep_snr.rs + the scan loop of the daemon's
 // ohfd.rs) function for function, in its arithmetic: double where it is
 // double, Float32Array / Math.fround where it keeps float (the spectrogram,
@@ -106,16 +106,6 @@
   // bits [sh, sh + w) of a non-negative integer below 2^53
   function bf(v, sh, w) { return Math.floor(v / 2 ** sh) % 2 ** w; }
   function hex(b) { let s = ""; for (let i = 0; i < b.length; i++) s += (b[i] < 16 ? "0" : "") + b[i].toString(16).toUpperCase(); return s; }
-  // printf's "%.Nf": an exact tie rounds to even (toFixed rounds it up)
-  function cfix(x, d) {
-    const s = x * 10 ** d;
-    if (Math.abs(s) < 2 ** 52 && Math.abs(s - Math.trunc(s)) === 0.5) {
-      let k = Math.trunc(s); k += (Math.abs(k) % 2 ? Math.sign(s) : 0);
-      return (k / 10 ** d).toFixed(d);
-    }
-    return x.toFixed(d);
-  }
-
   // the k-th smallest of a[0..n) (ohf_deep.c's quickselect; a is scrambled)
   function nth(a, n, k) {
     let lo = 0, hi = n - 1, t;
@@ -239,7 +229,50 @@
     return best;
   }
 
-  // a frame: call (2..8 of [0-9A-Z/]), suffix (schema 5's 3 more characters), ssid 0..15,
+  // The 15-bit channel of a self-spot (schema 5) and of a sitrep's net (7.1): upstream's
+  // 21 segments [band, Hz, step, channels], 32322 channels, 0x7FFF = none; the rest reserved.
+  const FREQ_NA = 0x7FFF, FREQ_COUNT = 32322;
+  const FREQ_SEG = [["160m", 1800000, 100, 2001], ["80m", 3500000, 100, 5001], ["60m", 5250000, 100, 1601],
+    ["40m", 7000000, 100, 3001], ["30m", 10100000, 100, 501], ["20m", 14000000, 100, 3501],
+    ["17m", 18068000, 100, 1001], ["15m", 21000000, 100, 4501], ["12m", 24890000, 100, 1001],
+    ["10m", 28000000, 100, 2001], ["10m", 28300000, 100, 2001], ["10m", 29500000, 5000, 41],
+    ["6m", 50000000, 100, 1501], ["6m", 50250000, 100, 1001], ["6m", 52500000, 5000, 21],
+    ["2m", 144000000, 100, 3501], ["2m", 145200000, 12500, 33], ["2m", 146400000, 5000, 41],
+    ["2m", 147420000, 5000, 34], ["70cm", 433400000, 12500, 17], ["70cm", 446000000, 5000, 21]];
+  function freqOf(idx) {                       // {band, hz} or null
+    if (idx >= FREQ_COUNT) return null;
+    for (const [band, hz, step, n] of FREQ_SEG) {
+      if (idx < n) return {band, hz: hz + idx * step};
+      idx -= n;
+    }
+    return null;
+  }
+  const badFreq = fi => fi !== FREQ_NA && fi >= FREQ_COUNT;
+  const SPOT_MODE = ["CW", "SSB", "FM", "AM", "OHF500", "OHF2800", "FT8", "FT4", "JS8", "JTTY", "RTTY", "PSK",
+    "OLIVIA", "RESERVED", "OTHER", "QRT"];
+  const CHECKIN = ["NONE", "OK", "CAMPED", "MOVING", "DELAYED", "LOW_BATT", "WX_HOLD", "ASSIST", "SOS"];
+  const PAGE_REASON = ["QSO_REQ", "MAIL_WAITING", "OHF500_NOW", "SKED_NOW", "SPOT_OK", "SPOT_REJECTED", "CHECKIN_OK", "EMCOMM_ACK"];
+  const NET_MODE = ["FM", "SSB", "CW", "OHF500", "OHF2800", "JS8", "WINLINK", "OTHER"];
+  const POTA_TOP12 = ["CA", "GB", "DE", "AU", "JP", "FR", "IT", "ES", "PL", "NL", "SE", "NZ"];
+  // a self-spot's 19-bit activity (OhfdActivityRef::display_ref); "" = none
+  function activityRef(v) {
+    const n4 = x => String(x).padStart(4, "0");
+    if (v < 0x10000) return "US-" + n4(v);
+    if (v < 0x40000) return POTA_TOP12[(v - 0x10000) >> 14] + "-" + n4(v & 0x3FFF);
+    if (v < 0x50000) return "POTA-" + n4(v & 0xFFFF);
+    if (v < 0x7C000) return "SOTA#" + (v - 0x50000);
+    if (v < 0x7F000) return "WWFF-" + n4(v - 0x7C000);
+    if (v === 0x7F000) return "CQ";
+    if (v <= 0x7F004) return "OHF500-S" + (v - 0x7F000);
+    if (v === 0x7F005) return "OHF2800";
+    if (v === 0x7F006) return "SEE_TEXT";
+    if (v === 0x7FFFF) return "";
+    return "RSVD-0x" + v.toString(16).toUpperCase().padStart(5, "0");
+  }
+  // schema 1's altitude: 20 m steps to 15980 m, 120 m above 16000 m; -1 = none
+  const balloonAlt = raw => raw === 1023 ? -1 : raw < 800 ? raw * 20 : 16000 + (raw - 800) * 120;
+
+  // a frame: call (2..8 of [0-9A-Z/]), suffix (an extended call's, schema 7.2: 3 more), ssid 0..15,
   // grid ("" = no fix), hasPower + powerDbm, seq 0..7, schema 0..7, p38 (its 38 bits)
   function newFrame(o) {
     return Object.assign({call: "", suffix: "", ssid: 0, grid: "", hasPower: false, powerDbm: 0, seq: 0, schema: 0, p38: 0}, o || {});
@@ -272,10 +305,10 @@
     const grid25 = packGrid(f.grid || "");
     if (grid25 < 0) return null;
     let p38 = (f.p38 || 0) % 2 ** 38;
-    if (schema === 5) {                                 // the suffix rides in the payload
+    if (schema === 7 && bf(p38, 35, 3) === 2) {          // an extended call: the suffix rides in the payload
       const suf = packBase38(f.suffix || "", 3);
       if (suf < 0) return null;
-      p38 = suf * 2 ** 22 + p38 % 2 ** 22;
+      p38 = 2 * 2 ** 35 + suf * 2 ** 19 + p38 % 2 ** 19;
     }
     const fields = [call42, ssid, grid25, packPower(f.hasPower, f.powerDbm), f.seq & 7, schema, p38];
     const bits = [42, 4, 25, 5, 3, 3, 38];
@@ -306,21 +339,37 @@
     else if (pwr5 < 28) { f.hasPower = true; f.powerDbm = POWER_TABLE[pwr5]; }
     else return null;
     switch (schema) {                                   // the canonical checks of unpack_ohfd_frame
-    case 1: { const g8 = bf(p38, 31, 7); if (g8 !== 127 && g8 > 99) return null; break; }
-    case 2: { const h = bf(p38, 11, 6); if (h !== 63 && h > 50) return null; break; }
-    case 5: { const s = unpackBase38(bf(p38, 22, 16), 3, false, 4); if (s === null) return null; f.suffix = s; break; }
+    case 1: { const g8 = bf(p38, 26, 7); if (g8 !== 127 && g8 > 99) return null; break; }
+    case 2: { const h = bf(p38, 10, 6); if (h !== 63 && h > 50) return null; break; }
+    case 5: if (badFreq(bf(p38, 23, 15))) return null; break;
+    case 6: if (bf(p38, 19, 5) === 30 || p38 % 16 > 8) return null; break;
+    case 7:
+      switch (bf(p38, 35, 3)) {
+      case 0: if (unpackBase38(bf(p38, 3, 32), 6, true, 8) === null) return null; break;
+      case 1: if (badFreq(bf(p38, 3, 15))) return null; break;
+      case 2: { const s = unpackBase38(bf(p38, 19, 16), 3, false, 4); if (s === null) return null; f.suffix = s; break; }
+      default: break;
+      }
+      break;
     default: break;
     }
     f.ssid = ssid; f.seq = seq; f.schema = schema; f.p38 = p38;
     return f;
   }
 
-  const SCHEMA_NAMES = ["beacon", "balloon", "weather", "aprs_telemetry", "short_text", "extended_call", "precision_pos", "raw"];
+  const SCHEMA_NAMES = ["beacon", "balloon", "weather", "aprs_telemetry", "short_text", "self_spot", "precision_pos", "control"];
   function schemaName(s) { return SCHEMA_NAMES[s] || "?"; }
 
   // a JSON string of the 6-bit alphabet / a call: only '"' (and '\') escaped, as the C
   function jstr(s) { return '"' + s.replace(/["\\]/g, m => "\\" + m) + '"'; }
   const orNull = (cond, v) => cond ? String(v) : "null";
+
+  const tenths = x => (x / 10).toFixed(1);               // x: whole tenths
+  // "...idx": is written: the index, its Hz and band (null: none)
+  function jsonFreq(idx, hzKey, bandKey) {
+    const q = freqOf(idx);
+    return q ? `${idx},"${hzKey}":${q.hz},"${bandKey}":"${q.band}"` : `null,"${hzKey}":null,"${bandKey}":null`;
+  }
 
   // the payload as upstream's ohfd_payload_to_json writes it
   function payloadJson(f) {
@@ -329,43 +378,69 @@
     case 0:
       return `{"kind":"beacon","caps":${bf(p, 30, 8)},"tag":${jstr(unpackText6(p % 2 ** 30, 5))}}`;
     case 1: {
-      const g8 = bf(p, 31, 7), alt = bf(p, 21, 10), tmp = bf(p, 14, 7), v = bf(p, 8, 6), sp = bf(p, 3, 5);
-      return `{"kind":"balloon","grid8_suffix":${orNull(g8 !== 127, g8)},"altitude_m":${orNull(alt !== 1023, alt * 30)},` +
-        `"temp_c":${orNull(tmp !== 127, tmp - 64)},"voltage_mv":${orNull(v !== 63, 1800 + v * 60)},` +
-        `"speed_kt":${orNull(sp !== 31, sp * 5)},"gps_live":${bf(p, 2, 1) ? "true" : "false"},"status_bits":${p % 4}}`;
+      const gt = bf(p, 33, 5), g8 = bf(p, 26, 7), alt = balloonAlt(bf(p, 16, 10)), tmp = bf(p, 10, 6), v = bf(p, 4, 6), sp = p % 16;
+      return `{"kind":"balloon","gps_even_sec":${orNull(gt < 30, gt * 2)},"gps_live":${gt < 30},"gps_stale":${gt === 30},` +
+        `"grid8_suffix":${orNull(g8 !== 127, g8)},"altitude_m":${orNull(alt >= 0, alt)},"temp_c":${orNull(tmp !== 63, tmp * 2 - 70)},` +
+        `"voltage_mv":${orNull(v !== 63, 1800 + v * 60)},"speed_kt":${orNull(sp !== 15, sp * 12)}}`;
     }
     case 2: {
-      const v = bf(p, 31, 7), tmp = bf(p, 24, 7), pr = bf(p, 17, 7), h = bf(p, 11, 6), w = bf(p, 6, 5);
-      return `{"kind":"weather","voltage_v":${v !== 127 ? cfix(v * 2 * 0.1, 1) : "null"},"temp_c":${orNull(tmp !== 127, tmp - 45)},` +
-        `"pressure_hpa":${orNull(pr !== 127, 920 + pr)},"humidity_pct":${orNull(h !== 63, h * 2)},` +
-        `"wind_kt":${orNull(w !== 31, w * 2)},"alarm_flags":${p % 64}}`;
+      const v = bf(p, 31, 7), tmp = bf(p, 23, 8), pr = bf(p, 16, 7), h = bf(p, 10, 6), w = bf(p, 5, 5);
+      return `{"kind":"weather","voltage_v":${v !== 127 ? tenths(v * 2) : "null"},"temp_c":${tmp !== 255 ? tenths(tmp * 5 - 450) : "null"},` +
+        `"pressure_hpa":${orNull(pr !== 127, 930 + pr)},"humidity_pct":${orNull(h !== 63, h * 2)},` +
+        `"wind_kt":${orNull(w !== 31, w * 2)},"alarm_flags":${p % 32}}`;
     }
     case 3:
       return `{"kind":"aprs_telemetry","ch":[${bf(p, 30, 8)},${bf(p, 22, 8)},${bf(p, 14, 8)},${bf(p, 6, 8)}],"digital_bits":${p % 64}}`;
     case 4:
       return `{"kind":"short_text","category":${bf(p, 36, 2)},"text":${jstr(unpackText6(p % 2 ** 36, 6))}}`;
-    case 5:
-      return `{"kind":"extended_call","call_suffix":${jstr(f.suffix)},"caps":${bf(p, 14, 8)},"aux14":${p % 2 ** 14}}`;
-    case 6:
-      return `{"kind":"precision_pos","lat_sub7":${bf(p, 31, 7)},"lon_sub7":${bf(p, 24, 7)},"course_deg6":${bf(p, 18, 6)},` +
-        `"speed_kt":${bf(p, 12, 6)},"voltage_mv":${1800 + bf(p, 6, 6) * 60},"temp_c":${(p % 64) * 2 - 64}}`;
-    default:
-      return `{"kind":"raw","bits38_hex":"0x${p.toString(16).toUpperCase().padStart(10, "0")}"}`;
+    case 5: {
+      const ac = p % 2 ** 19, md = bf(p, 19, 4);
+      return `{"kind":"self_spot","freq_idx":${jsonFreq(bf(p, 23, 15), "freq_hz", "band")},"mode_id":${md},"mode":"${SPOT_MODE[md]}",` +
+        `"activity_ref":${ac},"activity":"${activityRef(ac)}"}`;
+    }
+    case 6: {
+      const c = bf(p, 19, 5), sp = bf(p, 14, 5), v = bf(p, 9, 5), tmp = bf(p, 4, 5), st = p % 16;
+      return `{"kind":"precision_pos","lat_sub7":${bf(p, 31, 7)},"lon_sub7":${bf(p, 24, 7)},"course_deg":${orNull(c < 30, c * 12)},` +
+        `"speed_kt":${orNull(sp !== 31, sp * 2)},"voltage_v":${v !== 31 ? tenths(v * 5) : "null"},"temp_c":${orNull(tmp !== 31, tmp * 4 - 40)},` +
+        `"check_in_status":${st},"check_in_status_label":"${CHECKIN[st] || "RESERVED"}"}`;
+    }
+    default: {                                          // 7: control, by its 3-bit sub-type
+      const sub = bf(p, 35, 3), b = p % 2 ** 35;
+      if (sub === 0) return `{"kind":"page_ack","sub_id":0,"target_call":"${unpackBase38(bf(b, 3, 32), 6, true, 8) || ""}",` +
+        `"reason":${b % 8},"reason_label":"${PAGE_REASON[b % 8]}"}`;
+      if (sub === 1) {
+        const v = bf(b, 18, 5);
+        return `{"kind":"emcomm_sitrep","sub_id":1,"severity":${bf(b, 31, 4)},"needs_mask":${bf(b, 27, 4)},"headcount_bucket":${bf(b, 23, 4)},` +
+          `"battery_v":${v !== 31 ? tenths(v * 5) : "null"},"net_freq_idx":${jsonFreq(bf(b, 3, 15), "net_freq_hz", "net_band")},` +
+          `"net_mode":${b % 8},"net_mode_label":"${NET_MODE[b % 8]}"}`;
+      }
+      if (sub === 2) return `{"kind":"extended_call","sub_id":2,"call_suffix":"${f.suffix}","caps":${bf(b, 11, 8)},"aux11":${b % 2 ** 11}}`;
+      return `{"kind":"${sub === 7 ? "raw" : "control_reserved"}","sub_id":${sub},"bits35_hex":"0x${b.toString(16).toUpperCase().padStart(9, "0")}"}`;
+    }
     }
   }
 
-  // a short line for a spot: "BEACON POTA", "BALLOON 12340 m", ... (no tier)
+  // a short line: "BEACON POTA", "BALLOON 12340 m", "SPOT 14062.0 CW US-3186" ... (no tier).
+  // Its first word -- BEACON BALLOON WEATHER TELEMETRY TEXT SPOT POSITION PAGE SITREP CONTROL --
+  // says what the frame is
+  function khzOf(idx) { const q = freqOf(idx); return q ? ` ${Math.floor(q.hz / 1000)}.${Math.floor(q.hz % 1000 / 100)}` : ""; }
   function payloadBrief(f) {
     const p = f.p38;
     switch (f.schema) {
     case 0: { const t = unpackText6(p % 2 ** 30, 5); return t ? "BEACON " + t : "BEACON"; }
-    case 1: { const alt = bf(p, 21, 10); return alt !== 1023 ? `BALLOON ${alt * 30} m` : "BALLOON"; }
+    case 1: { const alt = balloonAlt(bf(p, 16, 10)); return alt >= 0 ? `BALLOON ${alt} m` : "BALLOON"; }
     case 2: return "WEATHER";
     case 3: return "TELEMETRY";
     case 4: { const t = unpackText6(p % 2 ** 36, 6); return t ? "TEXT " + t : "TEXT"; }
-    case 5: return "BEACON";
-    case 6: return "POSITION";
-    default: return "RAW";
+    case 5: { const ac = activityRef(p % 2 ** 19); return `SPOT${khzOf(bf(p, 23, 15))} ${SPOT_MODE[bf(p, 19, 4)]}${ac ? " " + ac : ""}`; }
+    case 6: return p % 16 ? "POSITION " + (CHECKIN[p % 16] || "RESERVED") : "POSITION";
+    default:
+      switch (bf(p, 35, 3)) {
+      case 0: return `PAGE ${unpackBase38(bf(p, 3, 32), 6, true, 8) || ""} ${PAGE_REASON[p % 8]}`;
+      case 1: return `SITREP severity ${bf(p, 31, 4)}, net${khzOf(bf(p, 3, 15))} ${NET_MODE[p % 8]}`;
+      case 2: return "BEACON";                          // an extended call: the call says it
+      default: return "CONTROL";
+      }
     }
   }
 
@@ -528,26 +603,108 @@
   };
 
   // ── QRM / QRN preprocessing ───────────────────────────────────────────
-  function excessKurtosis(wr, wi, n) {
-    if (!n) return 0;
+  // blank_ohfd_qrn_local: impulses zeroed against the level of their own 2 s (a threshold
+  // over the whole 130 s zeroed a strong frame itself: 27 s of a steady envelope in a quiet
+  // ring is an outlier too). A block whose kurtosis says no impulse is left alone, and so is
+  // a run over 300 ms -- a signal's start, not a crash -- or one that only ends at a block's
+  // edge with the signal going on behind it.
+  const QRN_WIN = 1600, QRN_MIN = 128, QRN_RUN = 240, QRN_CONT = 160;
+  function kurtosisOf(wr, wi, a, n) {
     let sp = 0, sp2 = 0;
-    for (let i = 0; i < n; i++) { const p = wr[i] * wr[i] + wi[i] * wi[i]; sp += p; sp2 += p * p; }
+    for (let i = a; i < a + n; i++) { const p = wr[i] * wr[i] + wi[i] * wi[i]; sp += p; sp2 += p * p; }
     const m2 = sp / n;
     if (m2 <= 1e-18) return 0;
-    return (sp2 / n) / (m2 * m2) - 2.0;
+    return (sp2 / n) / (m2 * m2) - 2.0;                 // not finite: a sample is not
+  }
+  function qrnGoesOn(wr, wi, a, n, th) {
+    if (n < 32) return false;
+    let above = 0;
+    for (let i = a; i < a + n; i++) if (cabs(wr[i], wi[i]) > th) above++;
+    return above * 2 >= n;
+  }
+  function blankQrnLocal(wr, wi, n, sigma, gate) {
+    if (!n) return;
+    const nb = Math.ceil(n / QRN_WIN);
+    let flag = null, th = null, m = null;
+    for (let b = 0; b < nb; b++) {
+      const at = b * QRN_WIN, cn = Math.min(QRN_WIN, n - at), kurt = kurtosisOf(wr, wi, at, cn), bad = !isFinite(kurt);
+      if (cn >= QRN_MIN && (bad || kurt >= gate)) {
+        if (!flag) { flag = new Uint8Array(n); th = new Float64Array(nb).fill(Infinity); m = new Float64Array(QRN_WIN); }
+        let k = 0;
+        for (let i = at; i < at + cn; i++) { const a = cabs(wr[i], wi[i]); if (isFinite(a)) m[k++] = a; }
+        let rms = 1e-12;
+        if (k) {
+          const hi = nth(m, k, k >> 1);                 // every element before it is no larger
+          let lo = hi;
+          if (k % 2 === 0) { lo = m[0]; for (let i = 1; i < k >> 1; i++) if (m[i] > lo) lo = m[i]; }
+          rms = (k % 2 ? hi : 0.5 * (lo + hi)) / 0.8325546111576977;
+          if (!(rms > 1e-12)) rms = 1e-12;
+        }
+        th[b] = sigma * rms;
+        for (let i = at; i < at + cn; i++) { const a = cabs(wr[i], wi[i]); if (isFinite(a) && a > th[b]) flag[i] = 1; }
+      }
+      if (bad) for (let i = at; i < at + cn; i++) if (!isFinite(wr[i]) || !isFinite(wi[i])) { wr[i] = 0; wi[i] = 0; }
+    }
+    if (!flag) return;
+    for (let i = 0; i < n;) {
+      if (!flag[i]) { i++; continue; }
+      const s0 = i;
+      while (i < n && flag[i]) i++;
+      if (i - s0 > QRN_RUN) continue;
+      if (s0 && s0 % QRN_WIN === 0 && qrnGoesOn(wr, wi, s0 - QRN_CONT, QRN_CONT, th[s0 / QRN_WIN])) continue;
+      if (i < n && i % QRN_WIN === 0 && qrnGoesOn(wr, wi, i, Math.min(QRN_CONT, n - i), th[i / QRN_WIN - 1])) continue;
+      wr.fill(0, s0, i); wi.fill(0, s0, i);
+    }
   }
 
-  // kurtosis-gated zero-blanking (blanker.rs, ZeroBlank)
-  function zeroBlank(wr, wi, n, sigma, gate) {
-    if (!n || excessKurtosis(wr, wi, n) < gate) return;
-    const m = new Float64Array(n);
-    for (let i = 0; i < n; i++) m[i] = cabs(wr[i], wi[i]);
-    m.sort();
-    const med = n % 2 ? m[n >> 1] : 0.5 * (m[(n >> 1) - 1] + m[n >> 1]);
-    let rms = med / 0.8325546111576977;
-    if (rms < 1e-12) rms = 1e-12;
-    const th = sigma * rms;
-    for (let i = 0; i < n; i++) if (cabs(wr[i], wi[i]) > th) { wr[i] = 0; wi[i] = 0; }
+  // A strong wide signal longer than the blanker above touches -- an OHF burst on the same dial,
+  // another data burst, a voice's splatter: 100-ms blocks over 10 dB above the ring's median whose
+  // spectrum is flat over the band's +-100 Hz are zeroed, 300 ms of them or more. A frame, however
+  // strong, is a tone at a time in a block: its median bin stays far under the mean. Not upstream's:
+  // its v0.7.1 leaves such a burst in, and a weak frame elsewhere in the 130 s is lost with it.
+  const WIDE_BLK = 80, WIDE_BINS = 21, WIDE_RUN = 3;
+  const wideC = Float64Array.from({length: WIDE_BLK}, (_, i) => Math.cos(TAU * i / WIDE_BLK));
+  const wideS = Float64Array.from({length: WIDE_BLK}, (_, i) => -Math.sin(TAU * i / WIDE_BLK));
+  const wideP = new Float64Array(WIDE_BINS);
+  function blockWide(wr, wi, a) {
+    let sum = 0;
+    for (let k = 0; k < WIDE_BINS; k++) {
+      const st = (k + WIDE_BLK - (WIDE_BINS >> 1)) % WIDE_BLK;
+      let re = 0, im = 0;
+      for (let i = 0, at = 0; i < WIDE_BLK; i++) {
+        const xr = wr[a + i], xi = wi[a + i], c = wideC[at], s = wideS[at];
+        re += xr * c - xi * s;
+        im += xr * s + xi * c;
+        if ((at += st) >= WIDE_BLK) at -= WIDE_BLK;
+      }
+      wideP[k] = re * re + im * im;
+      sum += wideP[k];
+    }
+    return nth(wideP, WIDE_BINS, WIDE_BINS >> 1) * WIDE_BINS > 0.2 * sum;
+  }
+  function blankWide(wr, wi, n) {
+    const nb = Math.floor(n / WIDE_BLK);
+    if (nb < 8) return;
+    const p = new Float64Array(nb);
+    for (let b = 0; b < nb; b++) {
+      let s = 0;
+      for (let i = b * WIDE_BLK; i < (b + 1) * WIDE_BLK; i++) s += wr[i] * wr[i] + wi[i] * wi[i];
+      p[b] = isFinite(s) ? s : 0;
+    }
+    const th = 10.0 * nth(p.slice(), nb, nb >> 1);
+    if (!(th > 0)) return;
+    for (let b = 0; b < nb;) {
+      let e = b;
+      while (e < nb && p[e] > th) e++;
+      if (e - b < WIDE_RUN) { b = e + 1; continue; }
+      for (let k = b; k < e;) {
+        const s0 = k;
+        while (k < e && blockWide(wr, wi, k * WIDE_BLK)) k++;
+        if (k - s0 >= WIDE_RUN) { wr.fill(0, s0 * WIDE_BLK, k * WIDE_BLK); wi.fill(0, s0 * WIDE_BLK, k * WIDE_BLK); }
+        k++;
+      }
+      b = e + 1;
+    }
   }
 
   // <x . e^{-i(2 pi f0 t + pi drift t^2)}> over the whole buffer
@@ -739,9 +896,10 @@
   }
 
   function preprocess(wr, wi, n) {
-    if (excessKurtosis(wr, wi, n) >= 2.0) zeroBlank(wr, wi, n, 3.5, 2.0);
+    blankWide(wr, wi, n);
+    blankQrnLocal(wr, wi, n, 3.5, 2.0);
     exciseCw(wr, wi, n);
-    zeroBlank(wr, wi, n, 3.2, 2.5);
+    blankQrnLocal(wr, wi, n, 3.2, 2.5);
   }
 
   function robustNoiseVar(p, n) {
@@ -832,19 +990,16 @@
   let GRAPH = null;
   function graph() {
     if (GRAPH) return GRAPH;
-    const cv = new Int32Array(PARITY_BITS * 5), nvc = new Int32Array(CODE_BITS), vc = new Int32Array(CODE_BITS * 4);
+    const cv = new Int32Array(PARITY_BITS * 5);
     for (let rb = 0; rb < 36; rb++) {
       for (let z = 0; z < 8; z++) {
         const c = rb * 8 + z;
         for (let s = 0; s < 5; s++) {
-          const v = H_BASE[rb][s][0] * 8 + (z + H_BASE[rb][s][1]) % 8;
-          cv[c * 5 + s] = v;
-          const k = nvc[v]++;
-          if (k < 4) vc[v * 4 + k] = c * 5 + s;          // the edge (check, slot)
+          cv[c * 5 + s] = H_BASE[rb][s][0] * 8 + (z + H_BASE[rb][s][1]) % 8;
         }
       }
     }
-    GRAPH = {cv, nvc, vc};
+    GRAPH = {cv};
     return GRAPH;
   }
 
@@ -867,30 +1022,40 @@
   }
 
   const C2V = new Float64Array(PARITY_BITS * 5), V2C = new Float64Array(PARITY_BITS * 5);
-  const HARD = new Uint8Array(CODE_BITS), TT = new Float64Array(5);
+  const HARD = new Uint8Array(CODE_BITS);
+  // The check nodes: 2 atanh(prod tanh(x/2)) over a check's other four edges. tanh(x/2)
+  // is (e^x - 1)/(e^x + 1), so with N and D the products of the tops and the bottoms it
+  // is log((D + N)/(D - N)): an exp and a log an edge for a tanh and an atanh, the same
+  // value to rounding (BP is the scanner's largest cost; ohf_deep.c does the same).
+  const CHC = new Float64Array(CODE_BITS), PMAX = 0.999999999;
+  function checkOut(n, d) {
+    const lim = PMAX * d;
+    if (n < -lim) n = -lim; else if (n > lim) n = lim;
+    return Math.log((d + n) / (d - n));
+  }
   // a valid frame or null; post: the posterior LLRs
   function decodeBp(ch, maxIter, post) {
-    const g = graph(), cv = g.cv, nvc = g.nvc, vc = g.vc;
-    for (let e = 0; e < PARITY_BITS * 5; e++) V2C[e] = clamp(ch[cv[e]], -25.0, 25.0);
+    const cv = graph().cv, E = PARITY_BITS * 5;
+    for (let v = 0; v < CODE_BITS; v++) CHC[v] = clamp(ch[v], -25.0, 25.0);   // a saturated wrong bit can still be turned
+    for (let e = 0; e < E; e++) V2C[e] = CHC[cv[e]];
     post.set(ch);
     for (let it = 0; it < maxIter; it++) {
-      for (let c = 0; c < PARITY_BITS; c++) {
-        const o = c * 5;
-        for (let s = 0; s < 5; s++) TT[s] = Math.tanh(0.5 * V2C[o + s]);
-        for (let s = 0; s < 5; s++) {
-          let prod = 1.0;
-          for (let j = 0; j < 5; j++) if (j !== s) prod *= TT[j];
-          C2V[o + s] = 2.0 * Math.atanh(clamp(prod, -0.999999999, 0.999999999));
-        }
+      for (let o = 0; o < E; o += 5) {
+        const e0 = Math.exp(V2C[o]), e1 = Math.exp(V2C[o + 1]), e2 = Math.exp(V2C[o + 2]), e3 = Math.exp(V2C[o + 3]), e4 = Math.exp(V2C[o + 4]);
+        const n0 = e0 - 1.0, n1 = e1 - 1.0, n2 = e2 - 1.0, n3 = e3 - 1.0, n4 = e4 - 1.0;
+        const d0 = e0 + 1.0, d1 = e1 + 1.0, d2 = e2 + 1.0, d3 = e3 + 1.0, d4 = e4 + 1.0;
+        const n01 = n0 * n1, n34 = n3 * n4, d01 = d0 * d1, d34 = d3 * d4, n234 = n2 * n34, d234 = d2 * d34, n012 = n01 * n2, d012 = d01 * d2;
+        C2V[o] = checkOut(n1 * n234, d1 * d234);
+        C2V[o + 1] = checkOut(n0 * n234, d0 * d234);
+        C2V[o + 2] = checkOut(n01 * n34, d01 * d34);
+        C2V[o + 3] = checkOut(n012 * n4, d012 * d4);
+        C2V[o + 4] = checkOut(n012 * n3, d012 * d3);
       }
-      for (let v = 0; v < CODE_BITS; v++) {
-        let sum = ch[v];
-        const nk = nvc[v], o = v * 4;
-        for (let k = 0; k < nk; k++) sum += C2V[vc[o + k]];
-        post[v] = sum;
-        HARD[v] = sum < 0.0 ? 1 : 0;
-        for (let k = 0; k < nk; k++) { const e = vc[o + k]; V2C[e] = clamp(sum - C2V[e], -25.0, 25.0); }
-      }
+      // a variable's sum over its checks in their order, edge by edge as they lie
+      post.set(CHC);
+      for (let e = 0; e < E; e++) post[cv[e]] += C2V[e];
+      for (let v = 0; v < CODE_BITS; v++) HARD[v] = post[v] < 0.0 ? 1 : 0;
+      for (let e = 0; e < E; e++) V2C[e] = clamp(post[cv[e]] - C2V[e], -25.0, 25.0);
       if (syndromeOk(HARD)) { const f = validateCw(HARD); if (f) return f; }
     }
     return null;
@@ -898,6 +1063,9 @@
 
   // 432-bit words: 14 x 32 bits, bit i at word i >> 5, bit i & 31
   const W = 14;
+  // the weights of a byte's 256 differences, made once a decode: a codeword's distance is
+  // 54 look-ups (ohf_deep.c's bsum)
+  const BSUM = new Float64Array((CODE_BITS / 8) * 256);
   function decodeOsd(ch, rank, order, maxNorm) {      // {frame, ord} or null
     const g = graph(), cv = g.cv;
     const ordr = new Array(CODE_BITS);
@@ -908,7 +1076,7 @@
     });
     const inv = new Int32Array(CODE_BITS);
     for (let nc = 0; nc < CODE_BITS; nc++) inv[ordr[nc]] = nc;
-    const rows = new Uint32Array(PARITY_BITS * W);
+    const rows = new Int32Array(PARITY_BITS * W);
     for (let r = 0; r < PARITY_BITS; r++) {
       for (let s = 0; s < 5; s++) { const b = inv[cv[r * 5 + s]]; rows[r * W + (b >> 5)] |= 1 << (b & 31); }
     }
@@ -922,9 +1090,9 @@
       if (p !== cur) {
         for (let k = 0; k < W; k++) { const t = rows[p * W + k]; rows[p * W + k] = rows[cur * W + k]; rows[cur * W + k] = t; }
       }
-      const pc = cur * W;
-      for (let r = 0; r < PARITY_BITS; r++) {
-        if (r !== cur && (rows[r * W + wd] & bit)) { const o = r * W; for (let k = 0; k < W; k++) rows[o + k] ^= rows[pc + k]; }
+      const pc = cur * W;                              // zero left of col: its words from col's on
+      for (let r = 0, o = 0; r < PARITY_BITS; r++, o += W) {
+        if (r !== cur && (rows[o + wd] & bit)) for (let k = wd; k < W; k++) rows[o + k] ^= rows[pc + k];
       }
       pivotCol[cur] = col;
       isPiv[col] = 1;
@@ -935,14 +1103,22 @@
     let m = 0;
     for (let col = 0; col < CODE_BITS; col++) if (!isPiv[col]) { if (m >= MSG_BITS) return null; mrip[m++] = col; }
     if (m !== MSG_BITS) return null;
-    const gen = new Uint32Array(MSG_BITS * W);
+    const gen = new Int32Array(MSG_BITS * W);
     const setb = (a, o, i) => { a[o + (i >> 5)] |= 1 << (i & 31); };
-    for (let k = 0; k < MSG_BITS; k++) {
-      const mc = mrip[k], wd = mc >> 5, bit = 1 << (mc & 31);
-      setb(gen, k * W, ordr[mc]);
-      for (let r = 0; r < PARITY_BITS; r++) if (rows[r * W + wd] & bit) setb(gen, k * W, ordr[pivotCol[r]]);
+    // generator row k: its column and the pivot of every row holding that column --
+    // read row by row, each row's bits once
+    const kOf = new Int32Array(CODE_BITS).fill(-1);
+    for (let k = 0; k < MSG_BITS; k++) { kOf[mrip[k]] = k * W; setb(gen, k * W, ordr[mrip[k]]); }
+    for (let r = 0; r < PARITY_BITS; r++) {
+      const pc = ordr[pivotCol[r]], pw = pc >> 5, pb = 1 << (pc & 31);
+      for (let w = 0; w < W; w++) {
+        for (let b = rows[r * W + w]; b; b &= b - 1) {
+          const k = kOf[(w << 5) + 31 - Math.clz32(b & -b)];
+          if (k >= 0) gen[k + pw] |= pb;
+        }
+      }
     }
-    const yHard = new Uint32Array(W), dep = new Uint32Array(W), absCh = new Float64Array(CODE_BITS);
+    const yHard = new Int32Array(W), dep = new Int32Array(W), absCh = new Float64Array(CODE_BITS);
     let sumDep = 0;
     for (let col = 0; col < CODE_BITS; col++) {
       const orig = ordr[col];
@@ -953,43 +1129,47 @@
     if (!isFinite(sumDep) || sumDep <= 1e-9) return null;
     let bestD = maxNorm * sumDep, have = false, best = null, bestOrd = 0;
     const bits = new Uint8Array(CODE_BITS);
-    // the codeword's distance to the hard decisions on the dependent bits (-1: over cutoff)
-    const evalCw = (cw, cutoff) => {
-      let d = 0;
-      for (let w = 0; w < W; w++) {
-        let diff = (cw[w] ^ yHard[w]) & dep[w];
-        const base = w << 5;
-        while (diff) {
-          const low = diff & -diff;
-          d += absCh[base + 31 - Math.clz32(low)];
-          if (d > cutoff) return -1;
-          diff ^= low;
-        }
+    for (let b = 0; b < CODE_BITS / 8; b++) {
+      const t = b * 256;
+      BSUM[t] = 0;
+      for (let v = 1; v < 256; v++) {
+        const i = b * 8 + 31 - Math.clz32(v & -v);
+        BSUM[t + v] = BSUM[t + (v & (v - 1))] + ((dep[i >> 5] >> (i & 31)) & 1 ? absCh[i] : 0);
       }
-      return d;
-    };
-    const tryCw = (cw, ord) => {                       // the norm when it became the best, else -1
-      const d = evalCw(cw, bestD);
-      if (d < 0) return -1;
+    }
+    // the codeword a ^ row k of gen (k < 0: a itself): its distance to the hard decisions
+    // on the dependent bits; the norm when it became the best, else -1
+    const cw = new Int32Array(W);
+    const tryCw = (a, k, ord) => {
+      const o = k * W;
+      let d = 0;
+      for (let w = 0, t = 0; w < W; w++) {
+        const x = a[w] ^ yHard[w] ^ (k < 0 ? 0 : gen[o + w]);
+        d += BSUM[t + (x & 255)] + BSUM[t + 256 + ((x >> 8) & 255)];
+        if (w < 13) d += BSUM[t + 512 + ((x >> 16) & 255)] + BSUM[t + 768 + (x >>> 24)];
+        if (d > bestD) return -1;
+        t += 1024;
+      }
+      for (let w = 0; w < W; w++) cw[w] = k < 0 ? a[w] : a[w] ^ gen[o + w];
       for (let i = 0; i < CODE_BITS; i++) bits[i] = (cw[i >> 5] >>> (i & 31)) & 1;
       const f = validateCw(bits);
       if (!f) return -1;
       bestD = d; best = f; bestOrd = ord; have = true;
       return d / sumDep;
     };
-    const cw0 = new Uint32Array(W);
+    const cw0 = new Int32Array(W);
     for (let k = 0; k < MSG_BITS; k++) {
       if (rank[ordr[mrip[k]]] < 0.0) for (let w = 0; w < W; w++) cw0[w] ^= gen[k * W + w];
     }
-    const n0 = tryCw(cw0, 0);
+    const n0 = tryCw(cw0, -1, 0);
     if (!(n0 >= 0 && n0 < 0.12)) {
-      const c1 = new Uint32Array(W), c2 = new Uint32Array(W), c3 = new Uint32Array(W);
+      const c1 = new Int32Array(W), c2 = new Int32Array(W);
       const xorInto = (d, s, k) => { const o = k * W; for (let w = 0; w < W; w++) d[w] = s[w] ^ gen[o + w]; };
-      if (order >= 1) for (let k = 0; k < MSG_BITS; k++) { xorInto(c1, cw0, k); tryCw(c1, 1); }
+      if (order >= 1) for (let k = 0; k < MSG_BITS; k++) tryCw(cw0, k, 1);
       if (order >= 2) {
         for (let i = 0; i < 64; i++) {
           xorInto(c1, cw0, i);
-          for (let j = i + 1; j < 64; j++) { xorInto(c2, c1, j); tryCw(c2, 2); }
+          for (let j = i + 1; j < 64; j++) tryCw(c1, j, 2);
         }
       }
       if (order >= 3) {
@@ -997,7 +1177,7 @@
           xorInto(c1, cw0, i);
           for (let j = i + 1; j < 22; j++) {
             xorInto(c2, c1, j);
-            for (let l = j + 1; l < 22; l++) { xorInto(c3, c2, l); tryCw(c3, 3); }
+            for (let l = j + 1; l < 22; l++) tryCw(c2, l, 3);
           }
         }
       }
@@ -1149,29 +1329,36 @@
     finishLlrs(INTER, ch);
   }
 
-  // coherent pairs: two neighbouring data symbols' 64 tone pairs
-  const PL = new Float64Array(64);
+  // coherent pairs: two neighbouring data symbols' 64 tone pairs, each bit's two halves
+  // summed. One exp() a pair of tones, over the best of the 64 (upstream: six, over each
+  // half's own best -- the same sums): only a half so far under it that they would vanish
+  // is summed over its own (ohf_deep.c's pair_llrs)
+  const PL = new Float64Array(64), PE = new Float64Array(64), PAIR_DEEP = 600.0;
+  const PBIT = new Uint8Array(6 * 64);
+  for (let bip = 0; bip < 6; bip++) for (let q = 0; q < 64; q++) PBIT[bip * 64 + q] = (GRAY8_DEC[bip >= 3 ? q & 7 : q >> 3] >> (2 - bip % 3)) & 1;
   function pairLlrs(dR, dI, scale, ch) {
     for (let p = 0; p < DATA_SYMBOLS / 2; p++) {
       const o1 = 2 * p * 8, o2 = o1 + 8;
+      let top = -Infinity, low = Infinity;
       for (let m1 = 0; m1 < 8; m1++) {
-        for (let m2 = 0; m2 < 8; m2++) PL[m1 * 8 + m2] = lnI0(scale * cabs(dR[o1 + m1] + dR[o2 + m2], dI[o1 + m1] + dI[o2 + m2]));
-      }
-      for (let bip = 0; bip < 6; bip++) {
-        const second = bip >= 3, sh = 2 - bip % 3;
-        let mx0 = -Infinity, mx1 = -Infinity;
-        for (let m1 = 0; m1 < 8; m1++) {
-          for (let m2 = 0; m2 < 8; m2++) {
-            const v = PL[m1 * 8 + m2], bit = second ? (GRAY8_DEC[m2] >> sh) & 1 : (GRAY8_DEC[m1] >> sh) & 1;
-            if (!bit) { if (v > mx0) mx0 = v; } else if (v > mx1) mx1 = v;
-          }
+        for (let m2 = 0; m2 < 8; m2++) {
+          const re = dR[o1 + m1] + dR[o2 + m2], im = dI[o1 + m1] + dI[o2 + m2], v = lnI0(scale * Math.sqrt(re * re + im * im));
+          PL[m1 * 8 + m2] = v;
+          if (v > top) top = v;
+          if (v < low) low = v;
         }
-        let s0 = 0, s1 = 0;
-        for (let m1 = 0; m1 < 8; m1++) {
-          for (let m2 = 0; m2 < 8; m2++) {
-            const v = PL[m1 * 8 + m2], bit = second ? (GRAY8_DEC[m2] >> sh) & 1 : (GRAY8_DEC[m1] >> sh) & 1;
-            if (!bit) s0 += Math.exp(v - mx0); else s1 += Math.exp(v - mx1);
-          }
+      }
+      const deep = top - low > PAIR_DEEP;
+      if (!deep) for (let q = 0; q < 64; q++) PE[q] = Math.exp(PL[q] - top);
+      for (let bip = 0; bip < 6; bip++) {
+        const b = bip * 64;
+        let mx0 = top, mx1 = top, s0 = 0, s1 = 0;
+        if (deep) {
+          mx0 = -Infinity; mx1 = -Infinity;
+          for (let q = 0; q < 64; q++) { const v = PL[q]; if (!PBIT[b + q]) { if (v > mx0) mx0 = v; } else if (v > mx1) mx1 = v; }
+          for (let q = 0; q < 64; q++) { if (!PBIT[b + q]) s0 += Math.exp(PL[q] - mx0); else s1 += Math.exp(PL[q] - mx1); }
+        } else {
+          for (let q = 0; q < 64; q++) { if (!PBIT[b + q]) s0 += PE[q]; else s1 += PE[q]; }
         }
         INTER[6 * p + bip] = (mx0 + Math.log(s0)) - (mx1 + Math.log(s1));
       }
@@ -1246,6 +1433,50 @@
   const NC_LLR = new Float64Array(CODE_BITS), NC_POST = new Float64Array(CODE_BITS);
   const LLR = new Float64Array(CODE_BITS), POST = new Float64Array(CODE_BITS);
   const OFF = new Float64Array(28 * 7), ES = new Float64Array(2);
+
+  // The SNR in 2500 Hz of a verified frame: its data tones' mean power against the median
+  // of the quiet FFT bins beside the tones (-3..+10 of tone 0 left out, inside +-96 Hz),
+  // Hann-windowed so that a strong signal's own sidelobes and Doppler do not count as noise.
+  // es: the Es/N0 of the tones' off-bins, for a frame at the passband's edge (< 4 quiet bins).
+  function estimateSnr2500(bbr, bbi, len, start, f0, drift, frame, tier, aR, aI, es) {
+    const df = tierDf(tier), n = tierSps(tier), half = n / 2;
+    const db = e => clamp(10.0 * Math.log10(e > 1e-4 ? e : 1e-4) + 10.0 * Math.log10(df) - 10.0 * Math.log10(2500.0), -35.0, 45.0);
+    const syms = encodeSymbols(frame, tier);
+    if (!syms || start + SYMBOLS * n > len) return db(es);
+    const bins = [];
+    for (let m = -half + 1; m < half; m++) {
+      if (m >= -3 && m <= 10) continue;
+      if (Math.abs(f0 + m * df) <= 96.0) bins.push(m >= 0 ? m : n + m);
+    }
+    const nb = bins.length;
+    if (nb < 4) return db(es);
+    const inv = 1.0 / FS, kl = -TAU * f0 * inv, kq = -0.5 * TAU * drift * inv * inv;
+    const hann = new Float64Array(n), acc = new Float64Array(nb), {re, im} = fftBuf(n);
+    let wp = 0, on = 0;
+    for (let u = 0; u < n; u++) { hann[u] = 0.5 - 0.5 * Math.cos(TAU * u / n); wp += hann[u] * hann[u]; }
+    const norm = 1.0 / (n * wp), dsr = Math.cos(2.0 * kq), dsi = Math.sin(2.0 * kq);
+    for (let q = 0; q < 3; q++) {
+      for (let j = 0; j < 48; j++) {
+        const k = SYNC_POS[q] + 7 + j, o = k * 8 + syms[k], i0 = k * n, x0 = start + i0;
+        on += aR[o] * aR[o] + aI[o] * aI[o];
+        const p0 = kl * i0 + kq * i0 * (i0 - 1.0), d0 = kl + 2.0 * kq * i0;
+        let or = Math.cos(p0), oi = Math.sin(p0), sr = Math.cos(d0), si = Math.sin(d0);
+        for (let u = 0; u < n; u++) {
+          const xr = bbr[x0 + u], xi = bbi[x0 + u];
+          re[u] = (xr * or - xi * oi) * hann[u];
+          im[u] = (xr * oi + xi * or) * hann[u];
+          const nr = or * sr - oi * si; oi = or * si + oi * sr; or = nr;
+          const tr = sr * dsr - si * dsi; si = sr * dsi + si * dsr; sr = tr;
+        }
+        fftPow2(re, im, false);
+        for (let i = 0; i < nb; i++) { const b = bins[i]; acc[i] += (re[b] * re[b] + im[b] * im[b]) * norm; }
+      }
+    }
+    for (let i = 0; i < nb; i++) acc[i] /= DATA_SYMBOLS;
+    const n0 = nth(acc, nb, nb >> 1);
+    if (!isFinite(n0) || n0 <= 1e-18) return 45.0;
+    return db((on / DATA_SYMBOLS - n0) / n0);
+  }
 
   function tierPass(bbr, bbi, len, tier, cfg, prev, out) {
     const nSym = tierSps(tier), frameLen = tierFrameSamples(tier);
@@ -1391,7 +1622,9 @@
       const nv = robustNoiseVar(OFF, oi);
       let sig = on / 28.0 - nv;
       if (sig < 0.05 * nv) sig = 0.05 * nv;
-      const scale = (2.0 * Math.sqrt(sig)) / nv;
+      // a strong signal's own spread (Doppler, a second path) is noise to the soft
+      // bits: no better than 10.8 dB in them (upstream #149)
+      const nvLlr = Math.max(nv, sig / 12.0), scale = (2.0 * Math.sqrt(sig)) / nvLlr;
       let d = 0;
       for (let b = 0; b < 3; b++) {
         for (let j = 0; j < 48; j++, d++) {
@@ -1428,7 +1661,7 @@
       }
       if (!res) res = tryOsdOnly(NC_LLR, NC_POST, tier, ALLR, ALLI, cfg);       // pass 4
       if (!res) continue;
-      const snr = 10.0 * Math.log10(res.es) + 10.0 * Math.log10(df) - 10.0 * Math.log10(2500.0);
+      const snr = estimateSnr2500(bbr, bbi, len, sbase, bf0, bdr, res.frame, tier, ALLR, ALLI, res.es);
       const start = bs0 / FS;
       let superseded = false;
       for (let p = 0; p < prev.length && !superseded; p++) superseded = dupBurst(prev[p], res.frame, bf0, start, df) && prev[p].snrDb >= snr;
@@ -1626,6 +1859,6 @@
     tierName, tierSps, tierDf, tierFrameSec, tierFrameSamples, stageName, schemaName,
     newFrame, fullCall, payloadBeacon, payloadText, payloadJson, payloadBrief,
     pack, unpack, encodeSymbols, hex,
-    Decim, rxConfigDefault, decode, exciseCw, Scanner,
+    Decim, rxConfigDefault, decode, exciseCw, blankQrnLocal, Scanner,
   };
 }));
