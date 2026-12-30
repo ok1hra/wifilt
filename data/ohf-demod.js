@@ -1221,7 +1221,7 @@
     const res = {detected: false, headerOk: false, payloadOk: false, header: null, payload: new Uint8Array(0), rv: 0,
       harqCombined: false, harqRvCount: 0, nextRvNeeded: 0, totalCfoHz: sync.cfoHz, sroPpm: 0, snrDb: -30, evmDb: 0,
       humHz: 0, humGainDb: 0, delaySpreadMs: 0, dopplerCoherence: 0, carrierHz, sync, eqSymbols: null, rawDecoded: null,
-      shortSack: null, hProfileDb: null, notches: 0};
+      shortSack: null, hProfileDb: null, notches: 0, blankedFraction: 0};
     if (!sync.detected) return res;
     res.detected = true;
     const narrow = sync.narrow, g = C.modeGeom(narrow), sps = g.sps, nBlock = g.nData + g.nUw;
@@ -1238,7 +1238,7 @@
         const ss = {re: Float64Array.from(sig.re), im: Float64Array.from(sig.im)};
         const lo = Math.max(0, Math.floor(sync.payloadStart) - 2 * sps);
         const hi = Math.min(ss.re.length, Math.ceil(sync.payloadStart + (need + 4) * sps));
-        if (hi > lo + 64) blanker(ss, lo, hi);
+        const blanked = hi > lo + 64 ? blanker(ss, lo, hi) : 0;
         const mfS = new LazyMF(rotate(ss, sync.cfoHz), sps, g.alpha);
         const st = refineEarliestPath(mfS, sync.payloadStart, nBlk, g.nData, g.nUw, sps, g.lPre, g.lPost);
         const trk = trackCfoSro(mfS, st, nBlk, g.nData, g.nUw, g.baud);
@@ -1251,7 +1251,7 @@
         const hdr = {gearId: robust ? "G0" : "N0", narrow: true, nPayloadBlocks: nBlk, payloadLen: C.SHORT_SACK_BYTES, callsign: "",
           seqNum: d.ss.ackSeq, version: C.PROTOCOL_VERSION, rv: 0, isBeacon: false, beacon: null};
         return Object.assign(res, {headerOk: true, payloadOk: true, header: hdr, payload: new Uint8Array(0), rv: 0, harqRvCount: 1,
-          totalCfoHz: tot, sroPpm: trk.sroPpm, snrDb: d.snrDb, evmDb: d.evmDb, delaySpreadMs: cm_.tauMs, dopplerCoherence: cm_.coh, shortSack: d.ss});
+          totalCfoHz: tot, sroPpm: trk.sroPpm, snrDb: d.snrDb, evmDb: d.evmDb, delaySpreadMs: cm_.tauMs, dopplerCoherence: cm_.coh, shortSack: d.ss, blankedFraction: blanked});
       }
       return null;
     };
@@ -1265,7 +1265,7 @@
     let clean = {re: Float64Array.from(sig.re), im: Float64Array.from(sig.im)};
     const hLo = Math.max(0, Math.floor(sync.payloadStart) - 2 * sps);
     const hHi = Math.min(clean.re.length, Math.ceil(sync.payloadStart + (g.nUw + g.hdrBlocks * nBlock + 4) * sps));
-    if (hHi > hLo + 64) blanker(clean, hLo, hHi);
+    if (hHi > hLo + 64) res.blankedFraction = blanker(clean, hLo, hHi);
     const c1 = rotate(clean, sync.cfoHz);
     const mf1 = new LazyMF(c1, sps, g.alpha);
     const hdrStart = refineEarliestPath(mf1, sync.payloadStart, g.hdrBlocks, g.nData, g.nUw, sps, g.lPre, g.lPost);
@@ -1305,7 +1305,7 @@
     const bLo = Math.max(0, Math.floor(trkGuess) - 4 * sps);
     const bHi = Math.min(sig.re.length, Math.ceil(trkGuess + (g.nUw + trkBlocks * trkNBlock + 4) * sps));
     clean = {re: Float64Array.from(sig.re), im: Float64Array.from(sig.im)};
-    if (bHi > bLo + 64) blanker(clean, bLo, bHi);
+    if (bHi > bLo + 64) res.blankedFraction = blanker(clean, bLo, bHi);
     const c2 = rotate(clean, cfo1);
     const mf2 = new LazyMF(c2, sps, g.alpha);
     const payOrigin = refineEarliestPath(mf2, trkGuess, trkBlocks, trkNData, g.nUw, sps, g.lPre, g.lPost);
@@ -1521,11 +1521,12 @@
     this.offsetDb = opts.offsetDb || 0; this.votesNeeded = opts.votesNeeded || 5; this.votesWindow = opts.votesWindow || 7;
     this.floor = null; this.acc = 0; this.cnt = 0; this.votes = []; this.hangUntil = 0; this.t = 0; this.lastDb = -120;
     this.recent = [];   // the last 0.5 s of block levels
+    this.blk = new Float64Array(this.block);   // the samples of the block going on
   }
   BusyDetector.prototype.push = function (chunk) {
     if (this.exclude) return this.pushExcluding(chunk);
     for (let i = 0; i < chunk.length; i++) {
-      this.acc += chunk[i] * chunk[i]; this.cnt++;
+      this.acc += chunk[i] * chunk[i]; this.blk[this.cnt++] = chunk[i];
       if (this.cnt >= this.block) {
         const meanSq = this.acc / this.cnt;
         this.acc = 0; this.cnt = 0;
@@ -1540,6 +1541,7 @@
     // zeros) is not the band: learning it would sink the floor and make
     // the noise itself look busy afterwards.
     if (db < -100) return;
+    if (this.isSquelched(db)) { this.recent = []; this.vote(0); return; }
     // Slow rise, fast fall floor tracker. It falls only to a level that lasted 0.5 s: a radio's
     // audio fades in after its own TX, and its AGC lets the noise back up slowly after a strong
     // burst. Learning that dip put the floor 5-6 dB under the noise, and BUSY then held the next
@@ -1551,8 +1553,27 @@
     if (this.floor == null) this.floor = lasting;
     if (lasting < this.floor) this.floor += 0.3 * (lasting - this.floor);
     else if (db > this.floor) this.floor += 0.01 * (db - this.floor);
-    const hot = db > this.floor + 6 + this.offsetDb;
-    this.votes.push(hot ? 1 : 0);
+    this.vote(db > this.floor + 6 + this.offsetDb ? 1 : 0);
+  };
+  // A closed squelch: 24 dB under the learned noise nothing is left but a little codec hum (upstream
+  // #140). Not the band either: the floor holds, or the opening squelch would read as a busy channel.
+  // A weak carrier over quiet live noise is no hum: then more than 4 of the ~70 Hz sub-bands are over -110 dBFS.
+  BusyDetector.prototype.isSquelched = function (db) {
+    if (db >= -58 || this.floor == null || db >= this.floor - 24) return false;
+    let n = 1;
+    while (n < this.block) n <<= 1;
+    const re = new Float64Array(n), im = new Float64Array(n), df = this.fs / n, sub = [];
+    let w2 = 0;
+    for (let i = 0; i < this.block; i++) { const w = 0.5 - 0.5 * Math.cos(TWO_PI * i / (this.block - 1)); re[i] = this.blk[i] * w; w2 += w * w; }
+    C.fftPow2(re, im, false);
+    for (let k = Math.ceil(300 / df); k * df <= 2700; k++) {
+      const j = Math.floor((k * df - 300) / 70.3);
+      sub[j] = (sub[j] || 0) + (re[k] * re[k] + im[k] * im[k]) / (n * w2);
+    }
+    return sub.filter(p => 10 * Math.log10(p + 1e-18) >= -110).length < 5;
+  };
+  BusyDetector.prototype.vote = function (hot) {
+    this.votes.push(hot);
     if (this.votes.length > this.votesWindow) this.votes.shift();
     if (this.votes.reduce((a, b) => a + b, 0) >= this.votesNeeded) this.hangUntil = this.t + 1.5;
   };
@@ -1584,6 +1605,7 @@
   BusyDetector.prototype.pushExcluding = function (chunk) {
     const x = this.exclude;
     for (let i = 0; i < chunk.length; i++) {
+      this.blk[this.cnt] = chunk[i];
       x.re[this.cnt++] = chunk[i];
       if (this.cnt < this.block) continue;
       this.cnt = 0;
@@ -1794,6 +1816,8 @@
     }
   }
   Object.defineProperty(MultiSlotDetector.prototype, "isActive", {get() { return this.dets.some(d => d.active); }});
+  // where the bursts coming in now are: [{carrierHz, narrow}]
+  Object.defineProperty(MultiSlotDetector.prototype, "activeBursts", {get() { return this.dets.filter(d => d.active).map(d => ({carrierHz: d.carrierHz, narrow: d.activeNarrow})); }});
   Object.defineProperty(MultiSlotDetector.prototype, "isChannelBusy", {get() { return this.busy.isBusy; }});
   Object.defineProperty(MultiSlotDetector.prototype, "isBusy", {get() { return this.isActive || this.busy.isBusy; }});
   MultiSlotDetector.prototype.reset = function () {

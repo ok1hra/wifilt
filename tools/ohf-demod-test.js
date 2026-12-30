@@ -341,5 +341,39 @@ for (const fs of [16000, 48000]) {
   check("busy: a signal 10 dB over the new floor trips it", feed(noise(1.5, amp / 3)) > 0);
 }
 
+// v0.7.1-beta.2 (#140): a closed squelch leaves codec hum, not a quiet band
+for (const [fs, exclude] of [[8000, null], [16000, [2480, 2720]]]) {
+  const tag = `squelch ${fs / 1000}k${exclude ? " (OHFD left out)" : ""}`, det = new D.BusyDetector(fs);
+  det.setExcludeBand(exclude);
+  const mk = (sec, a, hum, hz) => Float64Array.from({length: Math.round(sec * fs)}, (_, i) => a * gauss() + hum * Math.sin(2 * Math.PI * hz * i / fs));
+  const feed = x => { let busy = 0; const n = fs / 50; for (let i = 0; i + n <= x.length; i += n) { det.push(x.subarray(i, i + n)); if (det.isBusy) busy += 0.02; } return busy; };
+  feed(mk(4, 0.012, 0, 0));
+  const floor = det.levels().floorDb;
+  const shut = feed(mk(30, 1e-7, 2e-4, 1000));
+  check(`${tag}: 30 s shut moves no floor and reads clear`, shut === 0 && Math.abs(det.levels().floorDb - floor) < 0.5, [shut, floor, det.levels().floorDb]);
+  check(`${tag}: opening again is not BUSY`, feed(mk(4, 0.012, 0, 0)) === 0, det.levels());
+  feed(mk(6, 1.5e-4, 0, 0));
+  check(`${tag}: a band that really went quiet is still followed`, det.levels().floorDb < floor - 25, det.levels().floorDb);
+}
+
+// what the link's steady-path classifier needs in a burst event, and where a burst is being received
+{
+  const M = require("../data/ohf-modem.js"), fs = 16000, down = a => Float64Array.from({length: Math.floor(a.length / 3)}, (_, i) => (a[3 * i] + a[3 * i + 1] + a[3 * i + 2]) / 3);
+  for (const [gearId, hz, narrow] of [["G2", 1500, false], ["N1", 1150, true]]) {
+    const rx = new M.Receiver({fsAudio: fs, sampleRate: fs, narrowSlotsHz: [600, 1150, 1700, 2250]});
+    const x = down(M.encodeBurst(Uint8Array.from({length: 120}, (_, i) => (i * 73 + (i >> 2) * 31) & 255), {gearId, callsign: "NT7S", seqNum: 5, carrierHz: hz}).audio), all = new Float64Array(x.length + 2.5 * fs), got = [], spans = new Set();
+    all.set(x, fs);
+    for (let i = 0; i < all.length; i++) all[i] = 0.5 * all[i] + 1e-3 * gauss();
+    for (let i = 0; i + 320 <= all.length; i += 320) {
+      got.push(...rx.push(Float32Array.from(all.subarray(i, i + 320))));
+      for (const b of rx.stats().activeBursts) spans.add(b.carrierHz + (b.narrow ? "n" : "w"));
+    }
+    const b = got.find(e => e.type === "burst" && e.payloadOk);
+    check(`modem ${gearId}: the event has the channel's profile, Doppler, notches, blanker share`, b && Array.isArray(b.hProfileDb) && b.hProfileDb.length === 16 && b.dopplerHz >= 0 && b.dopplerHz < 1 && b.notches === 0 && b.blankedFraction === 0,
+      b ? [b.hProfileDb, b.dopplerHz, b.notches, b.blankedFraction] : got.length);
+    check(`modem ${gearId}: stats say where the burst is`, spans.size === 1 && spans.has(hz + (narrow ? "n" : "w")), [...spans].join());
+  }
+}
+
 console.log(pass + "/" + (pass + fail) + " checks passed (" + ((Date.now() - t0) / 1000).toFixed(1) + " s)");
 process.exit(fail ? 1 : 0);

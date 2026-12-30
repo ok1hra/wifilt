@@ -15,6 +15,8 @@ function Sim(o) {
   this.t = 1000; this.stations = []; this.log = []; this.snrDb = o.snrDb == null ? 20 : o.snrDb; this.dial = o.dial == null ? 14105000 : o.dial;
   this.fate = () => "ok";
   this.busy = new Set();      // stations that hear a busy channel
+  this.bursts = new Map();    // station -> {carrierHz, narrow}: an OHF burst it is receiving now
+  this.fastTurn = false;      // stations unkey fast enough for a short turn-around
   this.offAir = new Set();    // stations that neither hear nor are heard
 }
 Sim.prototype.add = function (call, opts) {
@@ -32,13 +34,15 @@ Sim.prototype.add = function (call, opts) {
       if (!sim.offAir.has(call)) for (const other of sim.stations) if (other !== st && !sim.offAir.has(other.call)) other.rx.push(sim.rxEvent(rec, other));
       return {sent: true, aborted: false, keyed: true};
     },
-    isRxActive: () => sim.busy.has(call),
-    isBurstActive: () => false,
+    isRxActive: () => sim.busy.has(call) || sim.bursts.has(call),
+    isBurstActive: () => sim.bursts.has(call),
+    isBurstActiveNear(hz, narrow) { const b = sim.bursts.get(call), half = n => (n ? 250 : 1250); return Boolean(b) && Math.abs(b.carrierHz - hz) < half(b.narrow) + half(narrow); },
+    supportsFastTurn: () => sim.fastTurn,
     isChannelBusy: () => sim.busy.has(call),
     dialHz: () => sim.dial,
   };
   st.engine = new K.Engine(Object.assign({callsign: call, backend, now: () => sim.t}, opts || {}));
-  st.events = {streamData: [], dgramRx: [], dgramAck: [], beaconRx: [], state: [], trace: [], resume: []};
+  st.events = {streamData: [], dgramRx: [], dgramAck: [], beaconRx: [], state: [], trace: [], resume: [], txDone: [], abort: []};
   const on = st.engine.on;
   on.streamData = (sid, off, chunk, fin) => st.events.streamData.push({sid, off, chunk, fin});
   on.dgramRx = e => st.events.dgramRx.push(e);
@@ -46,6 +50,8 @@ Sim.prototype.add = function (call, opts) {
   on.beaconRx = e => st.events.beaconRx.push(e);
   on.stateChange = (s, p) => st.events.state.push(s + (p ? ":" + p : ""));
   on.streamResumeReq = (sid, off) => st.events.resume.push({sid, off});
+  on.streamTxDone = (sid, id, bytes) => st.events.txDone.push({sid, id, bytes});
+  on.streamAbort = (sid, side, by) => st.events.abort.push({sid, side, by});
   on.trace = m => { st.events.trace.push(m); if (process.env.OHF_TRACE) console.log(sim.t.toFixed(2), call, m); };
   this.stations.push(st);
   return st;
@@ -53,7 +59,7 @@ Sim.prototype.add = function (call, opts) {
 Sim.prototype.rxEvent = function (rec, to) {
   const fate = this.fate(rec, to);
   const narrow = rec.req.kind === "beacon" ? rec.req.narrow : K.isNarrowGear(rec.req.gearId);
-  const base = {type: "burst", detected: fate !== "lost", carrierHz: rec.req.carrierHz, cfoHz: 0.5, snrDb: this.snrDb, evmDb: -this.snrDb,
+  const base = {type: "burst", detected: fate !== "lost", carrierHz: rec.req.carrierHz, cfoHz: 0.5, dopplerHz: 0.2, hProfileDb: new Array(16).fill(0), blankedFraction: 0, notches: 0, snrDb: this.snrDb, evmDb: -this.snrDb,
     humHz: 0, delaySpreadMs: 0.4, dopplerCoherence: 0.99, rv: rec.req.rv || 0, harqCombined: false, harqRvCount: 1};
   if (fate === "lost") return Object.assign(base, {headerOk: false, payloadOk: false});
   if (rec.req.kind === "beacon") {

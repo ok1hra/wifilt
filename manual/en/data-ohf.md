@@ -9,9 +9,8 @@ the link adapts its speed in steps called **gears** — about 80 b/s on the most
 ~10 kb/s on the fastest. There are no time slots and no clock to set: send whenever the channel
 is clear. It is bit-compatible with open-hf-2800 v0.5.4-beta.1 (commit `c1f4a3d`; v0.6 adds the
 OHFD beacons, which the page only receives; v0.6.1 adds five 500 Hz gears, N0, N1H, N2H, N4 and N5,
-and a short narrow acknowledgement, which the page receives and sends; it has v0.6.1-beta.4's link
-and passes v0.7.1-beta.2's published conformance vectors; v0.7 adds the wide gear G1H, which the
-page only receives, and new contents of the OHFD beacons) and is tested
+and a short narrow acknowledgement, and v0.7 the wide gear G1H, which the page receives and sends; it
+has v0.7.1-beta.2's link and passes its published conformance vectors) and is tested
 against both the upstream Python daemon and the Rust `ohf-modemd`, so a WIFILT station works
 stations running either. The author explains the design in
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -23,7 +22,7 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 
 | Gears | Width | Use |
 |---|---|---|
-| **G1–G7** | 2.8 kHz (signal at dial +0.2…+2.8 kHz, centre 1500 Hz) | G1 robust CQ/chat … G7 fastest link |
+| **G1–G7** | 2.8 kHz (signal at dial +0.2…+2.8 kHz, centre 1500 Hz) | G1 robust CQ/chat … G7 fastest link. **G1H** (1200 b/s, between G1 and G2) is used on a link when both stations know it (v0.7) |
 | **G0**, **N0–N5** | 500 Hz | beacons, Rapid QSO, band segments without wide data. A link uses N0, N1H, N2H, N4 and N5 only when both stations know them (v0.6.1), otherwise N1–N3 |
 
 > **Band plan:** many data segments allow at most 2.7 kHz, and some none that wide (30 m). Where
@@ -101,13 +100,13 @@ The same link at OK4DC, the station that was called: **1** CONNECTED, with the c
 ### Send a file
 
 1. Set up a link (above).
-2. **FILES → Choose file → SEND FILE.** Progress is in the transmit log and in CHAT. SEND FILE is
-   grey until the other station has acknowledged the whole previous file.
+2. **FILES → Choose file → SEND FILE.** Progress is in the transmit log and in CHAT. You can
+   send more files meanwhile: they wait behind it and go one after another.
 3. The other station sees the file in FILES with a ✓ when the SHA-256 matches; a click downloads
    it.
 4. Big files want a good signal: G1 is 600 b/s, G4–G5 around 2–2.6 kb/s.
 5. **STOP** beside the progress stops sending, **STOP RECEIVING** under the files stops a file
-   coming in. The link stays up and the next file arrives whole. Both stations need open-hf-2800
+   coming in; STOP takes the waiting files too. The link stays up and the next file arrives whole. Both stations need open-hf-2800
    v0.5.3 or later (or this WIFILT); towards an older one the buttons stay hidden — DISCONNECT
    instead.
 
@@ -245,6 +244,7 @@ its state.
 1. **Call** of the station to connect to (a click in HEARD fills it in).
 2. **Start gear** — `auto` or a fixed first gear; the link adapts from there.
 3. **CONNECT** — one round trip (CONNECT → CONN_ACK); while connected it becomes **DISCONNECT**.
+   A short text still waiting (up to 2048 B) is delivered first; if it does not get through in about 15 s, the link ends anyway.
 4. **ABORT** — drop the link here at once, without telling the peer.
 5. **Status** — state, peer, the gear we transmit with and its rate, and the last received
    burst's SNR, EVM, frequency offset (CFO) and delay spread.
@@ -267,6 +267,7 @@ its state.
    you are connected to, it goes over the reliable link chat.
 3. **Message** — **Enter** sends.
 4. **ACK** — ask the addressed station for a one-shot acknowledgement (datagram to a call only).
+   Without an answer the datagram is repeated up to twice, then the line says `no ACK`.
 5. **SEND.**
 6. **Quick datagrams** — `CQ` (`CQ CQ DE <call> <grid>`), `QRZ?`, `73` to the call in *To*.
 7. **CLEAR.**

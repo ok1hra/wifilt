@@ -11,6 +11,25 @@ published.
 
 ## Working tree — not committed
 
+**OHF: open-hf-2800 v0.7.1-beta.2, the link.**
+
+* The previous update took over the receiver only. Now the link too: gear **G1H** is sent as well (when
+  both stations know it) and the gears are chosen by upstream's new rules, with longer bursts on a steady path.
+* **FILES:** further files can be sent while one is on its way; they wait behind it.
+* **CHAT:** a datagram with *ACK* is repeated up to twice; without an answer the line ends with `no ACK`.
+* **DISCONNECT** first delivers a short text still waiting (up to 2048 B, about 15 s).
+* Noise over the BUSY threshold no longer holds an established link for good: another OHF burst in its own band
+  does, any other signal delays data by 10 s at most (22 s on 500 Hz).
+* A lost acknowledgement no longer makes a burst already received count as failed; a wide and a 500 Hz
+  session are no longer mistaken for each other after a lost CONN_ACK.
+* Rapid QSO: the report and the POTA / SOTA reference of a plain-text answer go to the log.
+* A closed squelch is not taken for the noise level, so opening it does not read as BUSY.
+* Tests: `tools/ohf-link-v07-test.js` (with vectors of upstream's ACM), `tools/ohf-link-test.js`,
+  `tools/ohf-interop.js` and `tools/ohf-interop-narrow.js` against upstream's daemon. On the air 2026-12-30 (IC-705, IC-7610, 20 m, both
+  widths): 12 kB at 3324 and 2393 b/s; from there the longer ACK wait on 500 Hz and a DISCONNECT that no longer
+  goes over the last ACK. A file each way at once: 121, 41 and 44 s
+  for 2 x 6 kB (128, 87 and 95 s before this update).
+
 **SWR over the whole band, from the menu of every page.**
 
 * **SWR** in the navigation bar opens a palette; *Measure SWR* keys the radio across the current band
@@ -44,7 +63,7 @@ published.
 
 **OHF: open-hf-2800 v0.7.1-beta.2, the receiver.**
 
-* The new wide gear G1H (between G1 and G2) is received; this page does not send it nor offer it.
+* The new wide gear G1H (between G1 and G2) is received; sending it came with the link, above.
 * `ohf-deep.js`: the OHFD beacons' new contents (balloon, weather, self-spot, position, control), upstream's
   new blanking and SNR, and a step of our own that keeps a weak beacon readable beside strong OHF bursts.
   About 15 % less CPU than before, the same decodes. No page here uses it yet, IonoSpotter does.

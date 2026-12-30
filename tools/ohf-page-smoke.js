@@ -465,9 +465,18 @@ const PAGE_SCRIPT = `
     $("ohfFileInput").files = dt.files; $("ohfFileInput").dispatchEvent(new Event("change"));
     check("SEND FILE is enabled on a link with a file chosen", !$("ohfFileSend").disabled);
     $("ohfFileSend").click();
-    await waitFor(async () => (await station()).files.length > 0, 60000);
+    await waitFor(() => /test\.bin/.test($("ohfFileTx").textContent), 5000);
+    // a second one while the first is on its way: it waits behind it (upstream #133)
+    const dt2 = new DataTransfer(); dt2.items.add(new File([bytes.slice(0, 700)], "second.bin"));
+    $("ohfFileInput").files = dt2.files; $("ohfFileInput").dispatchEvent(new Event("change"));
+    check("SEND FILE stays enabled while a file is on its way", !$("ohfFileSend").disabled);
+    $("ohfFileSend").click();
+    await waitFor(() => /then second\\.bin/.test($("ohfFileTx").textContent), 3000);
+    check("the second file is shown as waiting", /test\\.bin: \\d+ % acknowledged, then second\\.bin/.test($("ohfFileTx").textContent), $("ohfFileTx").textContent);
+    await waitFor(async () => (await station()).files.length > 1, 60000);
     const s2 = await station();
-    check("the file arrived at NT7S with a good SHA-256", s2.files.length === 1 && s2.files[0].name === "test.bin" && s2.files[0].size === 3000 && s2.files[0].shaOk, JSON.stringify(s2.files));
+    check("the file arrived at NT7S with a good SHA-256", s2.files[0].name === "test.bin" && s2.files[0].size === 3000 && s2.files[0].shaOk, JSON.stringify(s2.files));
+    check("and the one behind it, whole", s2.files.length === 2 && s2.files[1].name === "second.bin" && s2.files[1].size === 700 && s2.files[1].shaOk, JSON.stringify(s2.files));
     $("ohfDisconnect").click();
     await waitFor(async () => OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", 30000);
     check("DISCONNECT: both ends IDLE", OhfPage.engine().state === "IDLE" && (await station()).state === "IDLE", OhfPage.engine().state + " / " + (await station()).state);

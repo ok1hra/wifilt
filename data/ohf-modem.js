@@ -171,6 +171,12 @@
     }
     return out;
   };
+  // doppler_hz_from_coherence: the Gaussian Doppler spread (Hz) that makes two neighbouring blocks this alike
+  function dopplerHz(coh, h, narrow) {
+    if (!Number.isFinite(coh) || coh >= 0.9999) return 0;
+    const m = C.modeGeom(narrow), gear = h && C.GEARS[h.gearId], g = gear && !h.isBeacon ? C.payloadGeom(gear) : m;
+    return Math.sqrt(-2 * Math.log(Math.max(1e-4, coh))) / (Math.PI * (g.nData + g.nUw) / m.baud);
+  }
   Receiver.prototype.decodePacket = function (p) {
     const t0 = Date.now();
     this.counters.bursts++;
@@ -197,7 +203,8 @@
       rawDecoded: r.headerOk && !r.payloadOk && r.rawDecoded ? new Uint8Array(r.rawDecoded) : null,
       rv: r.rv, harqCombined: r.harqCombined, harqRvCount: r.harqRvCount, nextRvNeeded: r.nextRvNeeded,
       cfoHz: r.totalCfoHz, sroPpm: r.sroPpm, snrDb: r.snrDb, evmDb: r.evmDb, humHz: r.humHz,
-      delaySpreadMs: r.delaySpreadMs, dopplerCoherence: r.dopplerCoherence,
+      delaySpreadMs: r.delaySpreadMs, dopplerCoherence: r.dopplerCoherence, dopplerHz: dopplerHz(r.dopplerCoherence, r.header, narrow),
+      hProfileDb: r.hProfileDb ? Array.from(r.hProfileDb) : null, notches: r.notches, blankedFraction: r.blankedFraction,
       modulation: r.header && C.GEARS[r.header.gearId] ? C.GEARS[r.header.gearId].modulation : (r.header && r.header.isBeacon ? "pi2_bpsk" : null),
       constellation, decodeMs: ms,
     };
@@ -205,7 +212,7 @@
   Receiver.prototype.stats = function () {
     const b = this.det.busy.levels();
     return Object.assign({}, this.counters, {busy: this.det.isBusy, channelBusy: b.busy, levelDb: b.levelDb, floorDb: b.floorDb,
-      active: this.det.isActive, harqEntries: this.harq.soft.size, busyExclude: this.det.busy.excludeBand, deep: this.dscan ? this.dscan.stats() : null});
+      active: this.det.isActive, activeBursts: this.det.activeBursts, harqEntries: this.harq.soft.size, busyExclude: this.det.busy.excludeBand, deep: this.dscan ? this.dscan.stats() : null});
   };
 
   // ── TX ──

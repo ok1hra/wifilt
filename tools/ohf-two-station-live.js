@@ -9,7 +9,9 @@
 //      receiving page measured (SNR, EVM, CFO, decoded or not),
 //   3. connects A -> B on 2.8 kHz, sends a file both ways and a chat line,
 //      records the gears the link used and the throughput,
-//   4. the same on 500 Hz (N gears).
+//   4. the same on 500 Hz (N gears); each link also has two files in a queue and
+//      a line of text right before DISCONNECT,
+//   5. --only both: a file each way at the same time.
 // Nothing here changes RF power: the pages' own setting is empty, so the
 // radios keep what the operator set.
 //
@@ -35,10 +37,11 @@ const B = {name: "B", base: opt("--b", "http://127.0.0.12:8302")};
 const DIAL = Number(opt("--dial", "14105000"));
 const ONLY = (opt("--only", "dgramwide,dgramnarrow,link,narrow")).split(",");
 const OUT = opt("--out", path.join(os.tmpdir(), "ohf-live-" + Date.now()));
-const WIDE = (opt("--wide", "G1,G2,G3,G4,G5,G6,G7")).split(","), NARROW = (opt("--narrow", "G0,N1,N2,N3")).split(",");
+const WIDE = (opt("--wide", "G1,G2,G3,G4,G5,G6,G7")).split(","), NARROW = (opt("--narrow", "G0,N0,N1,N1H,N2,N2H,N3,N4,N5")).split(",");
 const DIRS = (opt("--dirs", "AB,BA")).split(","), REPEAT = Number(opt("--repeat", "1"));
 const FILES = (opt("--files", "fwd,rev")).split(","), FILE_TIMEOUT = Number(opt("--file-timeout", "600")) * 1000;
 const CAPTURE = Number(opt("--capture", "0")), CAPTURE_AFTER_TX = Number(opt("--capture-after-tx", "0"));   // keep the RX audio of up to N header-only bursts per side
+const YIELDS = opt("--yields", "1.8,2.8").split(",").map(Number);
 fs.mkdirSync(OUT, {recursive: true});
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -105,6 +108,9 @@ async function openPage(st, call) {
   });
   await page.goto(st.base + "/ohf.html", {waitUntil: "domcontentloaded", timeout: 60000});
   await waitFor(page, () => window.OhfPage && OhfPage.engine() && document.getElementById("ohfMyCall").textContent.length > 2, 30000, st.name + " engine");
+  // the engine's trace with milliseconds, into trace.log
+  await page.exposeFunction("liveTrace", (t, m) => fs.appendFileSync(path.join(OUT, "trace.log"), `${new Date(t).toISOString().slice(11, 23)} ${st.name} ${m}\n`));
+  await page.evaluate(() => { const e = OhfPage.engine(), was = e.on.trace; e.on.trace = m => { window.liveTrace(Date.now(), m); if (was) was(m); }; });
   const me = await page.evaluate(() => document.getElementById("ohfMyCall").textContent);
   log(st.name, "page up as", me, "(wanted", call + ")");
 }
@@ -220,6 +226,14 @@ async function saveCapture(st, label) {
   log("CAPTURE", label, st.name, caps.length, "clips");
 }
 
+const fileArrived = n => [...document.querySelectorAll("#ohfChatLog > *")].some(l => l.textContent.includes(n) && /SHA-256 OK/.test(l.textContent));
+const chooseAndSend = async (src, name, bytes) => {
+  const file = path.join(OUT, name);
+  fs.writeFileSync(file, crypto.randomBytes(bytes));
+  await (await src.page.$("#ohfFileInput")).uploadFile(file);
+  await src.page.evaluate(() => { document.getElementById("ohfFileInput").dispatchEvent(new Event("change", {bubbles: true})); document.getElementById("ohfFileSend").click(); });
+};
+
 async function linkTest(a, b, label, fileBytes) {
   const bCall = await b.page.evaluate(() => document.getElementById("ohfMyCall").textContent);
   const res = {label, from: a.name, to: b.name};
@@ -261,7 +275,7 @@ async function linkTest(a, b, label, fileBytes) {
     await sleep(300);
     const t1 = Date.now();
     await src.page.evaluate(() => document.getElementById("ohfFileSend").click());
-    const ok = await waitFor(dst.page, n => { const t = document.getElementById("ohfInbox").textContent; return t.includes(n) && t.includes("✓"); }, FILE_TIMEOUT, label + " file " + dir, name);
+    const ok = await waitFor(dst.page, fileArrived, FILE_TIMEOUT, label + " file " + dir, name);
     const secs = (Date.now() - t1) / 1000;
     res[dir] = {bytes: fileBytes, ok, secs: secs.toFixed(1), bps: ok ? Math.round(fileBytes * 8 / secs) : 0,
       gear: await src.page.evaluate(() => OhfPage.engine().acm.currentGear.gearId)};
@@ -275,15 +289,60 @@ async function linkTest(a, b, label, fileBytes) {
     res["chat" + who] = await waitFor(dst.page, l => document.getElementById("ohfChatLog").textContent.includes(l), 60000, "chat " + who, line);
     log("CHAT", label, who, res["chat" + who] ? "OK" : "LOST");
   }
+  // two files, the second given while the first is on its way: it waits behind it
+  {
+    const names = [1, 2].map(i => `ohf-live-${label}-queue${i}.bin`), t1 = Date.now();
+    await chooseAndSend(a, names[0], Math.round(fileBytes / 3));
+    await sleep(1500);
+    await chooseAndSend(a, names[1], Math.round(fileBytes / 4));
+    await sleep(500);
+    const shown = await a.page.evaluate(() => document.getElementById("ohfFileTx").textContent);
+    const ok = [];
+    for (const n of names) ok.push(await waitFor(b.page, fileArrived, FILE_TIMEOUT, label + " queued " + n, n));
+    res.queue = {ok, shown, secs: ((Date.now() - t1) / 1000).toFixed(1)};
+    log("QUEUE", label, ok.every(Boolean) ? "OK" : "FAILED", res.queue.secs + " s,", JSON.stringify(shown));
+    await waitFor(a.page, () => OhfPage.engine().isTxIdle(), 60000, label + " last ACK");
+  }
   clearInterval(sampler); clearInterval(pttTimer);
   if (CAPTURE || CAPTURE_AFTER_TX) for (const st of [a, b]) await saveCapture(st, label);
   res.gearsA = [...gearsSeen.A]; res.gearsB = [...gearsSeen.B];
   const st = await a.page.evaluate(() => OhfPage.engine().getStatus());
   res.statusA = st;
-  await a.page.evaluate(() => document.getElementById("ohfDisconnect").click()).catch(() => {});
+  // a line and DISCONNECT right behind it: the line must still arrive
+  const last = `last words ${Date.now() % 100000}`;
+  await a.page.evaluate((peer, line) => { document.getElementById("ohfChatTo").value = peer; document.getElementById("ohfChatText").value = line;
+    document.getElementById("ohfChatSend").click(); document.getElementById("ohfDisconnect").click(); }, bCall, last);
   res.disconnected = await waitFor(a.page, () => OhfPage.engine().state === "IDLE", 60000, label + " disconnect");
+  res.lastWords = await waitFor(b.page, l => document.getElementById("ohfChatLog").textContent.includes(l), 5000, label + " text before DISCONNECT", last);
+  res.peerIdle = await waitFor(b.page, () => OhfPage.engine().state === "IDLE", 30000, label + " peer idle");
+  log("FLUSH", label, res.lastWords ? "OK" : "LOST", "peer", res.peerIdle ? "IDLE" : "still up");
   log("LINK", label, "gears A", res.gearsA.join(","), "B", res.gearsB.join(","), res.disconnected ? "disconnected" : "still up");
   results.links.push(res);
+  await sleep(4000);
+}
+
+// ---- 5. a file each way at the same time: who gives way to whom --------------
+// --yields 1.8,2.8: once with each postSackYieldSec
+async function bothWays(a, b, bytes) {
+  const bCall = await b.page.evaluate(() => document.getElementById("ohfMyCall").textContent);
+  await a.page.evaluate(c => OhfPage.engine().connect(c), bCall);
+  if (!await waitFor(a.page, () => OhfPage.engine().state === "CONNECTED", 90000, "both connect")) return;
+  await waitFor(b.page, () => OhfPage.engine().state === "CONNECTED", 5000, "both connect B");
+  results.both = [];
+  for (const [i, y] of YIELDS.entries()) {
+    for (const st of [a, b]) await st.page.evaluate(y => { OhfPage.engine().backend.postSackYieldSec = () => y; }, y);
+    const mark = fs.existsSync(path.join(OUT, "trace.log")) ? fs.readFileSync(path.join(OUT, "trace.log"), "utf8").length : 0, t = Date.now(), n = d => `ohf-live-both${i}-${d}.bin`;
+    await Promise.all([chooseAndSend(a, n("ab"), bytes), chooseAndSend(b, n("ba"), bytes)]);
+    const ok = await Promise.all([waitFor(b.page, fileArrived, FILE_TIMEOUT, n("ab"), n("ab")), waitFor(a.page, fileArrived, FILE_TIMEOUT, n("ba"), n("ba"))]);
+    const secs = (Date.now() - t) / 1000;
+    for (const st of [a, b]) await waitFor(st.page, () => OhfPage.engine().isTxIdle(), 60000, "both last ACK");
+    const tr = fs.readFileSync(path.join(OUT, "trace.log"), "utf8").slice(mark), count = re => (tr.match(re) || []).length;
+    const r = {yieldSec: y, ok, secs, bursts: count(/\[TX\] DATA/g), repeats: count(/\[TX\] DATA\S* .*rv=[1-3]/g)};
+    results.both.push(r);
+    log("BOTH", `yield ${y} s`, ok.every(Boolean) ? "OK" : "FAILED", `2 x ${bytes} B in ${secs.toFixed(1)} s, ${r.bursts} data bursts, ${r.repeats} repeats`);
+  }
+  await a.page.evaluate(() => OhfPage.engine().disconnect());
+  await waitFor(a.page, () => OhfPage.engine().state === "IDLE", 60000, "both disconnect");
   await sleep(4000);
 }
 
@@ -308,6 +367,7 @@ async function linkTest(a, b, label, fileBytes) {
       await setNarrow(A, false); await setNarrow(B, false);
     }
     if (ONLY.includes("link")) await linkTest(A, B, "wide", 12000);
+    if (ONLY.includes("both")) await bothWays(A, B, 6000);
     if (ONLY.includes("narrow")) {
       await setNarrow(A, true); await setNarrow(B, true);
       await linkTest(A, B, "narrow", 1500);

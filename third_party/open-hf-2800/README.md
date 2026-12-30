@@ -31,19 +31,52 @@ refinement), the Rust modem and `phy_bridge.py` are followed.
 
 From v0.7.1-beta.2 (fe174cd9a12f5e241c39877482543a87e2d057dd) come the wide
 gear G1H (QPSK 1/3 between G1 and G2; the header's 8 without the narrow flag,
-index 16) -- received only: this page neither advertises `WIDE_G1H` nor sends
-it --, the CONNECT flags `WIDE_G1H` 0x01 and `FAST_TURN` 0x40 and a compact
+index 16), the CONNECT flags `WIDE_G1H` 0x01 and `FAST_TURN` 0x40 and a compact
 SACK's G1H, read, and OHFD's receiver: the schemas 1, 2, 5, 6 and 7 as v0.7.0
 redefined them (a frame does not say which version it is), the blanking by
 2-s blocks, the soft bits capped, the SNR over the quiet bins. Of v0.7.0 not
 ported: the reworked burst equaliser and turbo decoder (measured by
 IonoSpotter on fading and noise bursts against libohf 0.7.1: 1 % more headers,
-7 % more payloads there), and the link's fast turn-around and G1H in the ACM.
+7 % more payloads there).
 One step of `ohf-deep.js` is ours: `blankWide` takes strong wide bursts (an OHF
 burst on the same dial) out before the blanking, which upstream leaves in and
 loses a weak frame with.
 
-The transmitter and the link follow v0.6.1-beta.4
+The link follows the same v0.7.1-beta.2 (`modem/open_hf_l2/{link_engine,acm,
+rig_io,qso_cli}.py`):
+
+- the ACM whole: the ladder with G1H when both ends set `WIDE_G1H`, the table for
+  a steady path, longer bursts on it, the CONN_ACK's report used at once.
+  `tools/ohf-acm-vectors.py` writes test vectors out of upstream's own `acm.py`
+  (`tools/ohf-link-v07-test.js`);
+- #133: `sendStreamTransfer` queues a transfer behind the one going on, each told
+  when it is acknowledged (`streamTxDone`); an abort takes the queue too;
+- #134: a session's width is settled by unambiguous frames only, and a peer still
+  sending wide gets the CONN_ACK again;
+- directed datagrams with an ACK repeat (`maxRetries`, RV3) and end in one
+  `dgramAck`, `ok: false` when none came;
+- inside a session only an OHF burst in the session's own band holds it, not
+  noise over the BUSY threshold; what is about to be sent is checked again right
+  before keying;
+- DISCONNECT waits for up to 2048 queued bytes, 2 to 15 s;
+- a burst decoded already but heard again too weak is ACKed again, a partly
+  decoded one is kept from half of its subframes up;
+- #135: report and park / summit out of a plain-text Rapid QSO answer
+  (`data/ohf-qso.js`); #140: a closed squelch is neither learned as the noise
+  floor nor read as BUSY (`data/ohf-demod.js`).
+
+`FAST_TURN` is implemented (`supportsFastTurn` of the backend) but the page does
+not claim it: over a LAN radio the turn-around has yet to be measured. Deviations of the link: the CONNECT retry adds the backend's latency
+(`connectRetryExtraSec`, more with each try; over ICOM LAN upstream's 2.0 s could key over the
+CONN_ACK), the ACK wait on 500 Hz is 1.5 s longer (`ackExtraSec`, measured on
+the air), a DISCONNECT past its time still waits out an ACK already due, the yield after
+a SACK is 3.3 s and holds for any file burst without FIN, DATA gives way to a
+channel busy by its energy for 10 s (500 Hz: 22 s; without it, two-way traffic
+failed 2 times of 3 on the air), and while
+500 Hz is only assumed (below) our SACK neither carries the
+narrow flag nor recommends a gear that exists only there.
+
+Up to v0.6.1-beta.4 the transmitter and the link had taken over
 (81e3dcf2e1aeaa5a94e035cf4cfb29cee7291873, `modem/open_hf_l2/{link_engine,acm,
 tx_check,l2_frames}.py` and their Rust counterparts; bursts, tables and band
 plans are the same as in beta.3):
@@ -62,9 +95,7 @@ plans are the same as in beta.3):
   peer's header call is learned for HARQ NACKs, the ACM starts each session anew.
 - #124: the transmitter check judges distortion from strong reports only.
 
-Three deliberate differences: a transfer put behind one that is not fully
-acknowledged is refused (upstream's `send_stream_data` appends it to the closed
-stream, where the peer ACKs and drops it); "Highest gear" (a wide gear) does not cap the 500 Hz
+Two deliberate differences: "Highest gear" (a wide gear) does not cap the 500 Hz
 ladder, where upstream maps G2 to N1 and G5 to N4; and in #110 the session's
 width comes from the burst that was heard, not from L2 flag 0x80, which on DATA
 is the TX epoch (upstream takes a wide DATA of epoch 1 for a 500 Hz session).
@@ -74,7 +105,7 @@ whose rec_gear is not N1; on the wire the SACK's narrow flag follows rec_gear).
 Not ported: ML ACM, ML BUSY, the band advisor, telemetry.
 
 `tools/ohf-interop-narrow.js` runs a 500 Hz link against the real daemon (Rust or
-Python, both of v0.6.1-beta.4) as audio: files both ways on N1..N5 with
+Python; the latter last run with v0.7.1-beta.2) as audio: files both ways on N1..N5 with
 Short-SACKs, with noise (`OHF_SNR=8`), and as a station without
 `FLAG_NARROW_V2` (`OHF_LEGACY=1`).
 
@@ -96,7 +127,7 @@ from v0.6.0-beta.4: a peer's file name cut to a bare name the way upstream
 does it, Windows paths and drive prefixes included (#100,
 `data/ohf-files.js`), and a calling-frequency preset sets 500 Hz before the
 QSY but 2.8 kHz only after the radio took it (#97, `data/ohf.js`). Interop
-with the Python daemon of v0.6.1: `tools/ohf-interop.js` 29/29.
+with the Python daemon of v0.7.1-beta.2: `tools/ohf-interop.js` 29/29.
 
 The L1 test vectors still come from the first pin (5ae4fb7): the Python PHY in
 `sim/` has not changed since. The L2 behaviour, ACM and receiver robustness

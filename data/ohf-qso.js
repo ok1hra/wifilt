@@ -17,7 +17,7 @@
   const STAGE_ID = Object.fromEntries(STAGES.map((s, i) => [s, i]));
   const STREAM_RAW_CQ = 0, STREAM_QSO = 10, STREAM_APRS = 11;
   const CAPS = {QRP: 0x01, POTA: 0x02, SOTA: 0x04, WIDE: 0x40};
-  const GEAR_1CW = {G0: 0, G1: 0, N1: 10, G2: 10, N2: 22, G3: 22, N3: 28, N0: 0, N1H: 28, N2H: 22, N4: 22, N5: 34, G4: 28, G5: 28, G6: 34, G7: 34};
+  const GEAR_1CW = {G0: 0, G1: 0, G1H: 0, N1: 10, G2: 10, N2: 22, G3: 22, N3: 28, N0: 0, N1H: 28, N2H: 22, N4: 22, N5: 34, G4: 28, G5: 28, G6: 34, G7: 34};
 
   const up = s => String(s == null ? "" : s).trim().toUpperCase();
   // Python's round(): halves go to the even neighbour.
@@ -132,6 +132,27 @@
   }
 
   // ── session (qso_cli.QsoSessionState) ─────────────────────────────────
+
+  // A plain-text exchange ("R 559, US-1234", "TU K7ABC 559 OR", "NT7S 579 W7O/WV-001") -> {rstRcvd, sig, sigInfo}
+  function parseText(text, myCall) {
+    const toks = up(text).split(/\s+/).map(t => t.replace(/^[,.;:!?]+|[,.;:!?]+$/g, "")).filter(Boolean);
+    const isRst = t => /^[1-5][1-9][1-9]$/.test(t || ""), base = c => up(c).split("-")[0], me = base(myCall);
+    const out = {rstRcvd: "599", sig: "", sigInfo: ""};
+    let i = 0;
+    for (; i < toks.length; i++) {
+      const t = toks[i];
+      if (isRst(t)) { out.rstRcvd = t; i++; break; }
+      if (/^(R|RR|TU|QSL|DE|FB|UR)$/.test(t)) {
+        // one call after TU / DE is whom or who, not a report
+        if ((t === "TU" || t === "DE") && /^[A-Z0-9/]{3,12}(-\d{1,2})?$/.test(toks[i + 1] || "") && !isRst(toks[i + 1])) i++;
+      } else if (!me || base(t) !== me) break;
+    }
+    for (const t of toks.slice(i)) {
+      out.sig = /^[A-Z0-9]{1,3}-\d{4,5}$/.test(t) ? "POTA" : /^[A-Z0-9]{1,4}\/[A-Z0-9]{2}-\d{3}$/.test(t) ? "SOTA" : "";
+      if (out.sig) { out.sigInfo = t; break; }
+    }
+    return out;
+  }
 
   class Session {
     constructor(o) {
@@ -250,7 +271,7 @@
       if (caller.qso) {
         if (caller.qso.exchange) rstRcvd = caller.qso.exchange.split(/\s+/)[0].slice(0, 10);
         if (caller.qso.ref) { sig = mySig || "POTA"; sigInfo = caller.qso.ref; }
-      }
+      } else if (caller.lastText) ({rstRcvd, sig, sigInfo} = parseText(caller.lastText, this.myCall));
       const submode = this.gear.startsWith("N") || this.gear === "G0" ? "OHF500" : "OHF2800";
       const freqHz = caller.rfFreqHz || (this.dialHz ? this.dialHz + caller.carrierHz : null);
       const rstSent = this.myExch ? this.myExch.split(/\s+/)[0] : "599";
@@ -263,5 +284,5 @@
   }
 
   return {STAGES, STREAM_RAW_CQ, STREAM_QSO, STREAM_APRS, CAPS, pyRound, gear1cwBytes, message, toCompact, fromCompact,
-    pack, unpack, formatHuman, freqToBand, adifRecord, ADIF_HEADER, aprsTnc2, Session};
+    pack, unpack, formatHuman, freqToBand, adifRecord, ADIF_HEADER, aprsTnc2, parseText, Session};
 }));

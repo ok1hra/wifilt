@@ -9,9 +9,8 @@ redundance) a spojení přizpůsobuje rychlost po stupních zvaných **gears** �
 nejodolnějším po ~10 kb/s na nejrychlejším. Nejsou žádné časové sloty a není potřeba seřizovat
 hodiny: vysílá se, kdykoli je kanál volný. Je bitově kompatibilní s open-hf-2800 v0.5.4-beta.1
 (commit `c1f4a3d`; v0.6 přidává majáky OHFD, které stránka jen přijímá; v0.6.1 přidává pět stupňů pro
-500 Hz, N0, N1H, N2H, N4 a N5, a krátké úzkopásmové potvrzení, které stránka přijímá i vysílá; má
-spojení z v0.6.1-beta.4 a projde zveřejněnými testovacími vektory v0.7.1-beta.2; v0.7 přidává široký
-stupeň G1H, který stránka jen přijímá, a nový obsah majáků OHFD) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
+500 Hz, N0, N1H, N2H, N4 a N5, a krátké úzkopásmové potvrzení, v0.7 široký stupeň G1H; stránka
+je přijímá i vysílá, má spojení z v0.7.1-beta.2 a projde zveřejněnými testovacími vektory této verze) a je vyzkoušený proti původnímu daemonu v Pythonu i proti `ohf-modemd`
 v Rustu, takže stanice WIFILT naváže spojení s oběma. Návrh
 autor popisuje v článku
 [Introducing open-hf-2800](https://nt7s.substack.com/p/introducing-open-hf-2800-an-open).
@@ -23,7 +22,7 @@ session rádia. Běží na ESP32 i na PC/RPi.
 
 | Gears | Šířka | Použití |
 |---|---|---|
-| **G1–G7** | 2,8 kHz (signál na dial +0,2…+2,8 kHz, střed 1500 Hz) | G1 odolné CQ/chat … G7 nejrychlejší spojení |
+| **G1–G7** | 2,8 kHz (signál na dial +0,2…+2,8 kHz, střed 1500 Hz) | G1 odolné CQ/chat … G7 nejrychlejší spojení. **G1H** (1200 b/s, mezi G1 a G2) spojení použije, když ho znají obě stanice (v0.7) |
 | **G0**, **N0–N5** | 500 Hz | beacony, Rapid QSO, úseky pásem bez širokých dat. Spojení použije N0, N1H, N2H, N4 a N5, jen když je znají obě stanice (v0.6.1), jinak N1–N3 |
 
 > **Kmitočtový plán:** mnoho datových úseků dovoluje nejvýš 2,7 kHz a některé ani to ne (30 m).
@@ -98,11 +97,11 @@ se navázalo samo. · **3** *To* je volající.
 
 1. Navažte spojení (výše).
 2. **FILES → Choose file → SEND FILE.** Průběh je ve výpisu vysílání a v CHAT.
-   SEND FILE je šedé, dokud protistanice nepotvrdí celý předchozí soubor.
+   Další soubory můžete posílat hned: čekají za ním a odejdou jeden po druhém.
 3. Protistanice uvidí soubor v FILES se ✓, když sedí SHA-256; kliknutím ho stáhne.
 4. Velké soubory chtějí dobrý signál: při G1 je to 600 b/s, při G4–G5 kolem 2–2,6 kb/s.
 5. **STOP** vedle průběhu zastaví odesílání, **STOP RECEIVING** pod soubory zastaví příchozí
-   soubor. Spojení zůstane a další soubor dorazí celý. Obě stanice potřebují open-hf-2800 v0.5.3
+   soubor; STOP zruší i čekající soubory. Spojení zůstane a další soubor dorazí celý. Obě stanice potřebují open-hf-2800 v0.5.3
    nebo novější (nebo tento WIFILT); vůči starší stanici tlačítka nejsou — pak DISCONNECT.
 
 ![Odesílání souboru](../img/ohf-guide-file.png)
@@ -239,6 +238,7 @@ Když je ke spojení připojen addon (například most pro poštovního klienta)
 1. **Call** — značka stanice, se kterou se spojit (doplní ji klik v HEARD).
 2. **Start gear** — `auto` nebo pevný první stupeň; dál se spojení přizpůsobuje samo.
 3. **CONNECT** — jeden obrat (CONNECT → CONN_ACK); během spojení se změní na **DISCONNECT**.
+   Krátký text, který ještě čeká (do 2048 B), se nejdřív doručí; když to do zhruba 15 s nevyjde, spojení skončí i tak.
 4. **ABORT** — okamžitě ukončí spojení na této straně, bez oznámení protistanici.
 5. **Stav** — stav, protistanice, stupeň a rychlost, kterou vysíláme, a u posledního přijatého
    burstu SNR, EVM, odchylka kmitočtu (CFO) a rozptyl zpoždění.
@@ -261,6 +261,7 @@ Když je ke spojení připojen addon (například most pro poštovního klienta)
    spojeni, jde přes spolehlivý chat spojení.
 3. **Message** — **Enter** odešle.
 4. **ACK** — požádá adresovanou stanici o jednorázové potvrzení (jen datagram na značku).
+   Bez odpovědi se datagram až dvakrát zopakuje, pak u řádku stojí `no ACK`.
 5. **SEND.**
 6. **Rychlé datagramy** — `CQ` (`CQ CQ DE <značka> <lokátor>`), `QRZ?`, `73` značce v *To*.
 7. **CLEAR.**

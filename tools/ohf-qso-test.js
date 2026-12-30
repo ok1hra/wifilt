@@ -80,5 +80,16 @@ check("the active station updates in place, not re-queued", s.active.snrDb === 9
 s.pick("AA1A");
 check("picking another puts the previous one back", s.active.callsign === "AA1A" && s.callers.map(c => c.callsign).join() === "BB2B");
 
+// v0.7.1-beta.2 (#135): the report and the park / summit out of a plain-text answer
+for (const [text, want] of [["559 OR US-1234", "559 POTA US-1234"], ["R 559, US-1234", "559 POTA US-1234"], ["TU K7ABC 559 OR", "559  "], ["OK1HRA 579 W7O/WV-001", "579 SOTA W7O/WV-001"],
+  ["OK1HRA-7 DE W7ABC UR 449", "449  "], ["TU 599", "599  "], ["73", "599  "], ["GM OM 559", "599  "], ["", "599  "]]) {
+  const r = Q.parseText(text, "OK1HRA-10");
+  check(`plain text "${text}"`, [r.rstRcvd, r.sig, r.sigInfo].join(" ") === want, JSON.stringify(r));
+}
+{
+  const c = {callsign: "W7ABC", snrDb: 5, carrierHz: 1500, lastText: "R 559, US-1234", qso: null};
+  check("plain text reaches the ADIF record", /<RST_RCVD:3>559/i.test(s.logEntry(c, "", new Date(0)).adif) && /US-1234/.test(s.logEntry(c, "", new Date(0)).adif), s.logEntry(c, "", new Date(0)).adif);
+}
+
 console.log(`${passed}/${passed + failed} checks passed`);
 process.exit(failed ? 1 : 0);

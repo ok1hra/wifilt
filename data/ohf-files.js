@@ -130,5 +130,33 @@
     } finally { this.reset(); }
   };
 
-  return {pack, peekHeader, Receiver, sha256Hex, baseName, STREAM: L.STREAM.FILE};
+  // The files going out: one is sent, the others wait behind it on the stream (link engine v0.6.1-beta.6,
+  // upstream #133). o: {engine(), say(text), sent(name, bytes), changed()}
+  function Sender(o) { this.o = o; this.list = []; }   // [{id, name, total}]
+  Sender.prototype.send = async function (f) {
+    const data = new Uint8Array(await f.arrayBuffer()), e = this.o.engine();
+    if (!e || e.state !== "CONNECTED") return;
+    const {bytes} = pack(f.name, data);
+    this.list.push({id: e.sendStreamTransfer(L.STREAM.FILE, bytes, {fin: true, urgent: false, compressible: true}).id, name: f.name, total: bytes.length});
+    this.o.sent(f.name, data.length);
+    this.o.changed();
+  };
+  Sender.prototype.done = function (id) {
+    const f = this.list.find(x => x.id === id);
+    this.list = this.list.filter(x => x !== f);
+    if (f) { this.o.say(`File ${f.name} delivered`); this.o.changed(); }
+  };
+  // an abort or the end of the link takes the waiting ones too
+  Sender.prototype.drop = function (why) {
+    if (this.list.length) this.o.say(`File ${this.list.map(f => f.name).join(", ")} not sent: ${why}`);
+    this.list = [];
+  };
+  Sender.prototype.text = function () {
+    const e = this.o.engine(), [f, ...rest] = this.list, st = f && e && e.streams.get(L.STREAM.FILE);
+    if (!st) return "";
+    const pct = st.txId === f.id ? Math.min(100, Math.round(100 * st.txAckedOffset / f.total)) : 0;
+    return `${f.name}: ${pct} % acknowledged` + (rest.length ? `, then ${rest.map(x => x.name).join(", ")}` : "");
+  };
+
+  return {pack, peekHeader, Receiver, Sender, sha256Hex, baseName, STREAM: L.STREAM.FILE};
 }));

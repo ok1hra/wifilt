@@ -23,11 +23,11 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
   // ── ACM unit behaviour (acm.py) ──
   {
     const acm = new K.Acm({initialGear: "G4"});
-    check("acm rec 15 dB", acm.recommendGearForSnr(15) === "G3");
-    // v0.5: EVM margin 4.0 dB (7.5 dB at >= 0.15 ms delay spread), Doppler caps G2/G3 at >= 8 dB
+    check("acm rec 15 dB", acm.recommendGearForSnr(15) === "G4");
+    // v0.6.2: EVM margin 4.0 dB (9.0 dB at >= 0.15 ms delay spread or below 0.992 coherence), Doppler caps G2/G3 at >= 8 dB
     check("acm rec EVM-limited", acm.recommendGearForSnr(30, -14) === "G4");
     check("acm rec EVM-limited, multipath margin", acm.recommendGearForSnr(30, -14, 0.5) === "G5");
-    check("acm rec Doppler cap", acm.recommendGearForSnr(30, null, 0, 0.8) === "G2" && acm.recommendGearForSnr(30, null, 0, 0.9) === "G3");
+    check("acm rec Doppler cap", acm.recommendGearForSnr(30, null, 0, 0.4) === "G2" && acm.recommendGearForSnr(13, null, 0, 0.8) === "G2" && acm.recommendGearForSnr(30, null, 0, 0.8) === "G3" && acm.recommendGearForSnr(30, null, 0, 0.9) === "G3");
     acm.updateFromFeedback({acked: false});
     check("acm first failure drops 2 from G4", acm.currentGear.gearId === "G2");
     acm.updateFromFeedback({acked: false});
@@ -61,7 +61,7 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     check("connect: same session id", a.engine.sessionId === b.engine.sessionId && a.engine.sessionId !== 0);
     check("connect: CONNECT then CONN_ACK", sim.log[0].ftype === "CONNECT" && sim.log[1].ftype === "CONN_ACK", sim.log.map(r => r.ftype));
     check("connect: CONNECT carries proto", sim.log[0].frame.meta.proto === "ohf2800-l2-v3.2");
-    check("connect: CONN_ACK rec_gear at 20 dB (EVM -20)", sim.log[1].frame.meta.rec_gear === "G4", sim.log[1].frame.meta);
+    check("connect: CONN_ACK rec_gear at 20 dB (EVM -20)", sim.log[1].frame.meta.rec_gear === "G5", sim.log[1].frame.meta);
     check("connect: peer caps known", b.engine.peerCapabilities.includes("chat"));
 
     a.engine.sendStreamData(L.STREAM.CHAT, te.encode("Ahoj Bryan, 73"), {urgent: true});
@@ -94,18 +94,18 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     await sim.run(60, () => streamBytes(b, L.STREAM.FILE).fin);
     check("second file on same stream", eq(streamBytes(b, L.STREAM.FILE).bytes, file2) && streamBytes(b, L.STREAM.FILE).parts[0].off === 0);
 
-    // a transfer put behind one not yet ACKed was ACKed and dropped by the peer: refused now
-    b.events.streamData.length = 0;
-    a.engine.sendStreamData(L.STREAM.FILE, file2, {fin: true});
-    let refused = "";
-    try { a.engine.sendStreamData(L.STREAM.FILE, file, {fin: true}); } catch (e) { refused = e.message; }
-    check("a file behind an unacknowledged one is refused", /not acknowledged/.test(refused), refused);
-    await sim.run(60, () => a.engine.streamTxUnackedBytes(L.STREAM.FILE) === 0);
-    check("the first one is whole", eq(streamBytes(b, L.STREAM.FILE).bytes, file2));
-    b.events.streamData.length = 0;
-    a.engine.sendStreamData(L.STREAM.FILE, file, {fin: true});
-    await sim.run(400, () => streamBytes(b, L.STREAM.FILE).fin);
-    check("once acknowledged, the next file goes whole", eq(streamBytes(b, L.STREAM.FILE).bytes, file));
+    // v0.6.1-beta.6 (#133): files put one behind another go each on its own epoch, whole and in order
+    b.events.streamData.length = 0; a.events.txDone.length = 0;
+    const ids = [file2, file, file2].map(f => a.engine.sendStreamTransfer(L.STREAM.FILE, f, {fin: true}).id);
+    check("queued files: counted as not acknowledged yet", a.engine.streamTxUnackedBytes(L.STREAM.FILE) === 2 * file2.length + file.length, a.engine.streamTxUnackedBytes(L.STREAM.FILE));
+    await sim.run(400, () => a.engine.streamTxUnackedBytes(L.STREAM.FILE) === 0);
+    const cuts = [], all = streamBytes(b, L.STREAM.FILE);
+    all.parts.reduce((n, p) => { if (p.off === 0) cuts.push(n); return n + p.chunk.length; }, 0);
+    check("queued files: three whole files, each from offset 0", cuts.join() === [0, file2.length, file2.length + file.length].join() &&
+      eq(all.bytes, Uint8Array.from([...file2, ...file, ...file2])) && all.parts.filter(p => p.fin).length === 3, [cuts, all.bytes.length]);
+    check("queued files: each one's end is told once, in order", new Set(ids).size === 3 && a.events.txDone.map(d => d.id).join() === ids.join() &&
+      a.events.txDone.map(d => d.bytes).join() === [file2.length, file.length, file2.length].join(), [ids, a.events.txDone]);
+    check("queued files: idle after the last", a.engine.isTxIdle());
 
     a.engine.disconnect();
     await sim.run(30, () => a.engine.state === "IDLE" && b.engine.state === "IDLE");
@@ -354,8 +354,8 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
       check("short-sack: overheard, logged, nothing answered", e.framesRx === before && !e.pendingControl.length && st.events.trace.some(m => /SHORT_SACK overheard/.test(m)),
         st.events.trace.slice(-2));
       e.handleRx(rxOf(k5po(L.FT.SACK, 400, {streamId: 0, flags: L.makeFlags({narrow: true}), meta: {ackSeq: 1, ok: true, recGear: "N2H"}})));
-      check("short-sack: a Phase B rec gear is known, a wide ladder holds its gear", !st.events.trace.some(m => /unparseable/.test(m)) && !e.acm.narrowOnly &&
-        !["N2H", "N3"].includes(e.acm.currentGear.gearId), st.events.trace.slice(-2));
+      check("short-sack: a Phase B rec gear of our session proves 500 Hz (#134)", !st.events.trace.some(m => /unparseable/.test(m)) && e.narrowOnly && e.acm.narrowOnly && e.peerNarrowV2 &&
+        e.controlGear === "N1", st.events.trace.slice(-2));
     }
     // v0.6.0-beta.3 (#93, test_abort_retries_defer_while_in_flight_is_active_pr93): no abort re-send
     // while a frame is in flight, on schedule again once it clears
@@ -787,7 +787,7 @@ const {Sim, joined, streamBytes, eq, pseudo, connectPair} = require(path.join(__
     ev.length = 0;
     e.handleRx(burst(mk(L.FT.CONN_ACK, "HB9AK-1", "HB9BRJ", 16363, 0x2345, {flags: L.FLAG.FIN | L.FLAG.URGENT, meta: {comp: ["zlib"], caps: ["winlink"], snr: 19, rec_gear: "G5"}}), "G1", "HB9AK-1"));
     check("#110: the late CONN_ACK fills in caps, bridge and gear, no second CONNECTED", e.connAckReceived && e.peerWideN1Bridge && e.peerCapabilities.join() === "winlink,stream_abort" &&
-      e.acm.currentGear.gearId === "G4" && !ev.length, [e.acm.currentGear.gearId, e.peerCapabilities, ev]);
+      e.acm.currentGear.gearId === "G5" && !ev.length, [e.acm.currentGear.gearId, e.peerCapabilities, ev]);
     e.abort(); e.connect("HB9AK-1"); e.sessionId = 0x5678;
     e.handleRx(data(5, 0x5678, "epoch 1", L.makeFlags({txEpoch: 1})));
     check("#110: a wide DATA on epoch 1 (flag 0x80) stays wide", e.state === "CONNECTED" && !e.narrowOnly);

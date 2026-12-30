@@ -422,6 +422,7 @@
     },
     isRxActive: () => Boolean(state.rxStats.busy),
     isBurstActive: () => Boolean(state.rxStats.active),
+    isBurstActiveNear: (hz, narrow) => (state.rxStats.activeBursts || []).some(b => Math.abs(b.carrierHz - hz) < (b.narrow ? 250 : 1250) + (narrow ? 250 : 1250)),
     isChannelBusy: () => Boolean(state.rxStats.channelBusy),
     dialHz: () => (state.radio.connected && state.radio.frequency ? state.radio.frequency : null),
     notifyPeerFrameDecoded: () => receiver.busyControl("clearHang"),
@@ -435,7 +436,9 @@
     isTxActive: () => ohfTx.busy(),
     // upstream's sound-card backend values (rig_io): the peer's radio needs time to fall back to RX
     rxTurnaroundGuardSec: () => 0.68,
-    postSackYieldSec: () => 1.8,
+    postSackYieldSec: () => 3.3,   // upstream's 1.8 + the network: its next burst is heard that late
+    connectRetryExtraSec: () => 0.8,   // our TX buffer and the network, there and back
+    ackExtraSec: narrow => (narrow ? 1.5 : 0),   // on the air 2026-12-30: a Short-SACK is recognised up to ~4.5 s after our burst
   };
 
   // Call a station with this page's connect gear and slot. Returns "" or why not.
@@ -522,7 +525,8 @@
       render();
     };
     on.dgramRx = e => onDgram(e);
-    on.dgramAck = e => { const m = chatBySeq.get("d" + e.ackSeq); if (m) { m.status = e.ok ? `ACK ${e.snrDb != null ? e.snrDb + " dB" : ""}` : "NAK"; renderChat(); } };
+    on.dgramAck = e => { const m = chatBySeq.get("d" + e.ackSeq); if (m) { if (e.ok) m.status = `ACK ${e.snrDb != null ? e.snrDb + " dB" : ""}`; else if (!m.failed) { m.status = "no ACK"; m.failed = true; } renderChat(); } };
+    on.streamTxDone = (sid, id) => { if (sid === STREAM.FILE) fileTx.done(id); };
     on.txItem = rec => {
       if (!/^DGRAM/.test(rec.itemKind)) return;
       const m = chatBySeq.get("d" + rec.seq);
@@ -546,16 +550,11 @@
   function applyEngineSettings() {
     if (!engine) return;
     // before a width change: going wide builds the ACM from engine.init (upstream #90)
-    engine.init.maxGear = settings.maxGear;
+    engine.setMaxGear(settings.maxGear);
     if (settings.narrowOnly !== engine.baseNarrowOnly || settings.narrowOnly !== engine.narrowLocked) {
       engine.narrowLocked = false;
       engine.setNarrowOnly(settings.narrowOnly);
       engine.setNarrowLocked(settings.narrowOnly);
-    }
-    if (!settings.narrowOnly) {
-      const acm = engine.acm;
-      if (!acm.narrowOnly) acm.maxIdx = Math.min(acm.ladder.length - 1, acm.indexMap[settings.maxGear]);
-      if (acm.currentIdx > acm.maxIdx) acm.currentIdx = acm.maxIdx;
     }
     engine.txExpireSec = OhfLink.Engine.normalizeTxExpire(settings.txExpireS);
     engine.setMonitorDgrams(settings.monitorDgrams);
@@ -646,7 +645,7 @@
     if (sid !== STREAM.FILE) return;
     const peer = engine && engine.peerAddr ? OhfL2.formatAddress(engine.peerAddr) : "peer";
     if (side === "rx") fileRx.abort(by === "peer" ? `aborted by ${peer}` : "aborted here", peer);
-    else if (fileTx) { chatSys(`File ${fileTx.name} not sent: ${by === "peer" ? "aborted by " + peer : "aborted here"}`); fileTx = null; }
+    else fileTx.drop(by === "peer" ? "aborted by " + peer : "aborted here");
     renderFiles();
   }
   function stopFile(side) {
@@ -703,7 +702,7 @@
         const gear = settings.narrowOnly && !OhfLink.isNarrowGear(settings.dgramGear) ? "G0" : settings.dgramGear;
         const ackReq = Boolean(opts.ackReq != null ? opts.ackReq : (dom.ohfChatAck.checked && to !== "CQ"));
         const sid = opts.streamId != null ? opts.streamId : STREAM.RAW_CQ;
-        const seq = engine.sendDatagram(to, te.encode(text), {gearId: gear, streamId: sid, ackReq, carrierHz: settings.slotHz});
+        const seq = engine.sendDatagram(to, te.encode(text), {gearId: gear, streamId: sid, ackReq, maxRetries: 2, carrierHz: settings.slotHz});
         const m = chatPush({kind: "tx", to, text, meta: `${gear}${OhfLink.isNarrowGear(gear) ? "@" + settings.slotHz : ""}${sid !== STREAM.RAW_CQ ? " QSO" : ""}`, status: "queued", ackReq});
         chatBySeq.set("d" + seq, m);
       }
@@ -991,36 +990,21 @@
     }
     renderFiles();
   });
-  let fileTx = null;   // {name, total, startAcked}
-
-  async function sendFile() {
+  const fileTx = new OhfFiles.Sender({engine: () => engine, say: chatSys, changed: () => renderFiles(),
+    sent: (name, n) => chatPush({kind: "tx", to: OhfL2.formatAddress(engine.peerAddr), text: `file ${name} (${n} B)`, meta: "link"})});
+  function sendFile() {
     const f = dom.ohfFileInput.files && dom.ohfFileInput.files[0];
-    if (!f || !engine || engine.state !== "CONNECTED") return;
-    const data = new Uint8Array(await f.arrayBuffer());
-    const packed = OhfFiles.pack(f.name, data);
-    const st = engine.streams.get(STREAM.FILE);
-    const base = st ? st.txOffset + st.txBuf.length : 0;
-    engine.sendStreamData(STREAM.FILE, packed.bytes, {fin: true, urgent: false, compressible: true});
-    const st2 = engine.streams.get(STREAM.FILE);
-    fileTx = {name: f.name, total: packed.bytes.length, end: st2.txOffset + st2.txBuf.length, start: st2.txOffset + st2.txBuf.length - packed.bytes.length};
-    if (base > fileTx.start) fileTx.start = 0;
-    chatPush({kind: "tx", to: OhfL2.formatAddress(engine.peerAddr), text: `file ${f.name} (${data.length} B)`, meta: "link"});
-    renderFiles();
+    if (f) fileTx.send(f).catch(error => chatSys(`File not sent: ${error.message || error}`));
   }
 
   function renderFiles() {
     const linked = engine && engine.state === "CONNECTED";
-    dom.ohfFileSend.disabled = !linked || engine.streamTxUnackedBytes(STREAM.FILE) > 0 || !(dom.ohfFileInput.files && dom.ohfFileInput.files.length);
-    if (fileTx && engine) {
-      const st = engine.streams.get(STREAM.FILE);
-      const acked = st ? Math.max(0, st.txAckedOffset - fileTx.start) : 0;
-      const pct = Math.min(100, Math.round(100 * acked / fileTx.total));
-      dom.ohfFileTx.textContent = `${fileTx.name}: ${pct} % acknowledged`;
-      if (pct >= 100) fileTx = null;
-    } else dom.ohfFileTx.textContent = "";
+    dom.ohfFileSend.disabled = !linked || !(dom.ohfFileInput.files && dom.ohfFileInput.files.length);
+    if (!linked) fileTx.drop("the link is down");
+    dom.ohfFileTx.textContent = fileTx.text();
     // stopping a transfer keeps the link: only towards a peer that understands it (v0.5.3+)
     const canStop = Boolean(linked && engine.peerCanAbort());
-    dom.ohfFileTxStop.hidden = !(fileTx && canStop);
+    dom.ohfFileTxStop.hidden = !(fileTx.list.length && canStop);
     dom.ohfFileRxStop.hidden = !(fileRxCurrent && canStop);
     const rows = [];
     if (fileRxCurrent) rows.push(`<div class="item">⇣ ${escapeHtml(fileRxCurrent.name)} <progress max="${fileRxCurrent.size || 1}" value="${fileRxCurrent.received}"></progress> ${fileRxCurrent.received}/${fileRxCurrent.size} B from ${escapeHtml(fileRxCurrent.from || "")}</div>`);
@@ -1393,7 +1377,7 @@
     dom.ohfQsoAdif.addEventListener("click", event => { event.stopPropagation(); downloadAdif(); });
 
     dom.ohfFileInput.addEventListener("change", renderFiles);
-    dom.ohfFileSend.addEventListener("click", () => { sendFile().catch(error => chatSys(`File not sent: ${error.message || error}`)); });
+    dom.ohfFileSend.addEventListener("click", sendFile);
     dom.ohfFileTxStop.addEventListener("click", () => stopFile("tx"));
     dom.ohfFileRxStop.addEventListener("click", () => stopFile("rx"));
 
