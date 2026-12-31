@@ -10,6 +10,7 @@
 //                   quit                                stop cleanly
 //   wifilt -> app   @READY <http> <dxc> <audio>         the ports really bound
 //                   @ERROR <text>                       a listener failed
+//                   @RADIO <tx> <linked> <model>        on every change, 0 or 1
 //
 // After ESP.restart() the process has forgotten the network, so the app sends
 // "net" again after every @READY. End of file on stdin means the app is gone:

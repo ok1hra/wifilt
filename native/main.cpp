@@ -323,6 +323,10 @@ bool parseArguments(int argc, char **argv, uint16_t *port) {
 
 }  // namespace
 
+#if defined(__ANDROID__)
+void wifiltAndroidReportRadio();   // wifilt.ino
+#endif
+
 uint16_t nativeHomeHttpPort() { return g_homeHttpPort; }
 const char *nativeAssetReportJson() { return g_assetReportJson.c_str(); }
 
@@ -398,6 +402,9 @@ int main(int argc, char **argv) {
   while (!g_stopRequested) {
     const auto started = std::chrono::steady_clock::now();
     loop();
+#if defined(__ANDROID__)
+    wifiltAndroidReportRadio();
+#endif
     const auto elapsed = std::chrono::steady_clock::now() - started;
     if (elapsed < minimumPass) std::this_thread::sleep_for(minimumPass - elapsed);
   }

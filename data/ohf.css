@@ -11,6 +11,8 @@
 .ohf-link-row .rtty-tx-field input { width: 12ch; }
 .ohf-link-actions { align-items: center; }
 .ohf-constellation { flex: none; width: 180px; height: 180px; border: 1px solid var(--line); border-radius: 6px; background: #071311; }
+/* Three buttons beside the frequency are one too many for a phone. */
+@media (max-width: 560px) { .radio-bar { flex-wrap: wrap; } .radio-bar .trx-control { flex-basis: 40%; } }
 @media (max-width: 640px) { .ohf-link { flex-direction: column; } .ohf-constellation { align-self: center; } }
 
 .ohf-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; }

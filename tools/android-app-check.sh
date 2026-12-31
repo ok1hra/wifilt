@@ -7,6 +7,7 @@
 #
 #   android/gradlew -p android assembleDebug -Pabis=arm64-v8a,x86_64
 #   tools/android-app-check.sh [serial]          default emulator-5554
+#   PART=pages tools/android-app-check.sh     files, log backup, Back, crashes
 #
 # ONLY an emulator: it wipes the debug app's data.
 
@@ -41,13 +42,14 @@ P
 
 adb install -r -t "$APK" | tail -1
 adb shell pm clear $APP >/dev/null
+adb shell pm clear com.google.android.documentsui >/dev/null    # it remembers the last folder
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
 for f in eeprom.bin radio-config.json; do
   adb push -q "$WORK/$f" "/data/local/tmp/$f" >/dev/null
   adb shell "run-as $APP sh -c 'mkdir -p files/config && cp /data/local/tmp/$f files/config/$f'"
 done
-python3 "$ROOT/tools/icom-lan-fake-radio.py" --ip 127.0.0.1 --mode 0x01 --antenna 7035920:200000 --seconds 400 > "$WORK/radio.log" 2>&1 &
+python3 "$ROOT/tools/icom-lan-fake-radio.py" --ip 127.0.0.1 --mode 0x01 --antenna 7035920:200000 $([[ "${PART:-}" == pages ]] && echo --lose-tx-off 1) --seconds 400 > "$WORK/radio.log" 2>&1 &
 FAKE_PID=$!
 adb logcat -c
 adb logcat -v time -s wifilt > "$WORK/app.log" 2>&1 &

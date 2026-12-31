@@ -18,7 +18,10 @@ import java.util.zip.ZipInputStream
  * Its standard input is the leash: when this process dies the pipe closes, and
  * the server logs the radio out and exits.
  */
-class Server(private val context: Context, private val listener: (State) -> Unit) {
+class Server(private val context: Context, private val listener: (State) -> Unit,
+             private val radio: (Radio) -> Unit) {
+    data class Radio(val tx: Boolean = false, val linked: Boolean = false, val model: String = "")
+
     sealed interface State {
         data object Starting : State
         data object Ready : State
@@ -74,9 +77,13 @@ class Server(private val context: Context, private val listener: (State) -> Unit
             Log.i(TAG, line)
             when {
                 line.startsWith("@READY") -> { send(netLine); post(State.Ready) }
+                line.startsWith("@RADIO ") -> line.split(" ", limit = 4).let {
+                    main.post { radio(Radio(it[1] == "1", it[2] == "1", it.getOrElse(3) { "" }.trim())) }
+                }
                 line.startsWith("@ERROR ") -> { lastError = line.substring(7); send("quit") }
             }
         }
+        main.post { radio(Radio()) }
         return p.waitFor()
     }
 

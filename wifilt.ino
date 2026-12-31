@@ -932,6 +932,7 @@ int incomingByte = 0;   // for incoming serial data
   bool     audioTxKeyed = false;       // M3: PTT keyed for browser-sourced TX audio
   bool     audioPttOffPending = false; // desired OFF not yet submitted to healthy CI-V
   uint32_t audioPttRetryAt = 0;
+  uint8_t  audioPttOffRepeats = 0;     // OFF submitted, the radio still says TX
   uint32_t audioTxLastMs = 0;          // last TX audio/keep-alive — dead-man un-key timer
   uint32_t audioStreamId = 0;          // changes for every WebSocket media epoch
   uint32_t audioRxSequence = 0;
@@ -6814,6 +6815,21 @@ void setupWebServer(void){
 bool radioLinkUp(){
   return radioSlotConnected(0);
 }
+
+#if defined(__ANDROID__)
+// "@RADIO <tx> <linked> <model>" for the app: its notification, and the question
+// before a page is left in mid-transmission. Called every loop, prints changes.
+void wifiltAndroidReportRadio(){
+  static int8_t shown = -1;
+  static String shownModel;
+  const bool linked = radioLinkUp();
+  const int8_t now = (linked ? 2 : 0) | (linked && stateTx ? 1 : 0);
+  if(now == shown && radioSlots[0].model == shownModel) return;
+  shown = now;
+  shownModel = radioSlots[0].model;
+  printf("@RADIO %d %d %s\n", now & 1, now >> 1, shownModel.c_str());
+}
+#endif
 
 // Everything that keys, tunes or polls the operator's primary radio goes here;
 // it is TRX1 by definition. /cmd is the one caller that may address a different
@@ -13201,7 +13217,7 @@ void audioPttOn(){
   uint8_t f[] = {0x1C, 0x00, 0x01};          // TX ON (same CI-V as CAT-page PTT)
   bool ok = lanRadioSendPriorityCommand(f, 3, IcomLanClient::CIV_CONTROL);
   audioTxKeyed = ok; audioTxLastMs = millis();
-  if(ok){ rtcPttWasKeyed = 1; audioPttOffPending = false; }
+  if(ok){ rtcPttWasKeyed = 1; audioPttOffPending = false; audioPttOffRepeats = 0; }
   Serial.print("AUD | PTT ON (TX audio) sendCommand="); Serial.println(ok ? "ok" : "FAIL");
 }
 void audioPttOff(){
@@ -13212,8 +13228,8 @@ void audioPttOff(){
   // Failed submission means the radio may still be keyed. Preserve both the
   // RTC evidence and a live retry until the CI-V Interface is healthy again.
   audioPttOffPending = !ok;
-  audioPttRetryAt = millis() + 250;
-  if(ok) rtcPttWasKeyed = 0;
+  audioPttRetryAt = millis() + (ok ? 2000 : 250);   // TX is polled: RX may be seen 1.5 s late
+  if(ok){ rtcPttWasKeyed = 0; audioPttOffRepeats = 20; }
   Serial.print("AUD | PTT OFF sendCommand="); Serial.println(ok ? "ok" : "FAIL (pending reconnect)");
 }
 
@@ -13243,8 +13259,19 @@ void audioPttSafetyOnLink(){
 }
 
 void audioPttSafetyRetryTick(){
-  if(!audioPttOffPending || (int32_t)(millis() - audioPttRetryAt) < 0) return;
-  audioPttOff();
+  if((int32_t)(millis() - audioPttRetryAt) < 0) return;
+  if(audioPttOffPending){ audioPttOff(); return; }
+  if(!audioPttOffRepeats) return;
+  // Submitted is not arrived: WiFi can go in that very moment and be back before
+  // the session is given up. So ask what the radio itself reports. RX once, and
+  // it is over -- a TX seen later is the operator's own.
+  if(!(lanRadioSlotIndex() == 0 ? stateTx : lanRadioSnap.tx)){ audioPttOffRepeats = 0; return; }
+  audioPttOffRepeats--;
+  audioPttRetryAt = millis() + 1000;
+  if(!lanRadioConnected()) return;             // the link-up sends its own
+  uint8_t f[] = {0x1C, 0x00, 0x00};
+  bool ok = lanRadioSendPriorityCommand(f, 3, IcomLanClient::CIV_SAFETY);
+  Serial.print("AUD | radio still in TX, PTT OFF repeated sendCommand="); Serial.println(ok ? "ok" : "FAIL");
 }
 
 static void aud1TxResetState(Aud1TxState next = AUD1_TX_IDLE){

@@ -37,6 +37,8 @@ android {
     sourceSets["main"].assets.directories.add("$projectDir/build/server/assets")
 }
 
+dependencies { implementation("androidx.webkit:webkit:1.15.0") }
+
 // x86_64 is only for the emulator: -Pabis=arm64-v8a,x86_64
 val abis = (findProperty("abis") as String? ?: "arm64-v8a").split(",")
 val native = File(repo, "native")

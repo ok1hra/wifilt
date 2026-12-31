@@ -1938,6 +1938,16 @@ body {
 .kbd-open .log-global-search-label,
 .kbd-open #btnPrevEx { display: none; }
 
+/* A phone held upright: the same row wraps with the keyboard closed too, or the
+   exchange and half of the buttons are beyond the right edge. */
+@media (max-width: 700px) {
+  .log-statusbar,
+  .log-input-row,
+  .log-btn-bar        { flex-wrap: wrap; row-gap: 6px; }
+  .log-btn-group      { flex-wrap: wrap; }
+  .log-az-indicator   { display: none; }
+}
+
 /* ── Modals behave with the on-screen keyboard ─────────────────────────────*/
 .lm-box {
   max-height: 90dvh;

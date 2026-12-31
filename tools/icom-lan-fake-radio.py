@@ -328,6 +328,7 @@ class CivChannel(Channel):
         self.display = ({0x36: b"\x01\x28", 0x37: b"\x01", 0x38: b"\x04", 0x39: b"\x00"}
                         if civ_addr == 0xA4 else {})
         self.seq_b = 0
+        self.lose_tx_off = 0                 # --lose-tx-off
         self.antenna = None                  # --antenna: (resonance Hz, half-width Hz)
         self.switches = {}                   # split, TX, tuner, dTX (only with --antenna)
         self.levels = {}                     # 14 xx sub-command -> 2 BCD bytes
@@ -500,6 +501,11 @@ class CivChannel(Channel):
             # split, TX state, tuner, dTX: kept (--antenna, the SWR measurement)
             key = bytes([cmd]) + (b"" if cmd == 0x0F else body[:1])
             value = body if cmd == 0x0F else body[1:]
+            if (key == b"\x1C\x00" and value == b"\x00" and self.switches.get(key)
+                    and self.lose_tx_off > 0):
+                self.lose_tx_off -= 1        # as if WiFi had swallowed it
+                self.log("-- TX OFF lost")
+                return
             if value:
                 self.switches[key] = value[0]
                 if key == b"\x1C\x00":
@@ -728,6 +734,8 @@ def main():
     parser.add_argument("--antenna", default=None,
                         help='"<Hz>:<Hz>" resonance and the half-width of SWR < 1.5: Po and SWR '
                              'meters, tuner ON, split ON, RF power 78 %% (tools/swr-native-check.sh)')
+    parser.add_argument("--lose-tx-off", type=int, default=0,
+                        help="with --antenna: ignore this many TX OFF commands while keyed")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
 
@@ -737,6 +745,7 @@ def main():
         civ = CivChannel(args.ip, args.verbose, args.civ, args.freq, args.mode,
                          args.data, args.mode_file)
         if args.antenna:
+            civ.lose_tx_off = args.lose_tx_off
             civ.antenna = tuple(int(v) for v in args.antenna.split(":"))
             civ.switches = {b"\x1C\x01": 1, b"\x0F": 1, b"\x21\x02": 1}
             civ.levels[0x0A] = b"\x02\x00"

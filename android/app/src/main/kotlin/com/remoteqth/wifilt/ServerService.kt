@@ -26,13 +26,14 @@ import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
 import java.net.Inet4Address
+import kotlin.system.exitProcess
 
 /**
  * Keeps the server, the WiFi and the processor awake while WIFILT is in use.
  *
  * Runs in its own process (see the manifest) and watches the one with the pages:
  * when that dies, there is nobody at the controls, so the radio is let go.
- * Messages: [MSG_HELLO] from the activity, [MSG_STATE] and [MSG_QUIT] to it.
+ * Messages: [MSG_HELLO] from the activity, [MSG_STATE], [MSG_RADIO] and [MSG_QUIT] to it.
  */
 class ServerService : Service() {
     private lateinit var server: Server
@@ -46,15 +47,22 @@ class ServerService : Service() {
     private var state: Server.State = Server.State.Starting
     private var client: Messenger? = null
     private var ending = false
+    private var ended = false
+    private var wantedAgain = false
+    private var radio = Server.Radio()
 
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { m ->
-        if (m.what == MSG_HELLO) {
+        // Opened again during the goodbye: the activity starts a new service as soon
+        // as this process is gone, see its onServiceDisconnected.
+        if (m.what == MSG_HELLO && ending) { wantedAgain = true; if (ended) exitProcess(0) }
+        else if (m.what == MSG_HELLO) {
             val c = m.replyTo
             client = c
             holdPages()
             runCatching { c.binder.linkToDeath({ main.post { if (client === c) shutDown() } }, 0) }
                 .onFailure { shutDown() }
             tellState()
+            tellRadio()
         }
         true
     })
@@ -74,10 +82,16 @@ class ServerService : Service() {
         is Server.State.Failed -> "failed ${s.why}"
     })
 
+    private fun tellRadio() = tell(MSG_RADIO, "${if (radio.tx) 1 else 0}${if (radio.linked) 1 else 0}")
+
     override fun onCreate() {
         super.onCreate()
         startInForeground()
-        server = Server(applicationContext) { state = it; tellState() }
+        server = Server(applicationContext, { state = it; tellState() }) {
+            radio = it
+            tellRadio()
+            if (!ending) getSystemService(NotificationManager::class.java).notify(1, note())
+        }
         holdAwake()
         followWifi()
         server.start()
@@ -99,6 +113,8 @@ class ServerService : Service() {
         releasePages()              // first, or Android would start them again
         tell(MSG_QUIT)
         server.stop {
+            ended = true        // yet still here for as long as an activity is bound
+            if (wantedAgain) exitProcess(0)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -135,20 +151,26 @@ class ServerService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "WIFILT is running", NotificationManager.IMPORTANCE_LOW))
+        val note = note()
+        if (Build.VERSION.SDK_INT >= 29)
+            startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        else startForeground(1, note)
+    }
+
+    private fun note(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1,
             Intent(this, ServerService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val note = Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_wave)
-            .setContentTitle("WIFILT is running")
-            .setContentText("Connected to the radio while the app is open")
+            .setContentTitle("WIFILT")
+            .setContentText(radio.model.ifEmpty { "Radio" } +
+                if (!radio.linked) ": not connected" else if (radio.tx) ": TX" else ": RX")
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop TX and quit", stop).build())
             .build()
-        if (Build.VERSION.SDK_INT >= 29)
-            startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        else startForeground(1, note)
     }
 
     @Suppress("DEPRECATION")
@@ -201,6 +223,7 @@ class ServerService : Service() {
         const val MSG_HELLO = 1
         const val MSG_STATE = 2
         const val MSG_QUIT = 3
+        const val MSG_RADIO = 4
         fun start(context: Context) {
             context.startForegroundService(Intent(context, ServerService::class.java))
         }
