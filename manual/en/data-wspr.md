@@ -135,7 +135,8 @@ arrived. On a slow phone switch on *Quick mode*.
    (`JO70FD` → `JO70`).
 3. **Power** — what the radio reports → what you want (legal WSPR levels from the radio's 1 %
    step up to 10 W; default 1 %). A mismatch is highlighted but does not block. 4. **SET** —
-   write it to the radio (also re-applied on page load, never mid-frame).
+   write it to the radio (a level you chose is also re-applied on page load, never mid-frame).
+   Until you choose one, opening the page leaves the radio alone; START and TX TUNE set the 1 %.
 5. **TX audio gain** — 0.1–0.8, shared with JS8; 6. **Calibration** — the automatic measurement
    (**transmits**).
 7. **Enable radio TX** — the same master switch and pledge as on JS8.

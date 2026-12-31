@@ -134,8 +134,9 @@ telefonu zapněte *Quick mode*.
 
 1. **My callsign**, 2. **My locator** — ze SETUP; WSPR posílá 4 znaky lokátoru (`JO70FD` → `JO70`).
 3. **Power** — co hlásí rádio → co chcete (legální úrovně WSPR od 1% kroku rádia do 10 W; výchozí
-   1 %). Nesoulad se zvýrazní, ale neblokuje. 4. **SET** — zapíše do rádia (znovu i při otevření
-   stránky, nikdy uprostřed rámce).
+   1 %). Nesoulad se zvýrazní, ale neblokuje. 4. **SET** — zapíše do rádia (vámi zvolenou
+   úroveň znovu i při otevření stránky, nikdy uprostřed rámce). Dokud žádnou nezvolíte, otevření
+   stránky výkon rádia nemění; 1 % nastaví až START a TX TUNE.
 5. **TX audio gain** — 0,1–0,8, sdíleno s JS8; 6. **Kalibrace** — automatické měření (**vysílá**).
 7. **Enable radio TX** — stejný hlavní vypínač a slib jako u JS8.
 8. **Příjem** — *Subtract decoded signals* (zap), *Deeper candidate search*, *Wide window ±150 Hz*,

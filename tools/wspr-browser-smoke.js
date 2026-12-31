@@ -544,8 +544,8 @@ function finish(result) {
                        .map(command => command.frequency).join(",") || "no setFrequency"]);
   checks.push(["switched to USB-D via civ.raw",
                commands.some(c => c.type === "civ.raw" && String(c.data).startsWith("260001")), ""]);
-  // Not `find`: the page writes power by itself on load and after a reconnect
-  // now, so the FIRST 140A is the automation's 1 % and the operator's SET is
+  // Not `find`: the page writes power by itself after the first choice and after a
+  // reconnect, so the FIRST 140A is the automation's 1 % and the operator's SET is
   // somewhere behind it. 37 dBm on a 10 W IC-705 is 5.01 W = 50.1 % = level 128
   // = BCD 01 28.
   const powerWrites = commands.filter(c => c.type === "civ.raw" &&
@@ -1096,10 +1096,32 @@ addEventListener("unhandledrejection", event => {
           /\\b1\\s*%\\s*$/.test($("powerDbm").options[0].textContent),
           [...$("powerDbm").options].map(option => option.textContent).join(" | "));
 
-    // The fixture parks the radio at 128/255 = 50 % = 5 W. Opening the page is
-    // now itself a write: the target has to reach the radio without anyone
-    // pressing SET, which is the whole point of the change.
-    check("opening the page applies the target to the radio",
+    // The fixture parks the radio at 128/255 = 50 % = 5 W, and nobody has chosen
+    // a level yet: opening the page must leave the radio where it is.
+    await sleep(1500);
+    check("opening the page does not touch the radio's power",
+          !(await commandsSeen()).some(command => command.type === "civ.raw" &&
+            String(command.data).startsWith("140A")) && globalThis.__wspr.state.radio.rfPower === 128,
+          JSON.stringify(await commandsSeen()));
+    check("and says what START and TUNE would set",
+          !$("powerMismatch").hidden && $("powerMismatch").textContent.includes("START and TUNE would set 20 dBm"),
+          $("powerMismatch").textContent);
+    // TUNE and START put the proposal on the radio first, or do not key at all.
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (url, options) => options && String(options.body).includes("140A0003")
+      ? Promise.reject(new Error("refused by the test")) : realFetch(url, options);
+    $("tuneButton").click();
+    await sleep(700);
+    check("TUNE does not key when the radio did not take the proposed power",
+          globalThis.__wspr.state.beacon === "stopped" && globalThis.__wspr.state.radio.rfPower === 128 &&
+          globalThis.__wspr.state.lastError.includes("refused by the test"),
+          globalThis.__wspr.state.beacon + " / " + globalThis.__wspr.state.lastError);
+    globalThis.fetch = realFetch;
+    // The first choice is what the write owed since the page opened waited for.
+    // (set() is declared further down.)
+    $("powerDbm").value = "20";
+    $("powerDbm").dispatchEvent(new Event("change"));
+    check("choosing a level writes it",
           await wait(async () => (await commandsSeen()).some(
             command => command.type === "civ.raw" && command.data === "140A0003"), 8000),
           JSON.stringify(await commandsSeen()));
@@ -1484,6 +1506,32 @@ addEventListener("unhandledrejection", event => {
     check("stopping the tune disarms the watchdog clock too",
           globalThis.__wspr.state.tuneEndsAtMs === 0 && $("slotTimer").hidden,
           String(globalThis.__wspr.state.tuneEndsAtMs));
+
+    // A station that has never chosen a level, with the radio on 50 %: START and
+    // TUNE both put the proposed 1 % on it before anything can key.
+    const chosenDbm = globalThis.__wspr.settings.powerDbm;
+    for (const button of ["startStop", "tuneButton"]) {
+      globalThis.__wspr.settings.powerDbm = null;
+      await fetch("/setConnected", {method: "POST", body: "false"});
+      await wait(() => !globalThis.__wspr.state.radio.connected, 4000);
+      await fetch("/setRfPower", {method: "POST", body: "128"});
+      await fetch("/setConnected", {method: "POST", body: "true"});
+      await wait(() => globalThis.__wspr.state.radio.connected &&
+                       globalThis.__wspr.state.radio.rfPower === 128, 4000);
+      await sleep(1200);
+      check(button + ": a link return alone leaves an unchosen power alone",
+            globalThis.__wspr.state.radio.rfPower === 128, String(globalThis.__wspr.state.radio.rfPower));
+      if (button === "startStop") armQuickSchedule();
+      $(button).click();
+      check(button + ": the proposed power is on the radio before it runs",
+            await wait(() => globalThis.__wspr.state.beacon !== "stopped", 8000) &&
+            globalThis.__wspr.state.radio.rfPower === 3,
+            globalThis.__wspr.state.beacon + " / " + globalThis.__wspr.state.radio.rfPower + " / " +
+            globalThis.__wspr.state.lastError);
+      $(button).click();
+      await wait(() => globalThis.__wspr.state.beacon === "stopped", 2000);
+    }
+    globalThis.__wspr.settings.powerDbm = chosenDbm;
 
 
     // ---- activity grid and failure policy ---------------------------------

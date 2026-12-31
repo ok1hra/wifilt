@@ -795,6 +795,12 @@
   // comes back, so an unattended beacon keys at the level left in the menu
   // rather than at whatever the radio happens to remember after a power cycle.
   //
+  // Only a level the operator has chosen, though. Until then the 1 % is a
+  // proposal, and merely opening the page leaves the radio alone: it used to
+  // take a radio from 100 % to 1 % and the next mode found it there. START and
+  // TUNE are what put the proposal on the radio (claimProposedPower), before
+  // they key.
+  //
   // Three rules keep that from becoming a page that fights its own operator:
   //
   //   * The knob wins. `appliedPercent` is what this page last wrote and saw
@@ -834,8 +840,23 @@
     if (radioPercent() !== appliedPercent) knobTouched = true;
   }
 
+  // The 1 % is still only proposed: nothing chosen, nothing written yet.
+  const powerProposed = () => settings.powerDbm === null && autoPowerArmed && !knobTouched;
+
+  // START and TUNE, before keying. Throws when the radio did not take it: a
+  // station that never chose a level must not go out on whatever the radio had.
+  let claimingPower = false;
+  async function claimProposedPower() {
+    claimingPower = true;
+    autoPowerRetryMs = 0;
+    try { await applyAutoPower(); }
+    finally { claimingPower = false; }
+    if (powerProposed()) throw new Error(state.lastError || "the radio did not take the proposed power");
+  }
+
   async function applyAutoPower() {
     if (autoPowerBusy || !autoPowerArmed || knobTouched) return;
+    if (settings.powerDbm === null && state.beacon === "stopped" && !claimingPower) return;
     // A calibration measures the radio as the operator set it up -- including a
     // JS8 power level, which is the whole reason this page can calibrate for the
     // other mode at all. Writing WSPR's own target here would file the result
@@ -2148,9 +2169,14 @@
 
   // ---- beacon ---------------------------------------------------------------
 
-  function startBeacon() {
+  async function startBeacon() {
+    if (claimingPower) return;                    // a second click while it is written
     const problem = startBlockingReason();
     if (problem) { state.lastError = problem; render(); return; }
+    if (powerProposed()) {
+      try { await claimProposedPower(); }
+      catch (error) { state.lastError = String(error.message || error); render(); return; }
+    }
     state.lastError = ""; state.consecutiveBroken = 0;
     state.beacon = "armed";
     render();
@@ -2292,10 +2318,12 @@
   let tuneTimer = null;
 
   async function startTune() {
+    if (claimingPower) return;
     const problem = radioBlockingReason();
     if (problem) { state.lastError = problem; render(); return; }
     state.lastError = ""; state.tunePeakRaw = 0;
     try {
+      if (powerProposed()) await claimProposedPower();
       const next = nextTransmission() || {slot: WsprCore.PRESETS[5]};
       await tuneRadio(next.slot);
       // Which band and which level this carrier is measuring. Filed under the
@@ -2587,11 +2615,13 @@
   }
 
   // Everything that must be true before the beacon may key the transmitter.
-  function blockingReason() {
+  // `proposed` is START's: it is about to write the proposed level, so what the
+  // radio is on now does not count.
+  function blockingReason(proposed = false) {
     const radio = radioBlockingReason();
     if (radio) return radio;
     if (!fullPower().watts) return "the radio model is unknown, so its power reading cannot be converted to watts";
-    const power = radioPower();
+    const power = proposed ? {watts: WsprCore.dbmToWatts(targetDbm()), dbm: targetDbm()} : radioPower();
     // null is "not read yet", not zero: until 14 0A is answered there is no
     // reading at all, and calling that zero power sent the operator to a knob
     // that was fine.
@@ -2623,7 +2653,7 @@
   // TUNE is exempt too: it keys a carrier on whatever the radio is on, which is
   // exactly what an operator setting the drive level wants.
   function startBlockingReason() {
-    const problem = blockingReason();
+    const problem = blockingReason(powerProposed());
     if (problem) return problem;
     if (offDialFrequency())
       return "the radio is not on a WSPR dial frequency — choose a band from the dial menu";
@@ -2784,11 +2814,15 @@
     const mismatch = powerMismatch();
     dom.powerField.classList.toggle("mismatch", Boolean(mismatch));
     dom.powerMismatch.hidden = !mismatch;
-    if (mismatch)
+    const wattsNow = power.watts === null ? "" : power.watts < 1
+      ? `${(power.watts * 1000).toFixed(0)} mW` : `${power.watts.toFixed(2)} W`;
+    if (mismatch && powerProposed())
+      dom.powerMismatch.textContent = (wattsNow ? `the radio is on ${wattsNow} — ` : "") +
+        `choose a level; START and TUNE would set ${mismatch.target} dBm`;
+    else if (mismatch)
       dom.powerMismatch.textContent = power.watts === null
         ? `the radio is not on ${mismatch.target} dBm — press SET`
-        : `the radio is on ${power.watts < 1 ? `${(power.watts * 1000).toFixed(0)} mW`
-            : `${power.watts.toFixed(2)} W`} — press SET to write ${mismatch.target} dBm`;
+        : `the radio is on ${wattsNow} — press SET to write ${mismatch.target} dBm`;
 
     try { dom.locatorTransmitted.textContent = WsprCore.normalizeLocator(sharedGrid()).transmitted; }
     catch (_error) { dom.locatorTransmitted.textContent = "----"; }
@@ -3107,7 +3141,9 @@
       settings.powerDbm = Number(dom.powerDbm.value); saveSettings();
       // A fresh choice re-enables an automation that a turn of the knob had
       // stood down. It does not itself write -- SET is still what writes -- so
-      // the new target lands on the radio at the next load or link return.
+      // the new target lands on the radio at the next load or link return. The
+      // very first choice is the exception: the write owed since the page opened
+      // was only waiting for it.
       knobTouched = false;
       render();
     });
