@@ -153,6 +153,7 @@ public:
     ctrlRemoteId = 0;
     ctrlSendSeq = 1;
     ctrlTxHistory.clear();
+    pendingReplay[0] = pendingReplay[1] = PendingReplay();
     clearCivCommands();
     authInnerSeq = 0x30;
     tokRequest = (uint16_t)esp_random();
@@ -556,6 +557,7 @@ public:
     retransmitBudget = LAN_RETRANSMIT_BUDGET;
     rtxResent = rtxFilled = rtxDeferred = 0;
 
+    servicePendingReplay();
     pumpControl();
     if (state == LAN_FAILED) return;
     if (civPort) pumpCiv();
@@ -627,6 +629,12 @@ public:
           if (Debug) Serial.println("LAN | CAT probe timeout, reopening CI-V stream");
         }
         if (civRecovering && now - civRecoveryStartedMs >= 6000) {
+          // Which half died: the whole link (all old), the CI-V stream alone
+          // (pong fresh, no requests), or packets the radio still waits for.
+          Serial.print("LAN | CAT silent "); Serial.print(now - lastCivDataMs);
+          Serial.print("ms: civ pong "); Serial.print(now - civLastPongMs);
+          Serial.print("ms ago, ctrl "); Serial.print(now - lastCtrlRxMs);
+          Serial.print("ms ago, retransmit requests "); Serial.println(rtxRequests);
           Serial.println("LAN | CAT recovery failed, reconnecting session");
           state = LAN_FAILED;
           return;
@@ -1248,6 +1256,27 @@ private:
     }
   }
 
+  // What did not fit into the budget of the iteration that got the request.
+  // Paced: of 57 packets sent at once an IC-705 kept 32, and it asked for the
+  // rest three seconds later (2026-12-31).
+  struct PendingReplay { uint16_t next = 0, count = 0; uint32_t sentMs = 0; };
+  static const int REPLAY_CHUNK = 8;
+  static const uint32_t REPLAY_GAP_MS = 10;
+  PendingReplay pendingReplay[2];   // control, CI-V
+
+  void servicePendingReplay() {
+    for (int i = 0; i < 2; ++i) {
+      PendingReplay& rest = pendingReplay[i];
+      IcomUdp& u = i == 0 ? ctrlUdp : civUdp;
+      if (!rest.count || millis() - rest.sentMs < REPLAY_GAP_MS) continue;
+      rest.sentMs = millis();
+      for (int n = 0; n < REPLAY_CHUNK && rest.count && retransmitBudget > 0; ++n) {
+        respondRetransmit(u, rest.next++);
+        rest.count--;
+      }
+    }
+  }
+
   bool handleRetransmitRequest(IcomUdp& u, const uint8_t* packet, int length) {
     if (length < 0x10 || getLE16(packet+4) != 0x01) return false;
     rtxRequests++;
@@ -1259,17 +1288,38 @@ private:
     // ranges, not a flat sequence list. IC-705 also commonly duplicates each
     // range in the same datagram. Treating the endpoints as individual packets
     // produced the live BE,C5 -> BF,C4 -> C0,C3 retry pattern and stalled CAT.
+    // A long range is what an outage leaves behind: five seconds without WiFi
+    // is some 60 packets, and the radio takes no command until it has them all.
+    // Refusing it wedged CAT for good (IC-705, 2026-12-31), so it is served as
+    // long as it names packets we did send. The budget spreads it over the next
+    // loop() iterations (servicePendingReplay), never over the radio's next
+    // request: after a partial answer that one comes only 3 s later, and until
+    // then the radio takes no command, not even PTT OFF.
     static const uint16_t MAX_RETRANSMIT_RANGE = 50;
+    static const uint16_t MAX_OUTAGE_RANGE = 256;
+    const uint16_t nextSeq = (&u == &ctrlUdp) ? ctrlSendSeq : civSendSeq;
     for (int at = 0x10; at + 3 < length; at += 4) {
       uint16_t first = getLE16(packet+at);
       uint16_t last = getLE16(packet+at+2);
       uint16_t count = (uint16_t)(last - first) + 1;
-      if (count == 0 || count > MAX_RETRANSMIT_RANGE) {
+      bool sent = uint16_t(nextSeq - first) <= MAX_OUTAGE_RANGE && int16_t(last - nextSeq) < 0;
+      if (count == 0 || count > (sent ? MAX_OUTAGE_RANGE : MAX_RETRANSMIT_RANGE)) {
         Serial.println("LAN | retransmit range rejected");
         continue;
       }
-      for (uint16_t offset = 0; offset < count; ++offset)
-        respondRetransmit(u, (uint16_t)(first + offset));
+      PendingReplay& rest = pendingReplay[&u == &ctrlUdp ? 0 : 1];
+      if (rest.count && uint16_t(rest.next + rest.count - 1) == last) continue;   // second copy
+      uint16_t offset = 0;
+      while (offset < count && retransmitBudget > 0)
+        respondRetransmit(u, (uint16_t)(first + offset++));
+      if (offset < count) {
+        rtxDeferred += count - offset;
+        if (sent && !rest.count) {
+          rest.next = uint16_t(first + offset);
+          rest.count = uint16_t(count - offset);
+          rest.sentMs = millis();
+        }
+      }
     }
     return true;
   }
@@ -1646,6 +1696,7 @@ private:
     civRecoveryStartedMs = 0;
     civSendSeq = 1;
     civTxHistory.clear();
+    pendingReplay[1] = PendingReplay();
     civDataSeq = 0;
     lastCivDataMs = millis();
     radioDataSeen = false;
@@ -2132,7 +2183,7 @@ private:
       setsockopt(runtime->socketFd, SOL_SOCKET, SO_REUSEADDR,
                  reinterpret_cast<const char*>(&reuse), sizeof(reuse));
 #if defined(__ANDROID__)
-      nativeBindLanSocket(runtime->socketFd);   // native/platform/android_net.h
+      nativeRouteSocket(runtime->socketFd, uint32_t(radioIP));   // native/platform/android_net.h
 #endif
 
       int flags = fcntl(runtime->socketFd, F_GETFL, 0);

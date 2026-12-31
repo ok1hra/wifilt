@@ -289,6 +289,9 @@ bool nativeSendBroadcast(wifilt_socket_t socket, const uint8_t *data, size_t len
     if (std::find(done.begin(), done.end(), own.index) != done.end()) continue;
     done.push_back(own.index);
     tried = true;
+#if defined(__ANDROID__)
+    nativeRouteSocket(socket, own.address);
+#endif
 
     char control[CMSG_SPACE(sizeof(struct in_pktinfo))];
     memset(control, 0, sizeof(control));

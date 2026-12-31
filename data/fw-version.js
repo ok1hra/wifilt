@@ -135,6 +135,18 @@
         'padding:1px 7px;border-radius:4px;animation:espOfflineBlink 1s step-end infinite;}' +
       '@keyframes espOfflineBlink{50%{opacity:0.45;}}' +
       '.topbar-fw-sep{color:inherit;margin:0 7px;}' +
+      // A phone: the row holds only the page one is on, the rest drops down
+      // from the button in front of it (phoneMenus()).
+      '.nav-pick{display:none;}' +
+      '@media(max-width:700px){' +
+        '.nav-menu{flex-wrap:wrap;align-items:center;}' +
+        '.nav-menu>.nav-pick{display:block;min-width:40px;height:34px;padding:0 10px;' +
+          'border:1px solid #4b756c;border-radius:6px;background:none;color:inherit;' +
+          'font-size:17px;line-height:1;cursor:pointer;}' +
+        '.nav-menu:not(.nav-open)>a:not(.tab-active):not(.subtab-active){display:none;}' +
+        '.nav-open>a:not([hidden]){order:1;box-sizing:border-box;flex:1 0 100%;' +
+          'padding:11px 14px;border-radius:6px;font-size:15px;}' +
+      '}' +
       // Power: green on, amber pulsing in standby, grey when the LAN session is
       // gone, blinking while an operation runs.
       '.topbar-pwr-wrap{position:relative;display:inline-block;}' +
@@ -944,10 +956,35 @@
       .catch(function () {});
   }
 
+  // One button for the page row and one for the DATA modes under it. The links
+  // themselves stay where they are: addon-tabs.js and the pages add to them.
+  function phoneMenus() {
+    var navs = document.querySelectorAll('nav.tabs, nav.subtabs');
+    Array.prototype.forEach.call(navs, function (nav) {
+      var pick = document.createElement('button');
+      pick.type = 'button';
+      pick.className = 'nav-pick';
+      pick.textContent = '\u2630';
+      pick.setAttribute('aria-label', nav.getAttribute('aria-label') + ' menu');
+      function open(on) {
+        nav.classList.toggle('nav-open', on);
+        pick.setAttribute('aria-expanded', String(on));
+      }
+      open(false);
+      nav.classList.add('nav-menu');
+      nav.insertBefore(pick, nav.querySelector('a.tab, a.subtab'));
+      document.addEventListener('click', function (event) {
+        if (pick.contains(event.target)) open(!nav.classList.contains('nav-open'));
+        else open(false);
+      });
+    });
+  }
+
   function init() {
     el = document.getElementById('topbarFw');
     if (!el) return;
     injectStyles();
+    phoneMenus();
     renderHardwareNavigation();
     // Outside click closes the panel, like the About panel behind the logo.
     // closest() and not contains(): the toggle re-renders the bar synchronously,

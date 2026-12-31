@@ -53,9 +53,6 @@ static void rkeyTaskMain(void *) {
     // loudly here rather than as a mystery of lost edges.
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-#if defined(__ANDROID__)
-    nativeBindLanSocket(fd);   // native/platform/android_net.h
-#endif
     sockaddr_in local = {};
     local.sin_family = AF_INET;
     local.sin_port = htons(rkeyNetPort);
@@ -96,6 +93,11 @@ static void rkeyTaskMain(void *) {
       if (n >= (int)sizeof(buf)) continue;
       uint16_t r = rkeyOnPacket(s, buf, (uint16_t)n, arrive, from.sin_addr.s_addr,
                                 ntohs(from.sin_port), reply);
+#if defined(__ANDROID__)
+      static uint32_t routed = 0;
+      if (r && routed != from.sin_addr.s_addr)
+        nativeRouteSocket(fd, routed = from.sin_addr.s_addr);   // native/platform/android_net.h
+#endif
       if (r) sendto(fd, reinterpret_cast<const char*>(reply), r, 0,
                     reinterpret_cast<sockaddr*>(&from), sizeof(from));
     }

@@ -7,6 +7,10 @@ const {execFileSync} = require("child_process");
 const fs = require("fs");
 const [, , APP, WORK] = process.argv;
 const HTTP = 18080, CDP = 19222;
+// PHONE=1: a phone with a real radio, already set up and running (the shell half
+// is for the emulator only). THIS TRANSMITS -- dummy load. The radio's side is
+// then known only from what the server says it sent.
+const PHONE = !!process.env.PHONE;
 let failed = 0;
 const check = (name, ok, detail) => {
   if (!ok) failed++;
@@ -25,7 +29,7 @@ const until = async (fn, ms, step = 200) => {
   return false;
 };
 const state = async () => (await fetch(`http://127.0.0.1:${HTTP}/state`, {signal: AbortSignal.timeout(3000)})).text();
-const linked = () => until(async () => /"frequency":7035920/.test(await state()), 30000);
+const linked = () => until(async () => (PHONE ? /"connected":true.*"frequency":[1-9]/ : /"frequency":7035920/).test(await state()), 30000);
 
 const targets = async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).filter(t => t.type === "page");
 async function attach(path) {
@@ -52,7 +56,8 @@ async function transmit(page, name, during) {
   if (during) { await sleep(2500); during(); }      // well into the message
   const sent = await until(() => count("app", /AUD1 \| TX drained/g) > drained, 20000);
   check(name, sent && count("app", /AUD1 \| TX abort/g) === aborts,
-    await page.js(`document.getElementById("jttyTxState").textContent`));
+    await page.js(`document.getElementById("jttyTxState").textContent`) + ", packets late by up to "
+      + ((await state()).match(/"audioTxMaxLateMs":(\d+)/) || [])[1] + " ms");
   await sleep(1500);
 }
 const shot = name => fs.writeFileSync(`${WORK}/${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], {maxBuffer: 1 << 26}));
@@ -99,7 +104,8 @@ async function main() {
   // CYCLES=n repeats the two moments that are hardest on the timing.
   for (let i = 1; i < Number(process.env.CYCLES || 1); i++) {
     await transmit(modem, `Home during TX, round ${i}`, () => shell("input keyevent KEYCODE_HOME"));
-    await transmit(modem, `screen off during TX, round ${i}`, () => shell("input keyevent KEYCODE_SLEEP"));
+    // A phone with a PIN does not come back from this by itself.
+    if (!PHONE) await transmit(modem, `screen off during TX, round ${i}`, () => shell("input keyevent KEYCODE_SLEEP"));
     await front();
   }
   await transmit(modem, "Home pressed during TX", () => shell("input keyevent KEYCODE_HOME"));
@@ -115,6 +121,10 @@ async function main() {
   g = await gauged(modem);
   check("screen off, it keeps running", !g.hidden && g.max < 1000, JSON.stringify(g));
   await transmit(modem, "TX with the screen off");
+  for (let i = 1; PHONE && i < 4; i++) {
+    shell("input keyevent KEYCODE_WAKEUP"); await sleep(1500);
+    await transmit(modem, `screen off during TX, round ${i}`, () => shell("input keyevent KEYCODE_SLEEP"));
+  }
   shell("input keyevent KEYCODE_WAKEUP");
 
   const ready = count("app", /@READY/g), clients = count("app", /AUD1 \| WS client connected/g);
@@ -125,14 +135,16 @@ async function main() {
   // The app dies in mid-transmission: the leash must pull the server down.
   await until(() => count("app", /AUD1 \| WS client connected/g) > clients, 20000);
   await sleep(1000);
-  const on = count("radio", /TX ON/g), off = count("radio", /TX OFF/g), bye = count("radio", /\[ctl\] <- Disconnect/g);
+  const side = PHONE ? "app" : "radio", ON = PHONE ? /PTT ON/g : /TX ON/g, OFF = PHONE ? /PTT OFF sendCommand=ok/g : /TX OFF/g;
+  const on = count(side, ON), off = count(side, OFF), bye = PHONE ? 0 : count("radio", /\[ctl\] <- Disconnect/g);
   await modem.js(`document.getElementById("jttyFkeys").querySelector('[data-fkey="1"]').click()`);
-  check("keyed before the crash", await until(() => count("radio", /TX ON/g) > on, 8000));
+  check("keyed before the crash", await until(() => count(side, ON) > on, 8000));
+  await sleep(1500);
   const t0 = Date.now();
   shell(`run-as ${APP} kill -9 ${pid}`);
-  const unkeyed = await until(() => count("radio", /TX OFF/g) > off, 15000, 50);
+  const unkeyed = await until(() => count(side, OFF) > off, 15000, 50);
   check("app killed: the radio is un-keyed", unkeyed, `${Date.now() - t0} ms`);
-  check("and logged out", await until(() => count("radio", /\[ctl\] <- Disconnect/g) > bye, 8000));
+  if (!PHONE) check("and logged out", await until(() => count("radio", /\[ctl\] <- Disconnect/g) > bye, 8000));
   check("no server left behind", await until(() => !/libwifilt/.test(shell("ps -A -o ARGS | grep libwifilt | grep -v grep")), 8000));
 }
 main().catch(e => check("harness", false, e.stack)).then(() => {

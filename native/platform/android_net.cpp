@@ -7,6 +7,8 @@
 
 #include <android/multinetwork.h>
 #include <errno.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,6 +76,36 @@ void controlThread() {
   _exit(3);
 }
 
+// WiFi in either role. The hotspot's name is the vendor's choice: ap_br_wlan2,
+// ap0, swlan0, softap0, wlan1, and the app is not told which it is.
+bool isWifiName(const char *name) {
+  for (const char *prefix : {"wlan", "eth", "ap", "swlan", "softap"})
+    if (strncmp(name, prefix, strlen(prefix)) == 0) return true;
+  return false;
+}
+
+// The peer is a client of this phone's hotspot: on the subnet of a WiFi
+// interface that is not the network the app named.
+bool onHotspot(uint32_t peer) {
+  std::string client;
+  {
+    std::lock_guard<std::mutex> guard(g_lock);
+    if (g_handle.load()) client = g_ifname;
+  }
+  struct ifaddrs *interfaces = nullptr;
+  if (getifaddrs(&interfaces) != 0) return false;
+  bool found = false;
+  for (struct ifaddrs *e = interfaces; e && !found; e = e->ifa_next) {
+    if (!e->ifa_addr || e->ifa_addr->sa_family != AF_INET || !e->ifa_netmask) continue;
+    if (!(e->ifa_flags & IFF_UP) || client == e->ifa_name || !isWifiName(e->ifa_name)) continue;
+    const uint32_t own = ((struct sockaddr_in *)e->ifa_addr)->sin_addr.s_addr;
+    const uint32_t mask = ((struct sockaddr_in *)e->ifa_netmask)->sin_addr.s_addr;
+    found = mask && (own & mask) == (peer & mask);
+  }
+  freeifaddrs(interfaces);
+  return found;
+}
+
 }  // namespace
 
 void nativeAndroidControlStart() {
@@ -94,9 +126,9 @@ void nativeAndroidReportListeners() {
 unsigned nativeLanGeneration() { return g_generation.load(); }
 int      nativeAndroidRssi() { return g_rssi.load(); }
 
-void nativeBindLanSocket(int fd) {
-  const net_handle_t handle = (net_handle_t)g_handle.load();
-  if (fd < 0 || !handle) return;
+void nativeRouteSocket(int fd, unsigned peer) {
+  if (fd < 0) return;
+  const net_handle_t handle = onHotspot(peer) ? NETWORK_UNSPECIFIED : (net_handle_t)g_handle.load();
   if (android_setsocknetwork(handle, fd) != 0)
     fprintf(stderr, "WIFILT | cannot bind a socket to WiFi: %s\n", strerror(errno));
 }
@@ -105,19 +137,16 @@ void nativeBindSocketFor(int fd, const struct sockaddr *peer) {
   if (!peer || peer->sa_family != AF_INET) return;
   const uint32_t address = ((const struct sockaddr_in *)peer)->sin_addr.s_addr;
   if ((ntohl(address) >> 24) == 127) return;
-  if (nativeAddressIsOnLocalLink(address)) nativeBindLanSocket(fd);
+  if (nativeAddressIsOnLocalLink(address)) nativeRouteSocket(fd, address);
 }
 
 bool nativeIsLanInterface(const char *name) {
   if (!name) return false;
-  std::lock_guard<std::mutex> guard(g_lock);
-  if (g_handle.load()) return g_ifname == name;
-  // No WiFi client link (yet): by name.
-  // Also the phone serving as the hotspot (ap0, swlan0, softap0): the radio is
-  // then its client, there is no network handle, and plain sockets reach it.
-  for (const char *prefix : {"wlan", "eth", "ap", "swlan", "softap"})
-    if (strncmp(name, prefix, strlen(prefix)) == 0) return true;
-  return false;
+  {
+    std::lock_guard<std::mutex> guard(g_lock);
+    if (g_handle.load() && g_ifname == name) return true;
+  }
+  return isWifiName(name);
 }
 
 #endif

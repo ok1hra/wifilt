@@ -22,8 +22,7 @@ uint8_t WiFiUDP::begin(uint16_t port) {
              sizeof(broadcast));
 
 #if defined(__ANDROID__)
-  lanGeneration = nativeLanGeneration();
-  nativeBindLanSocket(socket);
+  routedPeer = 0;   // endPacket() routes it by the first destination
 #endif
 
   struct sockaddr_in address;
@@ -104,10 +103,15 @@ int WiFiUDP::endPacket() {
   if (!txOpen || socket == WIFILT_INVALID_SOCKET) return 0;
   txOpen = false;
 #if defined(__ANDROID__)
-  // The phone joined another WiFi since this socket was opened.
-  if (lanGeneration != nativeLanGeneration()) {
+  // Another destination, or the phone joined another WiFi. A broadcast goes to
+  // every network and nativeSendBroadcast() routes each copy, so afterwards the
+  // next single destination has to be routed again.
+  if (txTarget.sin_addr.s_addr == htonl(INADDR_BROADCAST)) {
+    routedPeer = 0;
+  } else if (routedPeer != txTarget.sin_addr.s_addr || lanGeneration != nativeLanGeneration()) {
     lanGeneration = nativeLanGeneration();
-    nativeBindLanSocket(socket);
+    routedPeer = txTarget.sin_addr.s_addr;
+    nativeRouteSocket(socket, routedPeer);
   }
 #endif
 

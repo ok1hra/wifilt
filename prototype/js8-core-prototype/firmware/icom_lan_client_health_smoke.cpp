@@ -278,6 +278,42 @@ int main() {
   }
 
   {
+    // After five seconds without WiFi the radio asks for everything it missed
+    // in one range, and takes no command until it has it. Refusing the range
+    // because of its length left CAT dead until the session was rebuilt.
+    IcomLanClient client;
+    client.civPort = 50002;
+    client.civSendSeq = 0x0766;
+    const uint8_t readFrequency[] = {0x03};
+    for (int i = 0; i < 61; ++i) client.sendCiv(readFrequency, 1);
+    client.civUdp.writeCalls = 0;
+    const std::vector<uint8_t> missed = retransmitRange(0x0766, 0x07A2);
+    client.retransmitBudget = IcomLanClient::LAN_RETRANSMIT_BUDGET;
+    client.handleRetransmitRequest(client.civUdp, missed.data(), missed.size());
+    // The radio repeats a half-answered request only after three seconds, so
+    // the rest has to follow by itself within the next loop() iterations.
+    for (int i = 0; i < 6; ++i) {
+      testMillis += 10;
+      client.retransmitBudget = IcomLanClient::LAN_RETRANSMIT_BUDGET;
+      client.servicePendingReplay();
+    }
+    if (client.civUdp.writeCalls != 61) {
+      std::fprintf(stderr, "outage range restored %zu packets instead of 61 within 60 ms\n",
+                   client.civUdp.writeCalls);
+      ok = false;
+    }
+    // A long range reaching past what was ever sent belongs to another session.
+    client.civUdp.writeCalls = 0;
+    client.retransmitBudget = 1000;
+    const std::vector<uint8_t> stale = retransmitRange(0x0790, 0x0800);
+    client.handleRetransmitRequest(client.civUdp, stale.data(), stale.size());
+    if (client.civUdp.writeCalls != 0) {
+      std::fprintf(stderr, "a range of packets never sent was answered\n");
+      ok = false;
+    }
+  }
+
+  {
     // Retransmit rate limit: a single loop() iteration answers at most
     // LAN_RETRANSMIT_BUDGET requested sequences (each reply is a blocking UDP
     // send), so a huge or stale range cannot freeze the cooperative loop. The

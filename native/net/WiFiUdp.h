@@ -60,6 +60,7 @@ private:
   uint16_t             lastRemotePort = 0;
   NativeBroadcastEcho  broadcastEcho;   // see endPacket()/parsePacket()
 #if defined(__ANDROID__)
-  unsigned             lanGeneration = 0;   // the WiFi it is bound to
+  uint32_t             routedPeer = 0;      // the destination it is routed for
+  unsigned             lanGeneration = 0;   // and the WiFi at that time
 #endif
 };

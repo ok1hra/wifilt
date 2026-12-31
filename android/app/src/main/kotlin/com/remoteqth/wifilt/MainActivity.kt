@@ -233,4 +233,9 @@ class MainActivity : Activity() {
  */
 class LiveWebView(context: Context) : WebView(context) {
     override fun onWindowVisibilityChanged(visibility: Int) = super.onWindowVisibilityChanged(View.VISIBLE)
+    // Attached under the lock screen it asks for the state itself, instead.
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        super.onWindowVisibilityChanged(View.VISIBLE)
+    }
 }

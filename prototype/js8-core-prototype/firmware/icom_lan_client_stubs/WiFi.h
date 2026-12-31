@@ -23,6 +23,7 @@ struct WiFiStub {
 extern WiFiStub WiFi;
 
 struct SerialStub {
+  template <typename... Args> void printf(const char*, Args...) {}
   template <typename T> void print(const T&) {}
   template <typename T> void print(const T&, int) {}
   template <typename T> void println(const T&) {}

@@ -19,6 +19,11 @@
 // internet, so Android keeps the mobile network as the default route and a plain
 // socket never reaches the radio. Binding the whole process to WiFi would cut the
 // DX cluster off instead, hence per socket.
+//
+// And by destination, not simply "WiFi": a phone can be on the home WiFi and serve
+// as a hotspot at the same time (wlan0 + ap_br_wlan2 on a Pixel 9 Pro), with the
+// radio on the hotspot. Android has no network handle for that side; only a socket
+// bound to nothing gets there.
 #pragma once
 
 #if defined(__ANDROID__)
@@ -30,12 +35,13 @@ void nativeAndroidControlStart();
 // The @READY / @ERROR line, once setup() has bound its listeners.
 void nativeAndroidReportListeners();
 
-// A UDP socket for the radio or the LAN: always WiFi. No-op while there is none.
-void nativeBindLanSocket(int fd);
+// Points a UDP socket at the network this peer is on (network byte order): the
+// phone's own hotspot, else WiFi. Cheap enough per new peer, not per packet.
+void nativeRouteSocket(int fd, unsigned peer);
 // An outgoing TCP socket: WiFi when the peer is on its subnet, else the default.
 void nativeBindSocketFor(int fd, const struct sockaddr *peer);
 // Changes with every "net" message that names another network; a long-lived
-// socket compares it and binds itself again.
+// socket compares it and routes itself again.
 unsigned nativeLanGeneration();
 
 // Whether the LAN side may use this interface -- never the mobile data one.
