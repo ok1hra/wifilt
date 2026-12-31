@@ -4,6 +4,7 @@
 // The app starts this binary as a child process and talks to it over the standard
 // streams, one line per message:
 //
+//   (WIFILT_ACCESS_TOKEN in the environment: see net/access_token.h)
 //   app -> wifilt   net <handle> <ifname> <ip> <rssi>   the WiFi network in use
 //                   net 0                               no WiFi
 //                   quit                                stop cleanly

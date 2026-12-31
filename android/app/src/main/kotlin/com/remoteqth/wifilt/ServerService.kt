@@ -70,7 +70,7 @@ class ServerService : Service() {
 
     private fun tellState() = tell(MSG_STATE, when (val s = state) {
         Server.State.Starting -> "starting"
-        Server.State.Ready -> "ready"
+        Server.State.Ready -> "ready ${server.token}"
         is Server.State.Failed -> "failed ${s.why}"
     })
 

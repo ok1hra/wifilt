@@ -556,6 +556,30 @@ int main() {
     }
   }
 
+  // CI-V alone dead, both channels still answering pings: a new session after
+  // about 4.5 s. With a retransmit request in between the radio is catching up
+  // after an outage, and it keeps the long limit.
+  for (bool catchingUp : {false, true}) {
+    IcomLanClient client;
+    client.state = IcomLanClient::LAN_CONNECTED;
+    client.civPort = 50002;
+    client.civGotHere = client.civGotReady = client.civOpenSent = client.civGotData = true;
+    client.lastCtrlRxMs = client.lastCivDataMs = testMillis;
+    const uint32_t start = testMillis;
+    while (!client.failed() && testMillis - start < 12000) {
+      testMillis += 100;
+      client.lastCtrlRxMs = client.civLastPongMs = testMillis;
+      if (catchingUp && testMillis - start == 1000) client.lastRtxRequestMs = testMillis;
+      client.loop();
+    }
+    const uint32_t took = testMillis - start;
+    if (catchingUp ? took < 8500 || took > 9500 : took < 4000 || took > 5000) {
+      std::fprintf(stderr, "dead CI-V with live pings (catching up %d) took %u ms to reconnect\n",
+                   catchingUp, unsigned(took));
+      ok = false;
+    }
+  }
+
   {
     // Loop-stall compensation: a single multi-second unserviced gap on an
     // established session is a stall (the socket was not read), not link

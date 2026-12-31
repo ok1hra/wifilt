@@ -28,7 +28,10 @@ const until = async (fn, ms, step = 200) => {
   }
   return false;
 };
-const state = async () => (await fetch(`http://127.0.0.1:${HTTP}/state`, {signal: AbortSignal.timeout(3000)})).text();
+// The server answers only who knows the token the app gave it (access_token.h);
+// a debug build lets adb read it from the process.
+const cookie = () => ({Cookie: "wifilt_token=" + (shell(`run-as ${APP} cat /proc/$(pidof libwifilt.so)/environ | tr '\\0' '\\n'`).match(/WIFILT_ACCESS_TOKEN=(\w+)/) || [])[1]});
+const state = async () => (await fetch(`http://127.0.0.1:${HTTP}/state`, {headers: cookie(), signal: AbortSignal.timeout(3000)})).text();
 const linked = () => until(async () => (PHONE ? /"connected":true.*"frequency":[1-9]/ : /"frequency":7035920/).test(await state()), 30000);
 
 const targets = async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).filter(t => t.type === "page");
@@ -74,6 +77,9 @@ async function main() {
   check("the network came from the app", await until(() => /network (wlan|eth)\S* \d/.test(log("app")), 5000),
     (log("app").match(/network .*/) || [])[0]);
   check("the radio answers", await linked());
+  const stranger = await Promise.all(["/state", "/setup", "/cmd"].map(async p =>
+    (await fetch(`http://127.0.0.1:${HTTP}${p}`, {headers: {Cookie: "wifilt_token=" + "0".repeat(48)}})).status));
+  check("another app gets nothing", stranger.every(s => s === 403), stranger.join());
 
   const pid = shell(`pidof ${APP}`).split(" ")[0];   // the pages; the service is ${APP}:server
   adb("forward", `tcp:${CDP}`, `localabstract:webview_devtools_remote_${pid}`);
@@ -127,10 +133,32 @@ async function main() {
   }
   shell("input keyevent KEYCODE_WAKEUP");
 
+  // The control pipe is the server's stdin, which its serial console reads on a
+  // PC. Here it must not: "e", "y", "e" erases the settings ("e", "t" only asks).
+  if (!PHONE) {
+    // Enough to be there whenever the main loop looks; a few lines rarely are.
+    shell(`run-as ${APP} sh -c 'yes et | head -c 200000 > /proc/$(pidof libwifilt.so)/fd/0'`);
+    await sleep(1500);
+    const said = log("app").split("@READY").pop().match(/Erase whole eeprom/g);
+    check("the console takes nothing from the control pipe", !said, said ? said.length + " questions" : undefined);
+  }
+
   const ready = count("app", /@READY/g), clients = count("app", /AUD1 \| WS client connected/g);
-  await fetch(`http://127.0.0.1:${HTTP}/restart`, {method: "POST"});
+  await fetch(`http://127.0.0.1:${HTTP}/restart`, {method: "POST", headers: cookie()});
   check("the server restarts itself", await until(() => count("app", /@READY/g) > ready, 15000));
   check("and finds the radio again", await linked());
+
+  // WiFi goes and comes back under the running server. Not on a phone: there
+  // the radio is on the hotspot.
+  if (!PHONE) {
+    shell("svc wifi disable");
+    check("WiFi lost is noticed", await until(() => /network \(no WiFi\)/.test(log("app").split("@READY").pop()), 15000));
+    shell("svc wifi enable");
+    check("WiFi back is used again", await until(() =>
+      /\(no WiFi\)[\s\S]*network (wlan|eth)\S* \d/.test(log("app").split("@READY").pop()), 30000));
+    await sleep(8000);                     // a dead session shows within six seconds
+    check("and the radio with it", await linked());
+  }
 
   // The app dies in mid-transmission: the leash must pull the server down.
   await until(() => count("app", /AUD1 \| WS client connected/g) > clients, 20000);

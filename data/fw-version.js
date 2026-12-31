@@ -10,7 +10,7 @@
   // which REV the updater found (its own 12-hour check, done by the machine,
   // not the browser) and whether an update is running right now. null = not
   // asked / not native / no updater, and the ESP32 behaviour below applies.
-  var updMode   = null;    // 'systemd' | 'pi' | 'pi-locked' | 'manual'
+  var updMode   = null;    // 'systemd' | 'pi' | 'pi-locked' | 'android' | 'manual'
   var updRev    = null;    // newest REV the updater found
   // fslock (Raspberry Pi power-loss protection): the root is writable although
   // fslock is installed -> the host label goes red. lockNext = it locks at the
@@ -741,7 +741,8 @@
 
     // With the native updater the link goes to the update wizard (same tab);
     // otherwise to the web installer / download page, as on the ESP32.
-    var wizard = updMode !== null && updMode !== 'manual';
+    // 'android': the app updates itself, the pages have no wizard to offer.
+    var wizard = updMode !== null && updMode !== 'manual' && updMode !== 'android';
     var newRev = wizard ? updRev : remoteRev;
     var a = document.createElement('a');
     a.href      = wizard ? UPDATE_URL : FLASHER_URL;

@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import java.io.File
 import java.io.OutputStream
+import java.security.SecureRandom
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
@@ -30,6 +31,9 @@ class Server(private val context: Context, private val listener: (State) -> Unit
     @Volatile private var stopping = false
     @Volatile private var netLine = "net 0"
     private var crashes = 0
+
+    /** What a page must show as a cookie; other apps reach 127.0.0.1 as well. */
+    val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     private var lastError = ""
 
     fun start() {
@@ -63,7 +67,8 @@ class Server(private val context: Context, private val listener: (State) -> Unit
             "--port", "$HTTP_PORT", "--dxc-port", "${HTTP_PORT + 2}", "--audio-port", "${HTTP_PORT + 3}",
             "--bind-ip", "127.0.0.1", "--data-dir", www.path, "--config-dir", config.path,
             "--android-control",
-        ).redirectErrorStream(true).directory(context.filesDir).start()
+        ).redirectErrorStream(true).directory(context.filesDir)
+            .apply { environment()["WIFILT_ACCESS_TOKEN"] = token }.start()
         process = p
         p.inputStream.bufferedReader().forEachLine { line ->
             Log.i(TAG, line)

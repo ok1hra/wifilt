@@ -176,6 +176,8 @@ const char *nativeUpdateMode() {
   fclose(f);
   remove(probe.c_str());
   return "windows";
+#elif defined(__ANDROID__)
+  return "android";      // the app replaces itself, server and pages together
 #else
   if (!fileExists(kConf)) return "manual";
   std::string prefix = confPrefix();
@@ -303,6 +305,7 @@ bool nativeUpdaterBusy(int *pct) {
 }
 
 std::string nativeUpdateRequest(const char *action, bool dry, std::string *idOut) {
+  if (strcmp(nativeUpdateMode(), "android") == 0) return "the Android app updates itself";
   if (strcmp(nativeUpdateMode(), "manual") == 0) return "this installation cannot update itself";
   if (strcmp(action, "check") != 0 && strcmp(action, "update") != 0) return "unknown action";
   // One update at a time. A second request would otherwise wait in the

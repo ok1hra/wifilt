@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "WiFi.h"
+#include "access_token.h"
 
 // The listener keeps the sketch's name (80); the override and any fallback
 // are WiFiServer's business -- see nativeActualPort().
@@ -94,7 +95,10 @@ void WebServer::handleClient() {
         pending.buffer.length() >=
             (size_t)headerEnd + 4 + declaredContentLength(pending.buffer, headerEnd)) {
       _currentClient = pending.client;
-      if (parseRequest(pending.buffer, headerEnd)) dispatch();
+      if (parseRequest(pending.buffer, headerEnd)) {
+        if (nativeRequestAllowed(pending.buffer.c_str(), (size_t)headerEnd)) dispatch();
+        else send(403, "text/plain", "Forbidden");
+      }
       finishRequest();
       _pending.erase(_pending.begin() + i);
       continue;

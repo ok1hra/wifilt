@@ -628,7 +628,14 @@ public:
           civNextOpen = now;
           if (Debug) Serial.println("LAN | CAT probe timeout, reopening CI-V stream");
         }
-        if (civRecovering && now - civRecoveryStartedMs >= 6000) {
+        // Both channels answer pings and the radio waits for no packet of ours,
+        // yet CI-V stays silent: logged once on an IC-705 (2026-12-31, cause
+        // unknown), where reopening CI-V did not help and a new session did. Do
+        // not wait long then -- until CI-V is back, not even PTT OFF is known to
+        // have arrived.
+        bool civAloneDead = civLastPongMs && now - civLastPongMs < 1500 && now - lastCtrlRxMs < 1500 &&
+                            (!lastRtxRequestMs || (int32_t)(lastRtxRequestMs - lastCivDataMs) < 0);
+        if (civRecovering && now - civRecoveryStartedMs >= (civAloneDead ? 1500u : 6000u)) {
           // Which half died: the whole link (all old), the CI-V stream alone
           // (pong fresh, no requests), or packets the radio still waits for.
           Serial.print("LAN | CAT silent "); Serial.print(now - lastCivDataMs);
@@ -818,7 +825,7 @@ private:
   // shape as lanHealthDrops/Stalls/Filled below -- cheap, and immune to multiple
   // independent /state readers racing a reset-on-read scheme.
   uint32_t civPingRtt = 0, civPingRttMax = 0, civLastPongMs = 0;
-  uint32_t rtxRequests = 0;
+  uint32_t rtxRequests = 0, lastRtxRequestMs = 0;
   uint32_t civReqRtt = 0, civReqRttMax = 0;
   uint8_t auxRot = 0;
   uint8_t txAuxRot = 0;
@@ -1280,6 +1287,7 @@ private:
   bool handleRetransmitRequest(IcomUdp& u, const uint8_t* packet, int length) {
     if (length < 0x10 || getLE16(packet+4) != 0x01) return false;
     rtxRequests++;
+    lastRtxRequestMs = millis();
     if (length == 0x10) {
       respondRetransmit(u, getLE16(packet+6));
       return true;

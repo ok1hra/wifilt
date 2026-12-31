@@ -168,6 +168,10 @@ public:
 
   operator bool() const { return true; }
 
+  // Input belongs to somebody else (the Android app's control pipe): the CLI
+  // must not take a byte of it, nor obey one.
+  void ignoreInput() { closed = true; }
+
 private:
   int  pending = -1;   // one-byte pushback for peek()/available()
   // Latched once stdin reaches end of file. Without this, a daemon started

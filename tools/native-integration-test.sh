@@ -252,6 +252,27 @@ check "CI-V comes back on the same local ports" \
 check "binary survived the teardown" \
       "$(kill -0 "$APP_PID" 2>/dev/null && echo 1 || echo 0)"
 
+# WIFILT_ACCESS_TOKEN (native/net/access_token.h): how the Android app keeps the
+# other apps of the phone away from the transmitter. All three listeners.
+echo
+echo "== access token =="
+mkdir -p "$WORK/token"
+WIFILT_ACCESS_TOKEN=s3cret "$BINARY" --port 18480 --dxc-port 18482 --audio-port 18483 --lan-port-base 52001 \
+  --bind-ip 127.0.0.1 --data-dir "$ROOT/data" --config-dir "$WORK/token" >"$WORK/token.log" 2>&1 &
+TOKEN_PID=$!
+code() {   # code <port> <path> [cookie]: the HTTP status, with a WebSocket handshake off the HTTP port
+  local ws=(); [[ $1 != 18480 ]] && ws=(-H "Upgrade: websocket" -H "Connection: Upgrade" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "Sec-WebSocket-Version: 13")
+  curl -s -m 2 --http1.1 -o /dev/null -w '%{http_code}' "${ws[@]}" ${3:+-H "Cookie: $3"} "http://127.0.0.1:$1$2"
+}
+for _ in $(seq 1 40); do [[ $(code 18480 /state) != 000 ]] && break; sleep 0.25; done
+GOOD="a=b; wifilt_token=s3cret"
+for where in "18480 /state 200" "18480 /setup 200" "18482 /dxcws 101" "18483 /audiows/probe 101"; do
+  read -r port path fine <<<"$where"
+  got="$(code $port $path) $(code $port $path wifilt_token=s3creT) $(code $port $path "xwifilt_token=s3cret") $(code $port $path "$GOOD")"
+  check "$path: none, wrong, misnamed, right token -- $got" "$([[ $got == "403 403 403 $fine" ]] && echo 1 || echo 0)"
+done
+kill -TERM "$TOKEN_PID"; wait "$TOKEN_PID" 2>/dev/null
+
 echo
 if [[ $FAILURES -eq 0 ]]; then
   echo "NATIVE INTEGRATION PASS"

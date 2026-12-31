@@ -541,6 +541,7 @@ bool     icomScanFailed = false;       // scan could not start (no station link)
 IcomLanClient* icomTestClient = nullptr;
 
 #if defined(WIFILT_NATIVE)
+#include "native/net/access_token.h"
 // Called by the native platform layer before a re-exec restart and on process
 // shutdown. The ESP32 reboot takes long enough for the radio to expire the old
 // session by itself; the native restart is near-instant AND rebinds the same
@@ -12606,6 +12607,17 @@ void DxcLoop(){
   DxcHandleTelnetClient();
 }
 
+#if defined(WIFILT_NATIVE)
+// Both WebSocket listeners stand beside the HTTP server, so they check the
+// access token (native/net/access_token.h) themselves.
+static bool wsRefused(WiFiClient& client, const String& request){
+  if(nativeRequestAllowed(request.c_str(), request.length())) return false;
+  client.println(F("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n"));
+  client.stop();
+  return true;
+}
+#endif
+
 void dxcHandleRawClient(){
   WiFiClient client = dxcRawServer.available();
   if(!client) return;
@@ -12624,6 +12636,9 @@ void dxcHandleRawClient(){
   int uriStart = request.indexOf(' ') + 1;
   int uriEnd   = request.indexOf(' ', uriStart);
   String uri   = request.substring(uriStart, uriEnd);
+#if defined(WIFILT_NATIVE)
+  if(wsRefused(client, request)) return;
+#endif
   if(uri != "/dxcws"){
     client.println(F("HTTP/1.1 404 Not Found\r\nConnection: close\r\n"));
     client.stop();
@@ -13926,6 +13941,9 @@ void audioHandleRawClient(){
     delay(1);
   }
   audioDone:
+#if defined(WIFILT_NATIVE)
+  if(wsRefused(client, request)) return;
+#endif
   int uriStart = request.indexOf(' ') + 1;
   int uriEnd   = request.indexOf(' ', uriStart);
   String uri   = request.substring(uriStart, uriEnd);

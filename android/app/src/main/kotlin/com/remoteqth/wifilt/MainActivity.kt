@@ -24,6 +24,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -102,10 +103,18 @@ class MainActivity : Activity() {
         when {
             state == "starting" -> if (tabs.isEmpty()) say("Starting…")
             // After a restart the pages find the server again by themselves.
-            state == "ready" -> if (tabs.isEmpty()) newTab().loadUrl("${Server.ORIGIN}/setup")
+            state.startsWith("ready ") -> signIn(state.substring(6)) {
+                if (tabs.isEmpty()) newTab().loadUrl("${Server.ORIGIN}/setup")
+            }
             state.startsWith("failed ") -> say("WIFILT could not start:\n\n${state.substring(7)}")
         }
     }
+
+    // A new server process (the service's, not a mere restart) has a new token,
+    // and the open pages go on with it. Session cookie: gone with the app.
+    private fun signIn(token: String, then: () -> Unit) =
+        CookieManager.getInstance().setCookie(Server.ORIGIN,
+            "wifilt_token=$token; Path=/; HttpOnly; SameSite=Strict") { then() }
 
     private fun say(text: String) { message.text = text; message.bringToFront() }
 

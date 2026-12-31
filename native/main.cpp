@@ -46,6 +46,7 @@
 #include "socket_compat.h"
 #include "vpn.h"
 #if defined(__ANDROID__)
+  #include "access_token.h"
   #include "android_net.h"
   #include <sys/resource.h>
 #endif
@@ -300,7 +301,12 @@ bool parseArguments(int argc, char **argv, uint16_t *port) {
       vpnPairArg = argv[++i];
 #if defined(__ANDROID__)
     } else if (flag == "--android-control") {
+      Serial.ignoreInput();          // the CLI reads stdin as well
       nativeAndroidControlStart();   // android_net.h
+      if (nativeAccessToken().empty()) {
+        printf("@ERROR no access token\n");
+        return false;
+      }
 #endif
     } else if (flag == "--vpn-enable") {
       vpnEnable = true;
