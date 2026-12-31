@@ -68,7 +68,7 @@ void WebServer::handleClient() {
     WiFiClient incoming = _server.available();
     if (!incoming) break;
     incoming.setNoDelay(true);
-    _pending.push_back({incoming, String(), millis() + HTTP_MAX_DATA_WAIT});
+    _pending.push_back({incoming, String(), (uint32_t)(millis() + HTTP_MAX_DATA_WAIT)});
   }
 
   // One non-blocking read pass per connection, resumed next loop tick if the

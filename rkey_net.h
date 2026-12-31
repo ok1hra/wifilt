@@ -53,6 +53,9 @@ static void rkeyTaskMain(void *) {
     // loudly here rather than as a mystery of lost edges.
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+#if defined(__ANDROID__)
+    nativeBindLanSocket(fd);   // native/platform/android_net.h
+#endif
     sockaddr_in local = {};
     local.sin_family = AF_INET;
     local.sin_port = htons(rkeyNetPort);

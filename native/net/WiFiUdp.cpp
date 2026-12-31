@@ -21,6 +21,11 @@ uint8_t WiFiUDP::begin(uint16_t port) {
   setsockopt(socket, SOL_SOCKET, SO_BROADCAST, (const char *)&broadcast,
              sizeof(broadcast));
 
+#if defined(__ANDROID__)
+  lanGeneration = nativeLanGeneration();
+  nativeBindLanSocket(socket);
+#endif
+
   struct sockaddr_in address;
   memset(&address, 0, sizeof(address));
   address.sin_family = AF_INET;
@@ -98,6 +103,13 @@ int WiFiUDP::beginPacket(const char *host, uint16_t port) {
 int WiFiUDP::endPacket() {
   if (!txOpen || socket == WIFILT_INVALID_SOCKET) return 0;
   txOpen = false;
+#if defined(__ANDROID__)
+  // The phone joined another WiFi since this socket was opened.
+  if (lanGeneration != nativeLanGeneration()) {
+    lanGeneration = nativeLanGeneration();
+    nativeBindLanSocket(socket);
+  }
+#endif
 
   // 255.255.255.255 means every attached network -- TrxNet discovery, the
   // radio scan's free shot -- which on a PC is more than the default route.

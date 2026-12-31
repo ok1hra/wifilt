@@ -2131,6 +2131,9 @@ private:
       int reuse = 1;
       setsockopt(runtime->socketFd, SOL_SOCKET, SO_REUSEADDR,
                  reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+#if defined(__ANDROID__)
+      nativeBindLanSocket(runtime->socketFd);   // native/platform/android_net.h
+#endif
 
       int flags = fcntl(runtime->socketFd, F_GETFL, 0);
       if (flags >= 0) fcntl(runtime->socketFd, F_SETFL, flags | O_NONBLOCK);

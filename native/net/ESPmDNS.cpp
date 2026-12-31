@@ -397,6 +397,11 @@ void responderThread() {
 
 bool MDNSResponder::begin(const char *name) {
   end();
+#if defined(__ANDROID__)
+  // The phone serves only itself; there is nobody to announce it to.
+  (void)name;
+  return false;
+#endif
 
   hostname = name ? name : "";
   if (hostname.length() == 0) return false;

@@ -23,6 +23,9 @@
     #define CAP_PLATFORM_NAME "windows"
   #elif defined(__APPLE__)
     #define CAP_PLATFORM_NAME "macos"
+  // Before __linux__, which Android defines as well.
+  #elif defined(__ANDROID__)
+    #define CAP_PLATFORM_NAME "android"
   #elif defined(__linux__)
     #define CAP_PLATFORM_NAME "linux"
   #else
@@ -66,7 +69,7 @@
   // remoteqth.com, run by its own systemd service and configured from SETUP.
   // Linux only -- the helper and the units are systemd's; Windows was decided
   // against (no n2n package, a TAP driver and a service to install).
-  #if defined(__linux__)
+  #if defined(__linux__) && !defined(__ANDROID__)
     #define CAP_VPN 1
   #else
     #define CAP_VPN 0
@@ -76,7 +79,7 @@
   // spot's call opens its DXCC's day in a floating palette (data/voacap.js).
   // The prediction is the system's voacapl, Debian's and Raspberry Pi OS's
   // package -- Linux only; the box could neither hold nor run it.
-  #if defined(__linux__)
+  #if defined(__linux__) && !defined(__ANDROID__)
     #define CAP_VOACAP 1
   #else
     #define CAP_VOACAP 0

@@ -9605,6 +9605,8 @@ uint8_t readLine(void){
       if (counter >= sizeof(read_buffer))return 0;
     }
     return counter;
+  #else
+    return 0;   // clang turns a missing return into a crash
   #endif
 }
 //-------------------------------------------------------------------------------------------------------
@@ -9662,6 +9664,8 @@ bool searchRadio(){
         return true;
       }
     }
+    return false;
+  #else
     return false;
   #endif
 }

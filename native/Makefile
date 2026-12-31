@@ -62,7 +62,7 @@ CXX_SOURCES := \
   arduino/Stream.cpp arduino/IPAddress.cpp \
   platform/paths.cpp platform/process_args.cpp platform/update.cpp \
   platform/vpn.cpp platform/vpn_code.cpp platform/voacap.cpp \
-  platform/esp_compat.cpp platform/freertos_compat.cpp \
+  platform/android_net.cpp platform/esp_compat.cpp platform/freertos_compat.cpp \
   fs/EEPROM.cpp fs/FS.cpp \
   net/WiFi.cpp net/WiFiUdp.cpp net/WebServer.cpp net/ESPmDNS.cpp \
   net/mbedtls/sha1.cpp \
@@ -79,7 +79,7 @@ OBJECTS := \
 
 VPATH := . arduino platform fs net net/mbedtls $(TRXNET_DIR) $(SKETCH_DIR)
 
-.PHONY: all clean run win arm64 setcap
+.PHONY: all clean run win arm64 android setcap
 
 all: $(BUILD_DIR)/$(TARGET)
 
@@ -172,6 +172,26 @@ arm64:
 	  TARGET=wifilt \
 	  LDFLAGS="-static-libstdc++ -static-libgcc" \
 	  LDLIBS="-lpthread"
+
+# Android (android/, docs in the app's own README): the same server, started by
+# the app as a child process. It is named lib*.so because Android only unpacks --
+# and only allows to execute -- files of that name in the app's library folder.
+# The public edition always. ANDROID_ABI=x86_64 is for the emulator.
+# 16 KB pages: required by devices from Android 15 on; harmless elsewhere.
+ANDROID_NDK  ?= $(lastword $(sort $(wildcard $(HOME)/Android/Sdk/ndk/*)))
+ANDROID_API  ?= 26
+ANDROID_ABI  ?= arm64-v8a
+ANDROID_ARCH  = $(if $(filter x86_64,$(ANDROID_ABI)),x86_64,aarch64)
+ANDROID_BIN   = $(ANDROID_NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin
+android:
+	@test -x "$(ANDROID_BIN)/clang++" || { echo "no Android NDK found (ANDROID_NDK=...)"; exit 1; }
+	$(MAKE) NO_ADDONS=1 \
+	  CXX=$(ANDROID_BIN)/$(ANDROID_ARCH)-linux-android$(ANDROID_API)-clang++ \
+	  CC=$(ANDROID_BIN)/$(ANDROID_ARCH)-linux-android$(ANDROID_API)-clang \
+	  BUILD_DIR=build-android/$(ANDROID_ABI) \
+	  TARGET=libwifilt.so \
+	  LDFLAGS="-pie -static-libstdc++ -Wl,-z,max-page-size=16384" \
+	  LDLIBS="-landroid -llog"
 
 # Add-on pages (addons/<name>/data, see "Add-ons" in wifilt.ino) are served
 # beside data/ as further --data-dir overlays.

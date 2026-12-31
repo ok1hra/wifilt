@@ -13,6 +13,10 @@
 
 #include "Udp.h"
 #include "socket_compat.h"
+#if defined(__ANDROID__)
+  // Also for the raw sockets in icomLanClient.h and rkey_net.h.
+  #include "android_net.h"
+#endif
 
 class WiFiUDP : public UDP {
 public:
@@ -55,4 +59,7 @@ private:
   IPAddress            lastRemote;
   uint16_t             lastRemotePort = 0;
   NativeBroadcastEcho  broadcastEcho;   // see endPacket()/parsePacket()
+#if defined(__ANDROID__)
+  unsigned             lanGeneration = 0;   // the WiFi it is bound to
+#endif
 };

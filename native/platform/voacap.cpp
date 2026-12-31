@@ -3,7 +3,7 @@
 // GPL-3.0-or-later; its docs/VOACAP.md has the reasons).
 #include "voacap.h"
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 
 #include "paths.h"
 

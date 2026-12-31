@@ -7,6 +7,7 @@
 /native/build/
 /native/build-win/
 /native/build-arm64-addons/
+/native/build-android/
 /native/build-public/
 /native/build-win-public/
 /native/dist-addons/

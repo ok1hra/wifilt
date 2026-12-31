@@ -29,6 +29,18 @@
   #endif
 #endif
 
+// Linux with a /sys and a /proc/net this process may read. An Android app may
+// not; there the app itself supplies the figures (platform/android_net.h).
+#if defined(__linux__) && !defined(__ANDROID__)
+  #define WIFILT_LINUX_HOST 1
+#else
+  #define WIFILT_LINUX_HOST 0
+#endif
+
+#if defined(__ANDROID__)
+  #include "android_net.h"
+#endif
+
 WiFiClass WiFi;
 
 // The remote access VPN's TAP (native/platform/vpn.cpp names it wlvpn0). Kept
@@ -231,6 +243,10 @@ void refreshOwnInterfacesLocked() {
     // out of it: TrxNet discovery across the internet would merge the home
     // station's net with the laptop's and set off NET_ID conflicts.
     if (isVpnInterface(entry->ifa_name)) broadcast = 0;
+#if defined(__ANDROID__)
+    // Nor out of the phone's mobile data link.
+    if (!nativeIsLanInterface(entry->ifa_name)) broadcast = 0;
+#endif
     g_own.push_back({own, broadcast, if_nametoindex(entry->ifa_name)});
   }
   freeifaddrs(interfaces);
@@ -397,6 +413,9 @@ wifilt_socket_t connectTo(const char *host, uint16_t port, int32_t timeoutMs,
     if (handle == WIFILT_INVALID_SOCKET) continue;
 
     nativeSocketSetNonBlocking(handle, true);
+#if defined(__ANDROID__)
+    nativeBindSocketFor(handle, entry->ai_addr);
+#endif
     int rc = ::connect(handle, entry->ai_addr, (socklen_t)entry->ai_addrlen);
 
     bool connected = (rc == 0);
@@ -852,6 +871,9 @@ bool primaryInterface(IPAddress *address, uint8_t mac[6]) {
     // Not the remote access VPN: SETUP shows the LAN address, and the ICOM
     // scan sweeps the /24 around this one.
     if (isVpnInterface(entry->ifa_name)) continue;
+#if defined(__ANDROID__)
+    if (!nativeIsLanInterface(entry->ifa_name)) continue;
+#endif
 
     struct sockaddr_in *in = (struct sockaddr_in *)entry->ifa_addr;
     if (address) *address = IPAddress((uint32_t)in->sin_addr.s_addr);
@@ -977,7 +999,7 @@ static const char *hostLabelFromModel() {
   // (host_status.h), which wifilt sends from a Pi alone.
   const char *forced = getenv("WIFILT_HOST_LABEL");
   if (forced && (strcmp(forced, "RPI") == 0 || strcmp(forced, "PC") == 0)) return forced;
-#if defined(__linux__)
+#if WIFILT_LINUX_HOST
   FILE *file = fopen("/proc/device-tree/model", "r");
   if (file) {
     char model[64] = "";
@@ -987,7 +1009,11 @@ static const char *hostLabelFromModel() {
     if (strncmp(model, "Raspberry Pi", 12) == 0) return "RPI";
   }
 #endif
+#if defined(__ANDROID__)
+  return "PHONE";
+#else
   return "PC";
+#endif
 }
 
 const char *nativeHostLabel() {
@@ -995,7 +1021,7 @@ const char *nativeHostLabel() {
   return label;
 }
 
-#if defined(__linux__)
+#if WIFILT_LINUX_HOST
 // The interface is a WiFi client (managed mode), not an AP, ad-hoc or monitor
 // one. SIOCGIWMODE is cfg80211's wireless-extensions shim, built into Raspberry
 // Pi OS and the usual desktop kernels; a kernel without it answers with an
@@ -1048,7 +1074,7 @@ static int readHostWifiRssi() {
 #endif
 
 int nativeHostWifiRssi() {
-#if defined(__linux__)
+#if WIFILT_LINUX_HOST
   // /state is polled by every open page; the files are cheap but not free, and
   // the driver refreshes its figure about once a second anyway.
   static std::mutex lock;
@@ -1061,6 +1087,8 @@ int nativeHostWifiRssi() {
     stampMs = now;
   }
   return cached;
+#elif defined(__ANDROID__)
+  return nativeAndroidRssi();   // the app says (android_net.h)
 #else
   return -999;   // Windows/macOS: not wired up; the topbar then shows nothing
 #endif
@@ -1074,7 +1102,7 @@ int nativeHostWifiRssi() {
 // here -- a Pi that fell back to its setup hotspot is exactly the case where
 // the OI3 display is the only way to learn the network name.
 
-#if defined(__linux__)
+#if WIFILT_LINUX_HOST
 // dBm from /proc/net/wireless for one interface, or -999.
 static int wirelessLevel(const char *ifname) {
   FILE *file = fopen("/proc/net/wireless", "r");
@@ -1251,7 +1279,7 @@ static NativeHostNet readHostNet() {
 #endif
 
 NativeHostNet nativeHostNet() {
-#if defined(__linux__)
+#if WIFILT_LINUX_HOST
   static std::mutex lock;
   static uint64_t stampMs = 0;
   static NativeHostNet cached;

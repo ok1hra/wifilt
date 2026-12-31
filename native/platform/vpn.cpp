@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 
 #include "paths.h"
 #include "update.h"     // nativeRootIsOverlay()

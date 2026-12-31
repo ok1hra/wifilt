@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)   // no getrandom() before Android 9
   #include <sys/random.h>
 #endif
 
@@ -24,7 +24,7 @@ int symbolValue(char c) {
 }
 
 bool randomBytes(uint8_t *out, size_t n) {
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)   // no getrandom() before Android 9
   size_t got = 0;
   while (got < n) {
     ssize_t r = getrandom(out + got, n - got, 0);

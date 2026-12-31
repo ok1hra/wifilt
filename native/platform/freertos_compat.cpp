@@ -5,6 +5,10 @@
 #include <mutex>
 #include <thread>
 
+#if defined(__ANDROID__)
+  #include <sys/resource.h>
+#endif
+
 // A task is a std::thread plus the counting notification FreeRTOS gives every
 // task for free. The audio channel uses exactly one of these.
 struct NativeTask {
@@ -48,6 +52,11 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t entry, const char *,
 
   task->thread = std::thread([task, entry, parameters]() {
     currentTask = task;
+#if defined(__ANDROID__)
+    // The radio wants a packet every 20 ms; on a phone everything else that
+    // moves competes for the same cores. -16 is Android's own "audio" level.
+    setpriority(PRIO_PROCESS, 0, -16);   // 0 = this thread
+#endif
     entry(parameters);
     std::lock_guard<std::mutex> guard(task->lock);
     task->finished = true;

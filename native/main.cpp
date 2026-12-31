@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)
   #include <execinfo.h> // see onCrash()'s own comment
 #endif
 #include <unistd.h>
@@ -45,6 +45,10 @@
 #include "process_args.h"
 #include "socket_compat.h"
 #include "vpn.h"
+#if defined(__ANDROID__)
+  #include "android_net.h"
+  #include <sys/resource.h>
+#endif
 
 #ifdef _WIN32
   // windows.h already came in via Arduino.h; timeapi.h is where
@@ -89,7 +93,7 @@ namespace {
 void onCrash(int sig) {
   const char msg[] = "\n=== CRASH ===\n";
   write(2, msg, sizeof(msg) - 1);
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__ANDROID__)
   void *frames[32];
   int n = backtrace(frames, 32);
   backtrace_symbols_fd(frames, n, 2);
@@ -294,6 +298,10 @@ bool parseArguments(int argc, char **argv, uint16_t *port) {
       g_lanLocalPortBaseOverride = (uint16_t)atoi(argv[++i]);
     } else if (flag == "--vpn-pair" && hasValue) {
       vpnPairArg = argv[++i];
+#if defined(__ANDROID__)
+    } else if (flag == "--android-control") {
+      nativeAndroidControlStart();   // android_net.h
+#endif
     } else if (flag == "--vpn-enable") {
       vpnEnable = true;
     } else if (flag == "--vpn-desc" && hasValue) {
@@ -371,6 +379,11 @@ int main(int argc, char **argv) {
 
   setup();
   rememberHttpPort(port != 0);
+#if defined(__ANDROID__)
+  nativeAndroidReportListeners();
+  // The loop feeds the audio task (freertos_compat.cpp) and keys the radio.
+  setpriority(PRIO_PROCESS, 0, -10);
+#endif
 
   // (2) Pace the loop. A pass that finished in under a millisecond sleeps the
   // remainder, which still leaves roughly a thousand passes a second -- far
