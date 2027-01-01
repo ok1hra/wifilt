@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
+    <!-- The app updates itself from the project's page (Updater.kt). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- No cloud backup: the configuration holds radio passwords and tokens. -->
     <application
         android:allowBackup="false"
@@ -41,5 +45,9 @@
             android:foregroundServiceType="connectedDevice" />
         <!-- Empty, in the process of the pages: ServerService binds to it. -->
         <service android:name=".PagesService" android:exported="false" />
+        <receiver android:name=".InstallAnswer" android:exported="false" />
+        <receiver android:name=".Updated" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
     </application>
 </manifest>

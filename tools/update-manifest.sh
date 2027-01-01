@@ -7,7 +7,8 @@
 # VERSION is REV ("20261113") or REV.BUILD ("20261113.1", a same-day release).
 #
 # DIST_DIR holds the finished archives (wifilt-REV-linux-x86_64.tar.gz,
-# wifilt-REV-linux-arm64.tar.gz, wifilt-REV-windows-x64.zip). Only the archives
+# wifilt-REV-linux-arm64.tar.gz, wifilt-REV-windows-x64.zip) and the Android app
+# (wifilt-REV-android.apk, read by android/.../Updater.kt). Only the archives
 # that exist are listed: a release without a cross toolchain simply has no
 # entry for that platform, and the updater then says "no build for this
 # platform" instead of offering a download that 404s.
@@ -42,9 +43,10 @@ build=$((10#$build))
 
 entries=()
 oi3_fw=""
-for plat in linux-x86_64 linux-arm64 windows-x64; do
+for plat in linux-x86_64 linux-arm64 windows-x64 android; do
   ext=tar.gz
   [[ "$plat" == windows-* ]] && ext=zip
+  [[ "$plat" == android ]] && ext=apk
   name="wifilt-${version}-${plat}.${ext}"
   file="${dist}/${name}"
   [[ -f "$file" ]] || continue

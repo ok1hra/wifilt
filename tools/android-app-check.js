@@ -309,6 +309,8 @@ async function pages() {
 
   // 10. The page process dies: same page again, the radio let go.
   await until(() => modem.js(`/ready/.test(document.getElementById("aud1State").textContent)`), 30000);
+  // The page keeps its F-keys disabled until it has seen the radio again.
+  check("the page offers TX again", await until(() => modem.js(`!document.querySelector('#jttyFkeys [data-fkey="1"]').disabled`), 10000));
   const offs = count("radio", /TX OFF/g), ons = count("radio", /TX ON/g);
   await modem.js(F1);
   check("keyed before the page crash", await until(() => count("radio", /TX ON/g) > ons, 8000),
@@ -327,6 +329,14 @@ async function pages() {
   shell(`${start}; am start -f 0x10008000 -n ${APP}/com.remoteqth.wifilt.MainActivity`);
   await sleep(7000);
   check("launched twice at once, the server lives", await until(up, 15000, 500));
+  // Opened again while the page is too busy to have read the goodbye.
+  const busy = appPid(), readies = count("app", /@READY/g), ends = count("app", /shutting down/g);
+  shell(`run-as ${APP} kill -STOP ${busy}`);
+  shell(`run-as ${APP} am startservice --user 0 -n ${APP}/com.remoteqth.wifilt.ServerService -a stop`);
+  await until(() => count("app", /shutting down/g) > ends, 9000); await sleep(800);
+  shell(start); await sleep(300); shell(`run-as ${APP} kill -CONT ${busy}`);
+  check("opened while still closing: it opens", await until(() => count("app", /@READY/g) > readies, 20000) && await until(up, 15000, 500)
+    && /wifilt/.test(shell("dumpsys activity activities | grep -i resumedactivity")));
   shell("input keyevent KEYCODE_HOME");
 }
 (process.env.PART === "pages" ? pages : main)().catch(e => check("harness", false, e.stack)).then(() => {

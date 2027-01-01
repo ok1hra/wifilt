@@ -92,7 +92,7 @@ async function main() {
 
     // ---- a whole message from F1 ---------------------------------------------------
     const drained2 = countLog(/AUD1 \| TX drained/g);
-    await evaluate(`document.getElementById("jttyFkeys").querySelector('[data-fkey="0"]').click()`);
+    await evaluate(`document.getElementById("jttyFkeys").querySelector('[data-fkey="1"]').click()`);
     const sent2 = await waitFor(`/^sent$/.test(document.getElementById("jttyTxState").textContent) && !document.body.classList.contains("radio-transmitting")`, 15000);
     check("F1 sends CQ as one message", sent2 && countLog(/AUD1 \| TX drained/g) > drained2, await evaluate(`document.getElementById("jttyTxState").textContent`));
     const f1echo = await evaluate(`[...document.querySelectorAll("#jttyRxLog .jtty-tx .jtty-text")].pop().textContent`);

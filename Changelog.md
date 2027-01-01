@@ -11,6 +11,17 @@ published.
 
 ## Working tree — not committed
 
+**WIFILT for Android.**
+
+* The public edition as an app: server and pages in one APK, for networked Icoms. Installed from the
+  download page, not from Google Play; it updates itself from there. Manual: `manual/en/android.md`.
+* The server in it answers only the app (access token); pages are tabs; the log is backed up to a
+  folder of the operator's choice.
+* **All platforms:** PTT OFF is repeated while the radio still reports TX — WiFi can go in the very
+  moment it is sent. QRPLog and the OHF header fit a narrow screen.
+* `latest.json` has an entry `android`; updaters that do not know it ignore it.
+* Tests: `tools/android-app-check.sh` (also `PART=pages`), `tools/android-update-check.sh`.
+
 **OHF: open-hf-2800 v0.7.1-beta.2, the link.**
 
 * The previous update took over the receiver only. Now the link too: gear **G1H** is sent as well (when

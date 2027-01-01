@@ -5,7 +5,7 @@
 WIFILT is a web interface for Icom transceivers on the network (ICOM-LAN) and, through
 **local-trx**, for practically any radio connected to a PC: a contest logbook, a DX cluster, the
 digital modes JS8Call, RTTY, JTTY, WSPR, Mercury and OHF, and the station setup — all in a browser. It
-runs on the RemoteQTH ESP32 box, on a Linux PC, on a Raspberry Pi and on Windows.
+runs on the RemoteQTH ESP32 box, on a Linux PC, on a Raspberry Pi, on Windows and on Android.
 
 Every page of the interface has its own chapter here. Each chapter starts with a screenshot whose
 controls are **numbered**; the list under it explains each number and how to use it. Palettes,
@@ -35,6 +35,7 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
 | **UPDATE** — update from the web (PC, RPi) | `/update.html` | [update.md](update.md) |
 | **WATCH** — viewers of the data pages (PC, RPi) | `/watch.html` | [watch.md](watch.md) |
 | **OI3 LCD — RPI menu** | Open Interface III | [oi3-lcd.md](oi3-lcd.md) |
+| **Android app** — installing, log backup, updates | phone, tablet | [android.md](android.md) |
 
 ## The navigation bar
 
@@ -93,14 +94,14 @@ radio is on, reads the radio's own SWR meter and draws the curve.
 
 ## Where WIFILT runs
 
-| | ESP32 box | Linux PC / Raspberry Pi | Windows |
-|---|---|---|---|
-| Radios over ICOM-LAN, CI-V, TrxNet | yes | yes | yes |
-| Any radio through **local-trx** | (local-trx on a PC) | yes | yes |
-| Update from the web ([UPDATE](update.md)) | web installer | yes | yes |
-| [WATCH](watch.md), [Remote access](setup.md#remote-access) | no | yes (VPN: Linux) | WATCH yes |
-| VOACAP in DXC and QRPLog, DeepRTTY decoder, [CW palette](qrplog.md#cw-palette-deepcw) (DeepCW) | no | yes | DeepRTTY, CW palette |
-| [BD](bd.md) band decoder | HW rev 04 | no | no |
+| | ESP32 box | Linux PC / Raspberry Pi | Windows | [Android](android.md) |
+|---|---|---|---|---|
+| Radios over ICOM-LAN, CI-V, TrxNet | yes | yes | yes | ICOM-LAN, TrxNet |
+| Any radio through **local-trx** | (local-trx on a PC) | yes | yes | (local-trx on a PC) |
+| Update from the web ([UPDATE](update.md)) | web installer | yes | yes | by itself |
+| [WATCH](watch.md), [Remote access](setup.md#remote-access) | no | yes (VPN: Linux) | WATCH yes | no |
+| VOACAP in DXC and QRPLog, DeepRTTY decoder, [CW palette](qrplog.md#cw-palette-deepcw) (DeepCW) | no | yes | DeepRTTY, CW palette | DeepRTTY, CW palette |
+| [BD](bd.md) band decoder | HW rev 04 | no | no | no |
 
 ### local-trx
 

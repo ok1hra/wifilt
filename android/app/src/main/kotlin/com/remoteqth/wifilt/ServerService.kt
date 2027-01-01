@@ -25,6 +25,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.PowerManager
+import android.os.SystemClock
 import java.net.Inet4Address
 import kotlin.system.exitProcess
 
@@ -33,7 +34,8 @@ import kotlin.system.exitProcess
  *
  * Runs in its own process (see the manifest) and watches the one with the pages:
  * when that dies, there is nobody at the controls, so the radio is let go.
- * Messages: [MSG_HELLO] from the activity, [MSG_STATE], [MSG_RADIO] and [MSG_QUIT] to it.
+ * Messages: [MSG_HELLO] from the activity, [MSG_STATE], [MSG_RADIO], [MSG_QUIT] and
+ * [MSG_GONE] (the radio is released, an update may be installed) to it.
  */
 class ServerService : Service() {
     private lateinit var server: Server
@@ -59,8 +61,8 @@ class ServerService : Service() {
             val c = m.replyTo
             client = c
             holdPages()
-            runCatching { c.binder.linkToDeath({ main.post { if (client === c) shutDown() } }, 0) }
-                .onFailure { shutDown() }
+            runCatching { c.binder.linkToDeath({ main.post { if (client === c) shutDown(CRASHED) } }, 0) }
+                .onFailure { shutDown(CRASHED) }
             tellState()
             tellRadio()
         }
@@ -72,7 +74,7 @@ class ServerService : Service() {
 
     private fun tell(what: Int, text: String? = null) {
         val m = Message.obtain(null, what)
-        m.data = Bundle().apply { putString("text", text) }
+        m.data = Bundle().apply { putString("text", text); putLong("at", SystemClock.uptimeMillis()) }
         runCatching { client?.send(m) }
     }
 
@@ -98,26 +100,36 @@ class ServerService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) shutDown()
+        when (intent?.action) {
+            ACTION_STOP -> shutDown(CLOSED)
+            ACTION_INSTALL -> shutDown(INSTALLING)
+        }
         return START_NOT_STICKY
     }
 
     /** Swiped away from the recent apps: no page, so nothing may stay keyed. */
-    override fun onTaskRemoved(rootIntent: Intent?) = shutDown()
+    override fun onTaskRemoved(rootIntent: Intent?) = shutDown(CLOSED)
 
     // The radio first: until it is released this stays a foreground service, or
     // Android may freeze the process in the middle of the goodbye.
-    private fun shutDown() {
+    private fun shutDown(why: Int) {
         if (ending) return
         ending = true
         releasePages()              // first, or Android would start them again
-        tell(MSG_QUIT)
+        if (why != INSTALLING) tell(MSG_QUIT)
         server.stop {
-            ended = true        // yet still here for as long as an activity is bound
-            if (wantedAgain) exitProcess(0)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (why == INSTALLING) tell(MSG_GONE)
+            // Still in the foreground, or Android might freeze it half way.
+            if (why == CLOSED && !wantedAgain) Thread { Updater.installAfterExit(applicationContext); main.post(::over) }.start()
+            else over()
         }
+    }
+
+    private fun over() {
+        ended = true        // yet still here for as long as an activity is bound
+        if (wantedAgain) exitProcess(0)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     // The modems run in the pages. Off the screen their process counts as cached:
@@ -219,11 +231,27 @@ class ServerService : Service() {
 
     companion object {
         private const val CHANNEL = "server"
+        private const val CLOSED = 0
+        private const val CRASHED = 1
+        private const val INSTALLING = 2
         const val ACTION_STOP = "stop"
+        const val ACTION_INSTALL = "install"
         const val MSG_HELLO = 1
         const val MSG_STATE = 2
         const val MSG_QUIT = 3
         const val MSG_RADIO = 4
+        const val MSG_GONE = 5
+
+        /** After an update nobody sees the app any more: something to tap. */
+        fun sayUpdated(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel("updates", "Updates", NotificationManager.IMPORTANCE_LOW))
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            manager.notify(2, Notification.Builder(context, "updates").setSmallIcon(R.drawable.ic_wave)
+                .setContentTitle("WIFILT updated to ${BuildConfig.VERSION_NAME}").setContentText("Tap to open")
+                .setContentIntent(open).setAutoCancel(true).build())
+        }
         fun start(context: Context) {
             context.startForegroundService(Intent(context, ServerService::class.java))
         }

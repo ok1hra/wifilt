@@ -482,6 +482,8 @@ fi
 DESKTOP_LINUX="${ROOT_DIR}/native/dist/wifilt-${FW_REV}-linux-x86_64.tar.gz"
 DESKTOP_WIN="${ROOT_DIR}/native/dist/wifilt-${FW_REV}-windows-x64.zip"
 DESKTOP_ARM64="${ROOT_DIR}/native/dist/wifilt-${FW_REV}-linux-arm64.tar.gz"
+ANDROID_APK="${ROOT_DIR}/native/dist/wifilt-${FW_REV}-android.apk"   # tools/android-release.sh
+ANDROID_NAME="" ANDROID_SIZE=""
 DESKTOP_LINUX_NAME=""
 DESKTOP_WIN_NAME=""
 DESKTOP_ARM64_NAME=""
@@ -562,6 +564,14 @@ if [[ -f "$DESKTOP_ARM64" ]]; then
   cp "$DESKTOP_ARM64" "${OUTPUT_DIR}/${DESKTOP_ARM64_NAME}"
   if archive_has_local_trx "$DESKTOP_ARM64" "wifilt-linux-arm64" tar; then DESKTOP_ARM64_LTX=1; fi
   echo "==> Desktop archive: ${DESKTOP_ARM64_NAME} (${DESKTOP_ARM64_SIZE}$([[ $DESKTOP_ARM64_LTX -eq 1 ]] && echo ", with local-trx"))"
+fi
+# The Android app. Its version, its key and the absence of add-ons are checked where
+# it is built (tools/android-release.sh); installed apps find it in latest.json.
+if [[ -f "$ANDROID_APK" ]]; then
+  ANDROID_NAME="$(basename "$ANDROID_APK")"
+  ANDROID_SIZE="$(human_size "$(stat -c%s "$ANDROID_APK")")"
+  cp "$ANDROID_APK" "${OUTPUT_DIR}/${ANDROID_NAME}"
+  echo "==> Android app: ${ANDROID_NAME} (${ANDROID_SIZE})"
 fi
 # The n2n edge of remote access, stand-alone (native/vpn/build-n2n-dist.sh via
 # native/Makefile), for a computer without WIFILT -- SOFTWARE.md section 1.9
@@ -1457,6 +1467,32 @@ $(if [[ -n "$DESKTOP_WIN_NAME" ]]; then cat <<WINDOWS
       </details>
 WINDOWS
 fi)
+$(if [[ -n "$ANDROID_NAME" ]]; then cat <<ANDROID
+      <details class="platform" id="android">
+        <summary>
+          <span class="platform-name">Android phone or tablet</span>
+          <span class="platform-sub">radio on the network &bull; no hardware &bull; apk, ${ANDROID_SIZE}</span>
+        </summary>
+        <div class="platform-body">
+          <p class="dl-line">
+            <a href="${ANDROID_NAME}"><strong>${ANDROID_NAME}</strong></a>
+            &nbsp;&bull;&nbsp; Android 8 or newer, 64-bit ARM, ${ANDROID_SIZE}$(if [[ -n "$DESKTOP_SUMS_NAME" ]]; then echo "
+            &nbsp;&bull;&nbsp; <a href=\"${DESKTOP_SUMS_NAME}\">SHA256SUMS</a>"; fi)
+          </p>
+          <p>
+            Open this page on the phone, download the file and open it. Android asks whether your
+            browser may install apps &mdash; allow it. For a networked Icom on the same WiFi; a radio
+            on a cable needs a PC or a Raspberry&nbsp;Pi.
+          </p>
+          <p class="muted">
+            From then on the app keeps itself up to date from this page: it downloads a new version
+            when the phone is not on mobile data and installs it after you close the app. Tap the
+            version in its top bar to see or change that.
+          </p>
+        </div>
+      </details>
+ANDROID
+fi)
 $(if [[ -n "$N2N_SRC_NAME" ]]; then cat <<N2NPANEL
       <details class="platform" id="n2n">
         <summary>
@@ -1725,7 +1761,7 @@ done
 # on a copy into OUTPUT_DIR: this loop is an allowlist, and anything not named
 # in it never reaches the branch -- which is how the download links 404'd while
 # the files sat happily in build/gh-pages.
-for optional_file in "$DESKTOP_LINUX_NAME" "$DESKTOP_WIN_NAME" "$DESKTOP_ARM64_NAME" "$DESKTOP_SUMS_NAME" \
+for optional_file in "$DESKTOP_LINUX_NAME" "$DESKTOP_WIN_NAME" "$DESKTOP_ARM64_NAME" "$ANDROID_NAME" "$DESKTOP_SUMS_NAME" \
                      "$DESKTOP_LATEST_NAME" "$N2N_X64_NAME" "$N2N_ARM64_NAME" "$N2N_SRC_NAME"; do
   [[ -n "$optional_file" ]] || continue
   require_file "${OUTPUT_DIR}/${optional_file}" "desktop artifact ${optional_file}"

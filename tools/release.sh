@@ -464,7 +464,7 @@ fmt_num() { printf '%s' "$1" | rev | sed -E 's/([0-9]{3})/\1 /g' | rev | sed 's/
 # wrote_dist SCOPE DIR -- the archives of REV in DIR, and their sums.
 wrote_dist() {
   local f
-  for f in "$2"/wifilt-"$REV"-*.tar.gz "$2"/wifilt-"$REV"-*.zip "$2"/SHA256SUMS; do
+  for f in "$2"/wifilt-"$REV"-*.tar.gz "$2"/wifilt-"$REV"-*.zip "$2"/wifilt-"$REV"-*.apk "$2"/SHA256SUMS; do
     [[ -f "$f" ]] && wrote "$1" "PC balík" "${f#"${ROOT_DIR}"/} ($(fmt_num "$(stat -c %s "$f")") B)"
   done
   return 0
@@ -811,7 +811,7 @@ dist_build() {
   rm -rf "${dir}/assets"
   $want_ltx && bundle_local_trx_set "$dir"
   # After local-trx: the sums must describe what is actually published.
-  ( cd "$dir" && sha256sum ./*.tar.gz ./*.zip >SHA256SUMS 2>/dev/null || true )
+  ( cd "$dir" && sha256sum ./*.tar.gz ./*.zip ./wifilt-"$REV"-*.apk >SHA256SUMS 2>/dev/null || true )
   return 0
 }
 
@@ -1096,6 +1096,7 @@ dist_targets=(dist-linux)
 [[ -z "$DEGRADED_WINDOWS" ]] && dist_targets+=(dist-windows)
 [[ -z "$DEGRADED_ARM64"   ]] && dist_targets+=(dist-arm64)
 want_ltx=false
+want_apk=false
 
 menu_add h_build head 0 "sestavení"
 # ---- 1 REV
@@ -1136,6 +1137,10 @@ for _t in win arm64; do
   menu_add "ltx_$_t" bool 2 "zkompilovat chybějící cross hamlib/libserialport ($_t)" yes "on ltx"
   M_NOTE["ltx_$_t"]="řádově minuty, jednorázově"
 done
+
+# The installed apps look for it in latest.json; without it they just stay as they are.
+menu_add apk bool 1 "aplikace pro Android (APK, podepsaná)" yes "on p3"
+_apk_missing="$("${ROOT_DIR}/tools/android-release.sh" --ready 2>&1)" || M_OFF[apk]="${_apk_missing#ERROR: }"
 
 menu_add h_deploy head 0 "nasazení"
 # ---- 6 install on this computer
@@ -1220,6 +1225,8 @@ else
   want 1 && PLAN_NOTE[1]="$REV -> $TODAY"
 fi
 on ltx && want_ltx=true
+on apk && want_apk=true
+want 3 && $want_apk && PLAN_NOTE[3]+=" + APK"
 want 3 && $want_ltx && PLAN_NOTE[3]+=" + local-trx"
 for _t in win arm64; do on "ltx_$_t" && PLAN_LTX_CROSS[$_t]=yes; done
 if [[ -n "${M_TYPE[stopsvc]:-}" ]] && ! on stopsvc; then PLAN_STOP_SERVICES=no; fi
@@ -1327,6 +1334,10 @@ if ! skip_if_blocked 3; then
     # NO_ADDONS=1: native/dist is built without addons/ whatever is beside the
     # sketch -- it is what phase 7 publishes.
     dist_build "$DIST_DIR" NO_ADDONS=1 || { mark 3 "selhalo"; abort "make -C native dist selhal." 3; }
+    if $want_apk; then
+      "${ROOT_DIR}/tools/android-release.sh" "$DIST_DIR" || { mark 3 "selhalo"; abort "sestavení APK selhalo." 3; }
+      ( cd "$DIST_DIR" && sha256sum ./*.tar.gz ./*.zip ./wifilt-"$REV"-*.apk >SHA256SUMS 2>/dev/null || true )
+    fi
     missing_ltx="$(archives_missing_ltx "$DIST_DIR" | tr '\n' ' ')"
     if [[ -n "$missing_ltx" ]]; then
       if $FORCE; then
@@ -1489,6 +1500,10 @@ else
     [[ -f "$LINUX_ARCHIVE"   ]] || warn "  chybí linuxový archiv pro REV $REV -- stránka ho nenabídne"
     [[ -f "$win_archive"     ]] || warn "  chybí windowsový archiv pro REV $REV -- stránka ho nenabídne"
     [[ -f "$arm64_archive"   ]] || warn "  chybí Raspberry Pi archiv pro REV $REV -- stránka ho nenabídne"
+  fi
+
+  if [[ -s "${ROOT_DIR}/android/release-cert.sha256" && ! -f "${DIST_DIR}/wifilt-${REV}-android.apk" ]]; then
+    warn "  chybí aplikace pro Android pro REV $REV -- stránka ji nenabídne"
   fi
 
   missing_ltx="$(archives_missing_ltx "$DIST_DIR" | tr '\n' ' ')"

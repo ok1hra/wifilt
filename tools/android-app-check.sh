@@ -45,6 +45,7 @@ adb shell pm clear $APP >/dev/null
 adb shell pm clear com.google.android.documentsui >/dev/null    # it remembers the last folder
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
+adb shell settings put global hide_error_dialogs 1    # "System UI isn't responding" over everything
 for f in eeprom.bin radio-config.json; do
   adb push -q "$WORK/$f" "/data/local/tmp/$f" >/dev/null
   adb shell "run-as $APP sh -c 'mkdir -p files/config && cp /data/local/tmp/$f files/config/$f'"

@@ -36,6 +36,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 | **UPDATE** — aktualizace z webu (PC, RPi) | `/update.html` | [update.md](update.md) |
 | **WATCH** — diváci datových stránek (PC, RPi) | `/watch.html` | [watch.md](watch.md) |
 | **LCD OI3 — menu RPI** | Open Interface III | [oi3-lcd.md](oi3-lcd.md) |
+| **Aplikace pro Android** — instalace, záloha deníku, aktualizace | telefon, tablet | [android.md](android.md) |
 
 ## Navigační lišta
 
@@ -95,14 +96,14 @@ SWR metr samotného rádia a kreslí křivku.
 
 ## Kde WIFILT běží
 
-| | Krabička ESP32 | Linux PC / Raspberry Pi | Windows |
-|---|---|---|---|
-| Rádia přes ICOM-LAN, CI-V, TrxNet | ano | ano | ano |
-| Jakékoli rádio přes **local-trx** | (local-trx na PC) | ano | ano |
-| Aktualizace z webu ([UPDATE](update.md)) | webový instalátor | ano | ano |
-| [WATCH](watch.md), [Vzdálený přístup](setup.md#remote-access) | ne | ano (VPN: Linux) | WATCH ano |
-| VOACAP v DXC a QRPLogu, dekodér DeepRTTY, [paletka CW](qrplog.md#paletka-cw-deepcw) (DeepCW) | ne | ano | DeepRTTY, paletka CW |
-| [BD](bd.md) pásmový dekodér | HW rev 04 | ne | ne |
+| | Krabička ESP32 | Linux PC / Raspberry Pi | Windows | [Android](android.md) |
+|---|---|---|---|---|
+| Rádia přes ICOM-LAN, CI-V, TrxNet | ano | ano | ano | ICOM-LAN, TrxNet |
+| Jakékoli rádio přes **local-trx** | (local-trx na PC) | ano | ano | (local-trx na PC) |
+| Aktualizace z webu ([UPDATE](update.md)) | webový instalátor | ano | ano | sama |
+| [WATCH](watch.md), [Vzdálený přístup](setup.md#remote-access) | ne | ano (VPN: Linux) | WATCH ano | ne |
+| VOACAP v DXC a QRPLogu, dekodér DeepRTTY, [paletka CW](qrplog.md#paletka-cw-deepcw) (DeepCW) | ne | ano | DeepRTTY, paletka CW | DeepRTTY, paletka CW |
+| [BD](bd.md) pásmový dekodér | HW rev 04 | ne | ne | ne |
 
 ### local-trx
 

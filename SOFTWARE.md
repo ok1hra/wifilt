@@ -173,7 +173,7 @@ at the antenna, in the car, or on a hill, and you work it from the sofa.
 it carries control, metering *and audio in both directions*. There is no USB cable to the
 computer and no sound card to configure. Put the radio where the antenna is.
 
-**Multiplatform, because it is a web page.** Android, iOS, macOS, Windows, Linux — anything
+**Multiplatform, because it is a web page** (and for Android there is an [app](manual/en/android.md) with the server in it). Android, iOS, macOS, Windows, Linux — anything
 with a modern browser. No app store, no drivers, no installer, no per-platform version to
 wait for.
 
@@ -5278,6 +5278,7 @@ serves from its own web UI, linked in the footer of the SETUP, JS8, RTTY, JTTY, 
 | Wake-lock media in `data/wake-lock.js` | [NoSleep.js](https://github.com/richtr/NoSleep.js) — Rich Tibbett | MIT |
 | SETUP page's Wi-Fi QR code (`data/qrcode.min.js`) | [qrcodejs](https://github.com/davidshimjs/qrcodejs) — davidshimjs, after Kazuhiko Arase | MIT |
 | `String` and other core classes vendored into the native (PC) build | ESP32 Arduino core — see `native/arduino/NOTICE.md` | LGPL-2.1-or-later, one file MIT |
+| AndroidX WebKit and what it brings, the Kotlin standard library, LLVM libc++ — Android app only | [androidx](https://developer.android.com/jetpack/androidx), [Kotlin](https://github.com/JetBrains/kotlin), [LLVM](https://llvm.org/); notice in `android/app/src/main/assets/THIRD-PARTY-NOTICES.txt`, inside the APK | Apache-2.0 |
 
 Icom is a registered trademark of Icom Incorporated. WIFILT is an independent software
 project and is not affiliated with, endorsed by, or sponsored by Icom Incorporated.

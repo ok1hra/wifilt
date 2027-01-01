@@ -43,6 +43,9 @@ class PageFiles(private val activity: Activity) {
         io.execute { dir.deleteRecursively(); dir.mkdirs() }
     }
 
+    /** The version in the topbar: true = tapped, false = a page asks what to show. */
+    var updates: (Boolean) -> Unit = {}
+
     fun attach(web: WebView) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
@@ -73,6 +76,7 @@ class PageFiles(private val activity: Activity) {
                     if (got.kind == "backup") backUp(got) else activity.runOnUiThread { waiting += got; askWhere() }
                 }
             }
+            "update" -> updates(m.optBoolean("open"))
             "log" -> if (m.getInt("qsos") > 0) offerBackup()
             "failed" -> fail(Exception(m.optString("why")), quiet = m.optString("kind") == "backup")
         }

@@ -356,6 +356,20 @@ machine — see the glibc caveat above).
 
 ---
 
+### Android
+
+The same server in an app, see [android/README.md](android/README.md) for what it needs:
+
+```bash
+android/gradlew -p android assembleDebug     # a test build, installed beside a released one
+tools/android-key.sh                         # once, ever: the key releases are signed with
+tools/android-release.sh native/dist         # the signed APK; release.sh does this by itself
+```
+
+Installed apps accept only the key they were signed with. Its fingerprint is in
+`android/release-cert.sha256`, the key itself never in the repository. Checks, in an emulator with
+the fake radio: `tools/android-app-check.sh` (also with `PART=pages`), `tools/android-update-check.sh`.
+
 ## 5. LOCAL-TRX: a hamlib bridge for non-ICOM radios
 
 `local-trx/` is a second, separate PC program, built and run independently of the `wifilt`

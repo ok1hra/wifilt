@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -53,9 +54,12 @@ class MainActivity : Activity() {
     private lateinit var message: TextView
     private val tabs = mutableListOf<LiveWebView>()
     private lateinit var files: PageFiles
+    private lateinit var updater: Updater
+    private var service: Messenger? = null
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
     private val main = Handler(Looper.getMainLooper())
     private var serviceEnds = false
+    private var openedAt = 0L
     private var transmitting = false
     private var pagesDied = 0L
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { m ->
@@ -63,11 +67,18 @@ class MainActivity : Activity() {
             ServerService.MSG_STATE -> show(m.data.getString("text").orEmpty())
             ServerService.MSG_RADIO -> m.data.getString("text").orEmpty().let {
                 transmitting = it.startsWith("1")
+                updater.transmitting = transmitting
+                updater.linked = it.endsWith("1")
                 // Without a radio there is nothing to keep an eye on.
                 if (it.endsWith("1")) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            ServerService.MSG_QUIT -> { serviceEnds = true; finishAndRemoveTask() }
+            ServerService.MSG_GONE -> updater.serverGone()
+            // Busy loading a page, this may be read seconds late: opened again since,
+            // it stays, and hello() has the service start anew.
+            ServerService.MSG_QUIT ->
+                if (openedAt > m.data.getLong("at")) hello()
+                else { serviceEnds = true; finishAndRemoveTask() }
         }
         true
     })
@@ -78,6 +89,11 @@ class MainActivity : Activity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         files = PageFiles(this)
         files.backupNow = ::backUpLog
+        updater = Updater(this, ::showUpdate, ::hello)
+        updater.ending = {
+            startService(Intent(this, ServerService::class.java).setAction(ServerService.ACTION_INSTALL))
+        }
+        files.updates = { if (it) updater.show() else showUpdate() }
         buildViews()
         catchBack()
         addShortcut()
@@ -86,11 +102,26 @@ class MainActivity : Activity() {
         ServerService.start(this)
         bindService(Intent(this, ServerService::class.java), connection, Context.BIND_AUTO_CREATE)
         main.postDelayed(hourly, 60_000)
+        main.postDelayed(updates, if (BuildConfig.DEBUG) 3_000 else 30_000)
+        getSystemService(NotificationManager::class.java).cancel(2)
+        updater.started()
         if (intent.action == ACTION_BACKUP) files.chooseFolder()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updater.resumed()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        openedAt = SystemClock.uptimeMillis()
+        // The same the other way round: closing already when the opening gets here.
+        if (isFinishing) {
+            startActivity(Intent(this, MainActivity::class.java).setAction(intent.action)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
         if (intent.action == ACTION_BACKUP) files.chooseFolder()
     }
 
@@ -100,6 +131,23 @@ class MainActivity : Activity() {
             main.postDelayed(this, 10 * 60_000)     // PageFiles knows when it is due
         }
     }
+
+    private val updates = object : Runnable {
+        override fun run() {
+            updater.tick()
+            main.postDelayed(this, 10 * 60_000)
+        }
+    }
+
+    /** The topbar of every page: data/fw-version.js listens. */
+    private fun showUpdate() {
+        val (version, note) = updater.badge() ?: Pair("", "")
+        val script = "window.wifiltUpdate={version:'$version',note:'$note'};" +
+            "window.dispatchEvent(new Event('wifilt-update'))"
+        tabs.forEach { if (isOwn(Uri.parse(it.url ?: ""))) it.evaluateJavascript(script, null) }
+    }
+
+    fun updateFailed(why: String) = updater.failed(why)
 
     // Reading a large log takes the page a moment, so never while it transmits,
     // and rather in a page that is no modem.
@@ -155,14 +203,20 @@ class MainActivity : Activity() {
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-            val hello = Message.obtain(null, ServerService.MSG_HELLO)
-            hello.replyTo = inbox
-            runCatching { Messenger(binder).send(hello) }
+            service = Messenger(binder)
+            hello()
         }
         // The server's process died; START_NOT_STICKY, so bring it back.
         override fun onServiceDisconnected(name: ComponentName) {
             if (!isFinishing && !serviceEnds) runCatching { ServerService.start(this@MainActivity) }
         }
+    }
+
+    // To a service that has said goodbye it means: start again.
+    private fun hello() {
+        val hello = Message.obtain(null, ServerService.MSG_HELLO)
+        hello.replyTo = inbox
+        runCatching { service?.send(hello) }
     }
 
     private fun show(state: String) {
@@ -263,7 +317,9 @@ class MainActivity : Activity() {
                 view.post { close(view); select(open) }
                 return true
             }
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            // The version in the topbar, on a WebView too old for the bridge.
+            if (request.url.toString() == BuildConfig.PAGE_URL) updater.show()
+            else runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
             if (fresh && tabs.size > 1) view.post { close(view) }
             return true
         }
@@ -345,6 +401,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacks(hourly)
+        main.removeCallbacks(updates)
+        updater.gone()
         // Launched twice at once (Android itself does that after an update), the
         // older activity must not take the newer one's server down with it.
         if (isFinishing && !serviceEnds && newest === this) runCatching {
@@ -362,6 +420,7 @@ class MainActivity : Activity() {
         private const val OLDEST_WEBVIEW = 111
         @SuppressLint("StaticFieldLeak")
         private var newest: MainActivity? = null
+        fun current() = newest
     }
 }
 

@@ -41,6 +41,8 @@
 
   var localRev  = null;
   var remoteRev = null;
+  var appBridge = window.wifiltApp;   // Android app: it knows the newest version and installs it
+  var appNote   = '';
   var wifiRssi  = null;
   // Native build only (PC / Raspberry Pi): whose WiFi this is and its dBm.
   // hostName null = the ESP32 box, which shows wifiRssi unlabelled as before.
@@ -753,6 +755,7 @@
                          : (hasUpdate ? 'New firmware available — click to open web installer'
                                       : 'Open web installer');
     a.textContent = 'FW ' + localRev;
+    if (appBridge) { a.title = 'Updates'; a.addEventListener('click', openAppUpdate); }
     el.appendChild(a);
     if (wizard && (updState === 'running' || updState === 'offline')) {
       var busy = document.createElement('a');
@@ -767,7 +770,8 @@
       if (!wizard) { upd.target = '_blank'; upd.rel = 'noopener'; }
       upd.className = 'fw-update-link';
       upd.title     = a.title;
-      upd.textContent = ' → ' + newRev + ' ▲';
+      upd.textContent = ' → ' + newRev + ' ' + (appNote || '▲');
+      if (appBridge) upd.addEventListener('click', openAppUpdate);
       el.appendChild(upd);
     }
     if (wizard && hasUpdate) maybeShowBanner(newRev);
@@ -945,7 +949,22 @@
       });
   }
 
+  function openAppUpdate(event) {
+    event.preventDefault();
+    appBridge.postMessage('{"t":"update","open":true}');
+  }
+
   function fetchRemote() {
+    if (appBridge) {
+      window.addEventListener('wifilt-update', function () {
+        var u = window.wifiltUpdate || {};
+        remoteRev = u.version || null;
+        appNote   = u.note || '';
+        render();
+      });
+      appBridge.postMessage('{"t":"update"}');
+      return;
+    }
     fetch(MANIFEST_URL)
       .then(function (r) { return r.json(); })
       .then(function (d) {
