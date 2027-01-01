@@ -44,8 +44,11 @@ keeps its mobile data for the cluster and the maps.
 - **Files** are saved and opened through Android's own dialog.
 
 > **Do not use *Force stop* in Android's settings while transmitting.** The app is then ended
-> without a chance to tell the radio. Set a transmit time limit in the radio's own menu, if it has
-> one; it is the last resort with any remote control.
+> without a chance to tell the radio: the modulation stops, but the radio stays keyed. An IC-705
+> gives up after about a minute, or as soon as you start the app again. The safety net is the radio's own
+> transmit time limit: on an IC-705
+> (**SET → Function → Time-Out Timer**) the app sets it to 5 minutes at every start if it is off or
+> longer; on other radios switch it on yourself. It is the last resort with any remote control.
 
 ## Back up the log
 

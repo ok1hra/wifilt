@@ -40,7 +40,8 @@ on = dict(off, enabled=True, connection="lan", civaddr="A4", lanip="10.0.2.2",
 json.dump({"version": 1, "trx1": on, "trx2": off, "trx3": off}, open(sys.argv[1] + "/radio-config.json", "w"))
 P
 
-adb install -r -t "$APK" | tail -1
+adb uninstall $APP >/dev/null 2>&1      # a test version left there may be newer
+adb install -t "$APK" | tail -1 | grep Success || { echo "ANDROID APP FAIL (not installed)"; exit 1; }
 adb shell pm clear $APP >/dev/null
 adb shell pm clear com.google.android.documentsui >/dev/null    # it remembers the last folder
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS

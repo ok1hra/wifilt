@@ -96,7 +96,20 @@ struct IcomLanFarewellRtc {
 #endif
 static const uint8_t ICOM_FAREWELL_RTC_SLOTS = 4;
 static const uint32_t ICOM_FAREWELL_RTC_MAGIC = 0x1C0FA4E2u;
+#if defined(__ANDROID__)
+// Android ends the app without a word as well ("Force stop"); there the record
+// lives in a file (android_net.cpp). Measured with an IC-705
+// (2027-01-01): 63 s until it took the next session.
+#include "android_net.h"
+static_assert(sizeof(IcomLanFarewellRtc) * ICOM_FAREWELL_RTC_SLOTS <= 4096, "one page");
+static inline IcomLanFarewellRtc& icomFarewellRtcSlot(uint8_t i) {
+  static IcomLanFarewellRtc* kept = (IcomLanFarewellRtc*)androidKeptPage("session.bin");
+  return kept[i];
+}
+#else
 static RTC_NOINIT_ATTR IcomLanFarewellRtc icomFarewellRtc[ICOM_FAREWELL_RTC_SLOTS];
+static inline IcomLanFarewellRtc& icomFarewellRtcSlot(uint8_t i) { return icomFarewellRtc[i]; }
+#endif
 static inline uint32_t icomFarewellRtcSum(const IcomLanFarewellRtc& r) {
   const uint8_t* p = (const uint8_t*)&r;
   uint32_t h = 2166136261u;
@@ -1146,7 +1159,10 @@ private:
   }
 
   void saveFarewellRtc(const Farewell& f) {
-    IcomLanFarewellRtc& r = icomFarewellRtc[radioSlot % ICOM_FAREWELL_RTC_SLOTS];
+    IcomLanFarewellRtc& r = icomFarewellRtcSlot(radioSlot % ICOM_FAREWELL_RTC_SLOTS);
+#if defined(__ANDROID__)
+    std::lock_guard<std::mutex> guard(androidKeptLock());
+#endif
     r.magic = ICOM_FAREWELL_RTC_MAGIC;
     r.ip = (uint32_t)f.ip;
     r.ctrlPort = f.ctrlPort; r.civPort = f.civPort; r.civLocalPort = f.civLocalPort;
@@ -1163,10 +1179,12 @@ private:
     uint8_t i = radioSlot % ICOM_FAREWELL_RTC_SLOTS;
     if (looked[i]) return;
     looked[i] = true;
-    IcomLanFarewellRtc& r = icomFarewellRtc[i];
+    IcomLanFarewellRtc& r = icomFarewellRtcSlot(i);
     bool valid = r.magic == ICOM_FAREWELL_RTC_MAGIC && r.sum == icomFarewellRtcSum(r)
                  && r.count && r.count <= Farewell::MAX;
+#if !defined(__ANDROID__)
     r.magic = 0;   // used up either way; the live session writes a new one
+#endif             // Android: kept until then, the app may be killed before it connects
     if (!valid || farewell.count || r.ip != (uint32_t)radioIP) return;
     Farewell& f = farewell;
     f.count = r.count; f.tries = 0; f.ip = radioIP;
@@ -1179,7 +1197,13 @@ private:
 
   // While connected, keep the RTC copy current (sequence numbers move).
   void snapshotFarewellRtc(uint32_t now) {
+#if defined(__ANDROID__)
+    // Killed at any moment: a second old, the sequence numbers are spent and the
+    // radio drops the frames as repeats.
+    if (now - farewellRtcMs < 20) return;
+#else
     if (now - farewellRtcMs < 1000) return;
+#endif
     farewellRtcMs = now;
     Farewell tmp;
     buildFarewell(tmp, 0);

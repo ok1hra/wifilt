@@ -2,17 +2,20 @@
 
 #if defined(__ANDROID__)
 
+#include "paths.h"
 #include "platform_caps.h"
 #include "socket_compat.h"
 
 #include <android/multinetwork.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -148,5 +151,46 @@ bool nativeIsLanInterface(const char *name) {
   }
   return isWifiName(name);
 }
+
+namespace {
+char g_kept[4096] __attribute__((aligned(16)));   // what the program sees
+// Never destroyed: the thread below still runs while the program exits.
+std::mutex &g_keptLock = *new std::mutex;
+
+void *mapKeptPage(const char *name) {
+  const std::string path = nativeConfigDir() + "/" + name;
+  int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+  if (fd < 0) return nullptr;
+  void *page = MAP_FAILED;
+  // Really allocated, or the first write to a full disk would be a SIGBUS.
+  if (posix_fallocate(fd, 0, 4096) == 0) page = mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  close(fd);
+  return page == MAP_FAILED ? nullptr : page;
+}
+}  // namespace
+
+// The file outlives the process, however it ends. Writing a mapped page waits
+// while the kernel is storing it, and the caller is the loop that feeds the
+// transmitter: so a thread does it. Without the file (a full disk) nothing is
+// remembered and all works.
+void *androidKeptPage(const char *name) {
+  if (void *page = mapKeptPage(name)) {
+    memcpy(g_kept, page, sizeof(g_kept));
+    std::thread([page] {
+      char now[sizeof(g_kept)];
+      for (;;) {
+        usleep(20000);
+        {
+          std::lock_guard<std::mutex> guard(g_keptLock);
+          memcpy(now, g_kept, sizeof(now));
+        }
+        if (memcmp(now, page, sizeof(now)) != 0) memcpy(page, now, sizeof(now));
+      }
+    }).detach();
+  }
+  return g_kept;
+}
+
+std::mutex &androidKeptLock() { return g_keptLock; }
 
 #endif

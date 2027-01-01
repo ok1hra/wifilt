@@ -19,6 +19,12 @@ published.
   folder of the operator's choice.
 * **All platforms:** PTT OFF is repeated while the radio still reports TX — WiFi can go in the very
   moment it is sent. QRPLog and the OHF header fit a narrow screen.
+* **All platforms:** a radio that comes back is reached within about 6 s, not up to 24; `/state` does not
+  say `tx` for a radio that is not connected.
+* In the app an IC-705 gets its own **Time-Out Timer** switched on at every start (5 minutes, if it was off or
+  longer): a safety net after *Force stop* during TX, when the radio stays keyed for about a minute. `tx_timeout.h`, test `tools/tx-timeout-smoke.cpp`.
+* The app ends the radio session a *Force stop* left behind when it starts again: connected in about a second, not
+  a minute.
 * `latest.json` has an entry `android`; updaters that do not know it ignore it.
 * Tests: `tools/android-app-check.sh` (also `PART=pages`), `tools/android-update-check.sh`.
 

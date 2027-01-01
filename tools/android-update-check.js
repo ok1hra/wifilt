@@ -164,6 +164,6 @@ const files = () => shell(`run-as ${APP} ls files/update`).split(/\s+/).filter(B
   const kept = await p.js(`fetch("/identity").then(r => r.text()).then(t => localStorage.getItem("kept") + " " + /OK1TEST/.test(t))`);
   check("settings and page data are kept", kept === "yes true", kept);
   check("the downloads are gone", await until(() => !/apk/.test(files()), 5000), files() || "empty");
-  check("no crash", count("app", /FATAL EXCEPTION/g) === 0);
+  check("no crash", count("app", /FATAL EXCEPTION|=== CRASH|destroyed mutex/g) === 0);
   console.log(failed ? `ANDROID UPDATE FAIL (${failed})` : "ANDROID UPDATE PASS"); process.exit(failed ? 1 : 0);
 })().catch(e => { try { shot("harness"); } catch (_) {} console.log("  FAIL harness -- " + e.stack); console.log("ANDROID UPDATE FAIL"); process.exit(1); });

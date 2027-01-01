@@ -42,8 +42,10 @@ cluster a mapy.
 - **Soubory** se ukládají a otevírají běžným oknem Androidu.
 
 > **Při vysílání nepoužívejte *Vynutit ukončení* v nastavení Androidu.** Aplikace pak skončí dřív,
-> než to stihne rádiu říct. Má-li rádio v nabídce časový limit vysílání, nastavte ho; u každého
-> dálkového ovládání je to poslední pojistka.
+> než to stihne rádiu říct: modulace zmizí, ale rádio zůstane zaklíčované. IC-705 to vzdá
+> asi po minutě, nebo jakmile aplikaci znovu spustíte. Pojistkou je časový limit vysílání v rádiu: u IC-705
+> (**SET → Function → Time-Out Timer**) ho aplikace po každém spuštění nastaví na 5 minut, je-li
+> vypnutý nebo delší; u jiných rádií ho zapněte sami. U každého dálkového ovládání je to poslední pojistka.
 
 ## Zálohujte deník
 

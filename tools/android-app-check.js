@@ -77,6 +77,7 @@ async function main() {
   check("the network came from the app", await until(() => /network (wlan|eth)\S* \d/.test(log("app")), 5000),
     (log("app").match(/network .*/) || [])[0]);
   check("the radio answers", await linked());
+  check("its own TX time limit is on", await until(() => /Time-Out Timer = 02/.test(log("radio")) && /TOT\| .* 5 min \(was 0/.test(log("app")), 15000));
   const stranger = await Promise.all(["/state", "/setup", "/cmd"].map(async p =>
     (await fetch(`http://127.0.0.1:${HTTP}${p}`, {headers: {Cookie: "wifilt_token=" + "0".repeat(48)}})).status));
   check("another app gets nothing", stranger.every(s => s === 403), stranger.join());
@@ -288,6 +289,7 @@ async function pages() {
   // Whether every packet is in time is the other half's business.
   await modem.js(F1);
   await until(() => /@RADIO 1 1/.test(log("app")), 8000);
+  await sleep(600);     // the app hears of it a moment later; until then Back just ends the TX
   shell("input keyevent KEYCODE_BACK");
   check("Back during TX asks first", await tap(/^STAY$/i) && await modem.js("location.pathname") === "/jtty.html");
 
@@ -325,10 +327,16 @@ async function pages() {
   const task = () => (shell(`am stack list | grep ${APP}`).match(/taskId=(\d+)/) || [])[1];
   shell(`am stack remove ${task()}; ${start}`);
   check("closed and opened again at once", await until(up, 30000, 500));
-  check("where it was left", (await targets()).some(t => /jtty/.test(t.url)), (await targets()).map(t => t.url).join());
+  // The tab is there before it has an address.
+  check("where it was left", await until(async () => (await targets()).some(t => /jtty/.test(t.url)), 10000), (await targets()).map(t => t.url).join());
   shell(`${start}; am start -f 0x10008000 -n ${APP}/com.remoteqth.wifilt.MainActivity`);
   await sleep(7000);
   check("launched twice at once, the server lives", await until(up, 15000, 500));
+  // Killed without a goodbye: the next start ends the session it left behind.
+  const left = count("app", /session from before the restart/g), was = count("app", /LAN \| CONNECTED/g);
+  shell(`am force-stop ${APP}; ${start}`);
+  check("killed, opened again: the old session is ended first", await until(() => count("app", /session from before the restart/g) > left
+    && count("app", /LAN \| CONNECTED/g) > was, 30000) && await until(up, 15000, 500));
   // Opened again while the page is too busy to have read the goodbye.
   const busy = appPid(), readies = count("app", /@READY/g), ends = count("app", /shutting down/g);
   shell(`run-as ${APP} kill -STOP ${busy}`);
@@ -340,6 +348,7 @@ async function pages() {
   shell("input keyevent KEYCODE_HOME");
 }
 (process.env.PART === "pages" ? pages : main)().catch(e => check("harness", false, e.stack)).then(() => {
+  check("the server never crashed", count("app", /=== CRASH|destroyed mutex/g) === 0);
   console.log(failed ? `ANDROID APP FAIL (${failed})` : "ANDROID APP PASS");
   process.exit(failed ? 1 : 0);
 });

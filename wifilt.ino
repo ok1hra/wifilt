@@ -495,6 +495,7 @@ char CwMsg[37] = "";
 #include "swr_sweep.h"          // SWR over a band, measured with the radio's own meter (data/swr.js)
 #include "trx_power.h"          // wake / standby / shutdown of the LAN radio from the web UI
 #include "screen_dim.h"         // IC-705 screen dimming by mode, topbar icon
+#include "tx_timeout.h"         // the radio's own TX time limit (Android app)
 #include "addon_hooks.h"        // optional add-ons from addons/ (see the end of this file)
 #if defined(WIFILT_NATIVE)
 #include "update.h"             // native: update from the web (native/update/, SOFTWARE.md)
@@ -671,6 +672,10 @@ ScreenDimOp screenDimOp;
 ScreenSaved screenSaved;
 uint8_t screenPrefs = 0xff;
 uint8_t screenDimSlot = 0xFF;
+#if defined(__ANDROID__)
+TxTimeoutOp txTimeoutOp;
+uint8_t txTimeoutSlot = 0xFF;
+#endif
 // QRPlog open and in front: CW and SSB are worked at the radio, so the screen
 // stays normal whatever the mode. Its /state poll carries ?scrhold=1 every 5 s;
 // the hold lapses SCREEN_HOLD_LAPSE_MS after the last one.
@@ -1381,6 +1386,9 @@ extern "C" void SHA1Final(unsigned char digest[20], SHA1_CTX* context){
   void handleSwrGet(void);
   void handleSwrPost(void);
   void screenDimService(void);
+#if defined(__ANDROID__)
+  void txTimeoutService(void);
+#endif
   const char *screenDimRequest(bool dim);
   String jsonEscape(const String &value);
   String configJsonEscape(const String &s);
@@ -3150,7 +3158,9 @@ void buildStateJson(char *buf, size_t bufSize, bool lanView){
   // consumer on the JS8 path and are not kept in the snapshot -- they report 0.
   uint32_t viewFrequency = snapView ? (uint32_t)g_trxFreq[slot - 1] : (uint32_t)frequency;
   bool viewPower = snapView ? radioLinked : (statusPower != 0);
-  bool viewTx = snapView ? lanRadioSnap.tx : stateTx;
+  // Without a link the last report is no news: an IC-705 un-keys itself when its
+  // WiFi goes. stateTx stays, the repeated PTT OFF is decided by it.
+  bool viewTx = snapView ? lanRadioSnap.tx : (stateTx && radioSlotConnected(0));
   unsigned viewFilter = snapView ? lanRadioSnap.filter : stateFilter;
   unsigned viewSmeter = snapView ? lanRadioSnap.smeterRaw : stateSmeterRaw;
   unsigned viewPowerMeter = snapView ? lanRadioSnap.powerMeterRaw : statePowerMeterRaw;
@@ -4166,7 +4176,7 @@ void secondaryLanClientsLoop(void) {
       if (client->failed()) {
         client->stop();
         secondaryLanRetryAt[idx] = now + secondaryLanBackoff[idx];
-        if (secondaryLanBackoff[idx] < 20000) secondaryLanBackoff[idx] *= 2;
+        if (secondaryLanBackoff[idx] < 6000) secondaryLanBackoff[idx] *= 2;
       } else if (client->status() == IcomLanClient::LAN_IDLE
                  && secondaryLanRetryAt[idx]
                  && (int32_t)(now - secondaryLanRetryAt[idx]) >= 0) {
@@ -7914,6 +7924,9 @@ void lanClientLoop(){
   trxPowerService();
   swrService();
   screenDimService();
+#if defined(__ANDROID__)
+  txTimeoutService();
+#endif
   lanTxBufferTick();
   if (radioSlots[0].transport != RADIO_LAN) return;
   if (lanReconnectRequested) {
@@ -7993,7 +8006,7 @@ void lanClientLoop(){
       lanClient.stop();                 // sends disconnect/token-release -> state IDLE
       lanRetryAt = millis() + lanBackoff;
       Serial.print("LAN | reconnect in "); Serial.print(lanBackoff/1000); Serial.println("s");
-      if (lanBackoff < 20000) lanBackoff *= 2;
+      if (lanBackoff < 6000) lanBackoff *= 2;   // a radio back on the air waits 6 s at most
     } else if (lanClient.status() == IcomLanClient::LAN_IDLE && lanRetryAt && millis() >= lanRetryAt) {
       lanRetryAt = 0;
       IPAddress rip;
@@ -9284,6 +9297,9 @@ void lanRadioCivSnapshot(const uint8_t *frame, size_t len) {
 void lanCivFrameRoute(uint8_t slot, const uint8_t *frame, size_t len) {
   if (slot == trxPowerSlot) trxPowerOnFrame(trxPowerOp, frame, len);
   if (slot == screenDimSlot) screenDimOnFrame(screenDimOp, frame, len);
+#if defined(__ANDROID__)
+  if (slot == txTimeoutSlot) txTimeoutOnFrame(txTimeoutOp, frame, len);
+#endif
   if (swrTakesFrame(slot, frame, len)) return;
   if (slot == 0) { lanCivFrameHandler(frame, len); return; }
   lanSecondaryCivFrameHandler(slot, frame, len);
@@ -9523,6 +9539,28 @@ void screenDimService(void) {
       Serial.println(screenDimOp.toDark ? "dark" : "restored");
   }
 }
+
+#if defined(__ANDROID__)
+// Every loop, like the dimming above and after it: one dialogue at a time.
+void txTimeoutService(void) {
+  uint8_t slot = trxPowerControlSlot();
+  if (slot != 0xFF && !txTimeoutSupported(radioSlots[slot].civAddr)) slot = 0xFF;
+  if (slot != txTimeoutSlot) { txTimeoutOp = TxTimeoutOp(); txTimeoutSlot = slot; }
+  if (slot == 0xFF) return;
+  IcomLanClient *client = radioLanClient(slot);
+  bool ready = client->connected() && client->radioPowered() && !trxPowerSlotTransmitting(slot) &&
+               !trxPowerOp.busy() && !swrBusy() && !screenDimOp.busy();
+  TxTimeoutOp::Phase before = txTimeoutOp.phase;
+  uint8_t body[5];
+  size_t n = txTimeoutTick(txTimeoutOp, millis(), ready, body);
+  if (n) client->sendCommand(body, n);
+  if (txTimeoutOp.phase == before) return;
+  if (txTimeoutOp.phase == TxTimeoutOp::DONE)
+    Serial.printf(" TOT| radio's TX time limit %u min (was %u, 0 = off)\n",
+                  txTimeoutMinutes(txTimeoutOp.value), txTimeoutMinutes(txTimeoutOp.was));
+  else if (txTimeoutOp.phase == TxTimeoutOp::FAILED) Serial.println(" TOT| radio's TX time limit not set");
+}
+#endif
 
 // The topbar icon: dim or not in the mode class the radio is in now. Error for
 // the web request, nullptr when stored.
@@ -13227,10 +13265,11 @@ void audioPttOff(){
   bool ok = lanRadioSendPriorityCommand(f, 3, IcomLanClient::CIV_SAFETY);
   // Failed submission means the radio may still be keyed. Preserve both the
   // RTC evidence and a live retry until the CI-V Interface is healthy again.
+  const bool said = audioPttOffPending && !ok;      // four times a second: once is enough
   audioPttOffPending = !ok;
   audioPttRetryAt = millis() + (ok ? 2000 : 250);   // TX is polled: RX may be seen 1.5 s late
   if(ok){ rtcPttWasKeyed = 0; audioPttOffRepeats = 20; }
-  Serial.print("AUD | PTT OFF sendCommand="); Serial.println(ok ? "ok" : "FAIL (pending reconnect)");
+  if(!said){ Serial.print("AUD | PTT OFF sendCommand="); Serial.println(ok ? "ok" : "FAIL (pending reconnect)"); }
 }
 
 // PTT in LAN mode is a state held by the radio, so it outlives the ESP32.

@@ -327,6 +327,7 @@ class CivChannel(Channel):
         # screen saver 15 min on battery, OFF on DC.
         self.display = ({0x36: b"\x01\x28", 0x37: b"\x01", 0x38: b"\x04", 0x39: b"\x00"}
                         if civ_addr == 0xA4 else {})
+        self.tx_timeout = 0                  # IC-705 1A 05 00 43 Time-Out Timer: OFF
         self.seq_b = 0
         self.lose_tx_off = 0                 # --lose-tx-off
         self.antenna = None                  # --antenna: (resonance Hz, half-width Hz)
@@ -457,6 +458,13 @@ class CivChannel(Channel):
                 reply(b"\xFB")
             else:
                 reply(bytes([0x1A, 0x05]) + self.power_menu + bytes([self.power_off_setting]))
+        elif cmd == 0x1A and body[:3] == b"\x05\x00\x43" and self.display:   # Time-Out Timer
+            if len(body) > 3:
+                self.tx_timeout = body[3]
+                self.log(f"-- Time-Out Timer = {body[3]:02x}")
+                reply(b"\xFB")
+            else:
+                reply(bytes([0x1A, 0x05, 0x00, 0x43, self.tx_timeout]))
         elif (cmd == 0x1A and len(body) >= 3 and body[0] == 0x05 and body[1] == 0x01
               and body[2] in self.display):                # SET > Display
             sub = body[2]

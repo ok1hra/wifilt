@@ -30,6 +30,8 @@
 
 #if defined(__ANDROID__)
 
+#include <mutex>
+
 struct sockaddr;
 
 // Reads stdin on its own thread from now on (--android-control).
@@ -49,5 +51,10 @@ unsigned nativeLanGeneration();
 // Whether the LAN side may use this interface -- never the mobile data one.
 bool nativeIsLanInterface(const char *name);
 int  nativeAndroidRssi();   // dBm, -999 unknown
+
+// 4 KB, zeroed when new, that are still there after the process was killed: a
+// thread stores them every 20 ms. Write under the lock. One page per program.
+void *androidKeptPage(const char *name);
+std::mutex &androidKeptLock();
 
 #endif
