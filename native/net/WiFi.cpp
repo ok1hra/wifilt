@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -962,9 +963,22 @@ wl_status_t WiFiClass::status() {
   return WL_CONNECTED;
 }
 
+// The loop asks on every pass, twice, and the answer costs the kernel a walk over
+// all interfaces (a phone has dozens): kept for a quarter of a second. Time and
+// address in one word, threads ask too.
 IPAddress WiFiClass::localIP() {
+  static std::atomic<uint64_t> kept{0};
+  const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count() / 250 + 1;
+  uint32_t stamp = (uint32_t)now;
+#if defined(__ANDROID__)
+  stamp += nativeLanGeneration() << 24;   // the app named another network: ask now
+#endif
+  const uint64_t last = kept.load();
+  if ((uint32_t)(last >> 32) == stamp) return IPAddress((uint32_t)last);
   IPAddress address;
   primaryInterface(&address, nullptr);
+  kept.store((uint64_t)stamp << 32 | (uint32_t)address);
   return address;
 }
 

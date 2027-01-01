@@ -25,6 +25,8 @@ published.
   longer): a safety net after *Force stop* during TX, when the radio stays keyed for about a minute. `tx_timeout.h`, test `tools/tx-timeout-smoke.cpp`.
 * The app ends the radio session a *Force stop* left behind when it starts again: connected in about a second, not
   a minute.
+* **PC, Raspberry Pi, app:** the server no longer asks the system for its network address on every pass (some 1700
+  times a second): on a phone 10 % of a core, not 40. The app's pages draw at 60 Hz.
 * `latest.json` has an entry `android`; updaters that do not know it ignore it.
 * Tests: `tools/android-app-check.sh` (also `PART=pages`), `tools/android-update-check.sh`.
 

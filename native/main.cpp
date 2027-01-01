@@ -325,6 +325,7 @@ bool parseArguments(int argc, char **argv, uint16_t *port) {
 
 #if defined(__ANDROID__)
 void wifiltAndroidReportRadio();   // wifilt.ino
+bool wifiltAndroidTxBusy();
 #endif
 
 uint16_t nativeHomeHttpPort() { return g_homeHttpPort; }
@@ -398,12 +399,19 @@ int main(int argc, char **argv) {
   // (2) Pace the loop. A pass that finished in under a millisecond sleeps the
   // remainder, which still leaves roughly a thousand passes a second -- far
   // more than the ESP32 manages -- without pinning a core.
+#if defined(__ANDROID__)
+  // Every pass asks every socket, a third of a phone's core at a thousand a
+  // second. Receiving is as good at 250; transmitting keeps the full pace.
+  auto minimumPass = std::chrono::milliseconds(4);
+#else
   const auto minimumPass = std::chrono::milliseconds(1);
+#endif
   while (!g_stopRequested) {
     const auto started = std::chrono::steady_clock::now();
     loop();
 #if defined(__ANDROID__)
     wifiltAndroidReportRadio();
+    minimumPass = std::chrono::milliseconds(wifiltAndroidTxBusy() ? 1 : 4);
 #endif
     const auto elapsed = std::chrono::steady_clock::now() - started;
     if (elapsed < minimumPass) std::this_thread::sleep_for(minimumPass - elapsed);

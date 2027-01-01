@@ -95,6 +95,8 @@ class MainActivity : Activity() {
         }
         files.updates = { if (it) updater.show() else showUpdate() }
         buildViews()
+        // The waterfalls draw on every frame: at 120 Hz twice the work, nothing more to see.
+        window.attributes = window.attributes.apply { preferredRefreshRate = 60f }
         catchBack()
         addShortcut()
         checkWebView()

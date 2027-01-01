@@ -6839,6 +6839,11 @@ void wifiltAndroidReportRadio(){
   shownModel = radioSlots[0].model;
   printf("@RADIO %d %d %s\n", now & 1, now >> 1, shownModel.c_str());
 }
+// From the page's first word about a transmission until the radio is back in RX;
+// an ARQ link (OHF, Mercury) the whole time, its turns are short.
+bool wifiltAndroidTxBusy(){
+  return stateTx || aud1TxExpectedPackets != 0 || swrBusy() || modemBusyNow();
+}
 #endif
 
 // Everything that keys, tunes or polls the operator's primary radio goes here;
