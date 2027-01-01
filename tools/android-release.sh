@@ -11,6 +11,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export ANDROID_HOME="$SDK"      # for gradle; android/local.properties is not in git
 KEY_DIR="${WIFILT_ANDROID_KEY_DIR:-$HOME/.config/wifilt-android}"
 CERT="${WIFILT_ANDROID_CERT:-$ROOT/android/release-cert.sha256}"
 export JAVA_HOME="${JAVA_HOME:-$HOME/Android/jdk}"
