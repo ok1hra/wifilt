@@ -88,7 +88,7 @@ Závodní kódy se lépe posílají z QRPLogu, jehož makra je sestaví.
 ![Nastavení](../img/rtty-settings.png)
 
 1. **TRX RF power** (+ **SET**) — zapíše se do rádia při otevření stránky a po obnovení spojení.
-2. **FSK output** — `Internal` (GPIO tohoto zařízení) nebo `External (TrxNet device)` s **NET_ID**
+2. **FSK output** — `Internal` (GPIO tohoto zařízení; PC, Raspberry Pi a telefon ho nemají) nebo `External (TrxNet device)` s **NET_ID**
    a živým seznamem zařízení. Pro celou stanici (používá ho i QRPLog).
 3. **TX polarity** — co vysílá vaše AFSK (nezávisle na RX přepínači REVERSE).
 4. **Squelch level** — 1–10 dB nad šumem (výchozí 3).

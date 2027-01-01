@@ -156,6 +156,7 @@
     + ".spine-banner .spine-act:hover{border-color:#e0a020;color:#fff}"
     + ".spine-banner-dismiss{margin-left:auto;border:0;background:transparent;"
     + "color:#8a7256;font:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 2px}"
+    + "@media (pointer:coarse){.spine-banner-dismiss{padding:10px 14px;margin:-10px -6px -10px auto}}"
     + ".spine-banner-dismiss:hover{color:#e8d9bf}"
     // An explicit display wins over the hidden attribute's UA rule, so the
     // hidden state has to be said outright wherever one is set.
@@ -1331,6 +1332,7 @@
       }).catch(function () {});
     }
 
+    document.addEventListener("wifilt-calibrated", refresh);
     return {refresh: refresh, element: node};
   }
 

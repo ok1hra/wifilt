@@ -983,10 +983,15 @@
     } catch (_) {}
   }
 
+  // Where the palettes' ground is: the window's bottom edge, and on a touch
+  // screen the top of the status bar, so none of them covers the entry fields
+  // (log.js, paletteFloor()).
+  function floorY() { return global.paletteFloor ? global.paletteFloor() : global.innerHeight; }
+
   function clamp(p) {
     var w = el ? el.offsetWidth : 280, h = el ? el.offsetHeight : 260;
     return { x: Math.min(Math.max(0, p.x), Math.max(0, global.innerWidth - w)),
-             y: Math.min(Math.max(0, p.y), Math.max(0, global.innerHeight - h)) };
+             y: Math.min(Math.max(0, p.y), Math.max(0, floorY() - h)) };
   }
 
   // Like the PA palette: first opened above its own button, and from then on
@@ -998,8 +1003,8 @@
       var r = btnCfg.getBoundingClientRect();
       pos = clamp({ x: r.right - el.offsetWidth, y: r.top - h - 8 });
     }
-    if (gap === null) gap = global.innerHeight - (pos.y + h);
-    pos = clamp({ x: pos.x, y: global.innerHeight - h - gap });
+    if (gap === null) gap = floorY() - (pos.y + h);
+    pos = clamp({ x: pos.x, y: floorY() - h - gap });
     el.style.left = pos.x + 'px';
     el.style.top  = pos.y + 'px';
     placed = { y: pos.y, h: h };
@@ -1088,7 +1093,7 @@
       if (!dragging) return;
       dragging = false;
       try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
-      gap = global.innerHeight - (pos.y + el.offsetHeight);
+      gap = floorY() - (pos.y + el.offsetHeight);
       save();
     }
     handle.addEventListener('pointerup', end);
@@ -1246,6 +1251,7 @@
     var was = open;
     open = !!v;
     if (open && !el) build();
+    if (open && global.raisePalette) global.raisePalette(el);
     if (el) el.style.display = open ? '' : 'none';
     if (open) {
       if (!was) fillForm();

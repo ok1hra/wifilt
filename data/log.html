@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QRPLog — WIFILT</title>
-  <link rel="stylesheet" href="/log.css?v=e85544d6">
+  <link rel="stylesheet" href="/log.css?v=06da8efd">
 </head>
 <body>
   <!-- Split shell (2026-09-07). Everything the log itself is lives in the RIGHT
@@ -271,6 +271,9 @@
                 data-next="S&amp;P"
                 type="button"
                 aria-label="Toggle RUN / S&P mode"></button>
+        <!-- Touch screens only (log.js mountTouchButtons): Esc's stand-in,
+             shown while a transmission runs. -->
+        <button id="btnStopTx" class="btn-trx touch-only btn-stop-tx" type="button" hidden>STOP</button>
       </div>
       <div class="log-btn-spacer" style="max-width:24px"></div>
       <div class="log-btn-group">
@@ -313,6 +316,7 @@
       </div>
       <div class="log-btn-spacer"></div>
       <div class="log-btn-group">
+        <button id="btnMore" class="btn-trx touch-only" type="button" aria-label="More">&#8943;</button>
         <button id="btnHelp" class="btn-help" type="button" title="Keyboard shortcuts">?</button>
         <!-- Appears only once the interface has actually seen the amplifier
              announce itself on TrxNet, so a station without one never learns
@@ -353,6 +357,25 @@
            enterkeyhint="send"
            aria-label="Message to transmit">
     <span id="freeTxCount" class="free-tx-count"></span>
+  </div>
+
+  <!-- What the Alt keys do, for a screen without them (log.js) -->
+  <div id="moreModal" class="lm-modal lm-hidden" role="dialog" aria-modal="true" aria-label="More">
+    <div class="lm-box">
+      <div class="lm-header">
+        <span class="lm-title">More</span>
+        <button class="lm-close" type="button" title="Close">✕</button>
+      </div>
+      <div class="lm-body more-body">
+        <button class="lm-btn" type="button" data-more="freetx">Type a message and send it</button>
+        <button class="lm-btn" type="button" data-more="log">Log QSO without sending</button>
+        <button class="lm-btn" type="button" data-more="clear">Clear Call and Exch</button>
+        <button class="lm-btn" type="button" data-more="stats">Statistics</button>
+        <div class="more-size"><span>Text of the log</span>
+          <button class="lm-btn" type="button" data-more="smaller" aria-label="Smaller">A&minus;</button>
+          <button class="lm-btn" type="button" data-more="bigger" aria-label="Larger">A+</button></div>
+      </div>
+    </div>
   </div>
 
   <!-- Keyboard shortcuts help modal -->
@@ -396,19 +419,19 @@
   <script src="/ports.js"></script>
   <script src="/port-move-banner.js?v=7e3a569f"></script>
   <script src="/mgrs.js?v=6a363b6c"></script>
-  <script src="/fw-version.js?v=724917c9"></script>
+  <script src="/fw-version.js?v=9103b186"></script>
   <script src="/dxcc.js?v=d4f00991"></script>
   <script src="/log-db.js?v=84a052c3"></script>
   <script src="/station-identity.js?v=a1a20249"></script>
   <script src="/log-export.js?v=d2501b9a"></script>
-  <script src="/log.js?v=6c807fc9"></script>
+  <script src="/log.js?v=19f988fa"></script>
   <!-- After log.js: it reads window.LogRadio (for setRunMode) and log.js reads
        window.LogDxcSplit only from inside a channel callback, never at load. -->
   <script src="/log-dxc-split.js?v=295ebac7"></script>
-  <script src="/pa-panel.js?v=8f6cd707"></script>
-  <script src="/log-git-sync.js?v=dc519ef2"></script>
+  <script src="/pa-panel.js?v=8e767573"></script>
+  <script src="/log-git-sync.js?v=b58d886e"></script>
   <!-- After log.js: reads _bandFromHz, _modeKey and inpCall from it. -->
-  <script src="/log-stats.js?v=9d63e1ba"></script>
+  <script src="/log-stats.js?v=2bb797a9"></script>
 
   <!-- RTTY palette (2026-09-07). Everything above /log.js is what the log
        itself needs; everything below is the palette's, loaded after log.js
@@ -450,7 +473,7 @@
        /health.json says "deepCw" (the worker and the weights come after). -->
   <template id="deepCwScripts">
     <script src="/deepcw-net.js?v=be92edf7"></script>
-    <script src="/log-cw-panel.js?v=4b984fa7"></script>
+    <script src="/log-cw-panel.js?v=d1c32c9f"></script>
   </template>
   <template id="deepRttyScripts">
     <script src="/deeprtty.js?v=71f9bd09"></script>
@@ -458,7 +481,7 @@
   </template>
   <script src="/rtty-afsk-tx.js?v=998de20c"></script>
   <script src="/rtty-stream-feed.js?v=855b19dd"></script>
-  <script src="/log-rtty-panel.js?v=1e673c28"></script>
+  <script src="/log-rtty-panel.js?v=b5147d67"></script>
   <!-- JTTY palette: the same shared modules the JTTY page runs; jtty-modem.js
        again as the receiver's Worker (its ?v= is read from this tag). -->
   <script src="/jtty-settings.js?v=97a6bdc4"></script>
@@ -468,6 +491,6 @@
   <script src="/jtty-rxlog.js?v=5a62dc22"></script>
   <script src="/jtty-rx.js?v=4fe4f4c4"></script>
   <script src="/jtty-tx.js?v=b4a3a3c0"></script>
-  <script src="/log-jtty-panel.js?v=8cd64056"></script>
+  <script src="/log-jtty-panel.js?v=6a75e87a"></script>
 </body>
 </html>

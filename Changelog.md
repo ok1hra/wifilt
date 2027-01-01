@@ -27,6 +27,16 @@ published.
   a minute.
 * **PC, Raspberry Pi, app:** the server no longer asks the system for its network address on every pass (some 1700
   times a second): on a phone 10 % of a core, not 40. The app's pages draw at 60 Hz.
+* **Touch screens:** QRPLog's palettes can be dragged with a finger and stay above the entry row; they used to
+  cover Call, and a tap meant for it retuned the radio. A **STOP** button while transmitting, and **⋯** for what
+  only the Alt keys did. The compact layout with the on-screen keyboard works in the app too; a tap on a button
+  no longer brings the keyboard up. Help and the macro editor fit a phone.
+* **All platforms:** a click on a cell of the CAL PLAN no longer closes the window: *MEASURE NOW* and *DELETE THE
+  VALUE* could not be reached. The "transmit check has never been run" notice goes away after a calibration.
+* **PC, Raspberry Pi, app:** in the radio's `RTTY` mode without a TrxNet FSK device the page said "sent" and
+  nothing was keyed (no such output there). It says so now.
+* **All platforms:** a page opened while the radio transmits waits and opens by itself, instead of leaving the
+  words "asset transfer deferred during TX" on the screen.
 * `latest.json` has an entry `android`; updaters that do not know it ignore it.
 * Tests: `tools/android-app-check.sh` (also `PART=pages`), `tools/android-update-check.sh`.
 

@@ -88,12 +88,17 @@
     return width;
   }
 
+  // Where the palettes' ground is: the window's bottom edge, and on a touch
+  // screen the top of the status bar, so none of them covers the entry fields
+  // (log.js, paletteFloor()).
+  function floorY() { return global.paletteFloor ? global.paletteFloor() : global.innerHeight; }
+
   function clamp(p) {
     if (!p) return p;
     var w = el ? el.offsetWidth : PANEL_W;
     var h = el ? el.offsetHeight : height;
     return { x: Math.min(Math.max(0, p.x), Math.max(0, global.innerWidth - w)),
-             y: Math.min(Math.max(0, p.y), Math.max(0, global.innerHeight - h)) };
+             y: Math.min(Math.max(0, p.y), Math.max(0, floorY() - h)) };
   }
 
   function anchorPos() {
@@ -108,8 +113,8 @@
     if (!el) return;
     var h = el.offsetHeight;
     if (!pos) pos = anchorPos();
-    if (gap === null) gap = global.innerHeight - (pos.y + h);
-    pos = clamp({ x: pos.x, y: global.innerHeight - h - gap });
+    if (gap === null) gap = floorY() - (pos.y + h);
+    pos = clamp({ x: pos.x, y: floorY() - h - gap });
     el.style.left = pos.x + 'px';
     el.style.top = pos.y + 'px';
     placed = { y: pos.y, h: h };
@@ -119,7 +124,7 @@
     if (!el || !pos) return;
     var h = el.offsetHeight;
     if (!force && placed && placed.y === pos.y && placed.h === h) return;
-    gap = global.innerHeight - (pos.y + h);
+    gap = floorY() - (pos.y + h);
     placed = { y: pos.y, h: h };
   }
 
@@ -651,6 +656,7 @@
       handover = HANDOVER_MS;
     }
     if (open && !el) build();
+    if (open && global.raisePalette) global.raisePalette(el);
     if (el) el.style.display = open ? '' : 'none';
     if (open) {
       reloadSettings();

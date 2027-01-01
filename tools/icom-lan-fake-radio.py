@@ -346,13 +346,24 @@ class CivChannel(Channel):
         self.shutdown = False
         # 18 01 boots the radio; data replies start only after BOOT_SECONDS.
         self.boot_at = 0.0
+        self.mod_level = b"\x01\x28"
+        self.alc = 0.0          # --alc: TX audio peak (0..1) where ALC sets in
 
     def level(self):
         v = self.levels.get(0x0A, b"\x00\x00")
         return (v[0] & 15) * 100 + (v[1] >> 4) * 10 + (v[1] & 15)
 
     def meter(self, which):
-        """15 xx while keyed in RTTY: Po and the SWR of --antenna, on ICOM's scale."""
+        """15 xx while keyed in RTTY: Po and the SWR of --antenna, on ICOM's scale.
+        In a data mode with --alc: Po and ALC follow the level of the TX audio."""
+        if self.alc and self.data_mode and self.switches.get(b"\x1C\x00"):
+            mod = int(self.mod_level.hex()) / 128
+            drive = mod * AudioChannel.tx_peak / self.alc    # 1 = where ALC sets in
+            if which == 0x11:
+                return int(self.level() * min(1, drive) ** 2)
+            if which == 0x13:
+                return max(0, min(120, int((drive - 1) * 240)))
+            return 0
         if not self.antenna or not self.switches.get(b"\x1C\x00") or self.mode != 0x04:
             return 0
         if which == 0x11:
@@ -496,6 +507,13 @@ class CivChannel(Channel):
                 self.log(f"-> frequency {self.freq_hz} Hz")
         elif cmd == 0x04:                    # read operating mode
             reply(bytes([0x04, self.mode, 0x01]))
+        elif cmd == 0x1A and self.alc and body[:3] == b"\x05\x01\x17":   # WLAN MOD level, kept
+            if len(body) == 5:
+                self.mod_level = bytes(body[3:5])
+                self.log(f"-- WLAN MOD level = {self.mod_level.hex()}")
+                reply(b"\xFB")
+            else:
+                reply(b"\x1A\x05\x01\x17" + self.mod_level)
         elif cmd == 0x15:                    # meters (S-meter, SWR, power...)
             raw = self.meter(body[0]) if body else 0
             reply(bytes([0x15]) + bytes(body[:1]) + bytes([raw // 100, (raw // 10 % 10) << 4 | raw % 10]))
@@ -574,6 +592,7 @@ class AudioChannel(Channel):
     """
 
     TONE_HZ = 1000
+    tx_peak = 0.0               # of the last TX packet, for CivChannel.meter()
 
     def __init__(self, ip, verbose, tone=True, rx_stall_ms=0, tx_dump=None, rx_udp=0, tx_udp=0):
         super().__init__(ip, AUDIO_PORT, "aud", verbose)
@@ -627,6 +646,7 @@ class AudioChannel(Channel):
             if size not in self.tx_sizes:
                 self.log(f"<- TX audio packets of {size} B")
             self.tx_sizes[size] = self.tx_sizes.get(size, 0) + 1
+            AudioChannel.tx_peak = max(abs(ulaw_decode(b)) for b in data[0x18:]) / 32768
             if self.tx_dump:
                 self.tx_dump.write(data[0x18:])
             if self.tx_sock:
@@ -742,6 +762,8 @@ def main():
     parser.add_argument("--antenna", default=None,
                         help='"<Hz>:<Hz>" resonance and the half-width of SWR < 1.5: Po and SWR '
                              'meters, tuner ON, split ON, RF power 78 %% (tools/swr-native-check.sh)')
+    parser.add_argument("--alc", type=float, default=0.0,
+                        help="TX audio peak (0..1) where ALC sets in, for the gain calibration (data modes)")
     parser.add_argument("--lose-tx-off", type=int, default=0,
                         help="with --antenna: ignore this many TX OFF commands while keyed")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -752,6 +774,7 @@ def main():
                                  args.user, args.password)
         civ = CivChannel(args.ip, args.verbose, args.civ, args.freq, args.mode,
                          args.data, args.mode_file)
+        civ.alc = args.alc
         if args.antenna:
             civ.lose_tx_off = args.lose_tx_off
             civ.antenna = tuple(int(v) for v in args.antenna.split(":"))

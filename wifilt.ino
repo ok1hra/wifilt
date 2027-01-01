@@ -3381,6 +3381,18 @@ bool handleFileFromSPIFFS(const String &path){
   // cores, including the dedicated audio task.
   if(txRealtimeNow()){
     webServer.sendHeader("Connection", "close");
+    // A page opened while the radio transmits would leave those bare words on
+    // the screen, and in the Android app there is no address bar to leave by.
+    // It asks again by itself until the transmission ends.
+    if (path.endsWith(".html")) {
+      webServer.sendHeader("Cache-Control", "no-store");
+      webServer.send(503, "text/html",
+        "<!DOCTYPE html><meta name=viewport content='width=device-width'>"
+        "<meta http-equiv=refresh content=1><body style='background:#111;color:#ddd;"
+        "font:16px sans-serif;padding:24px'>The radio is transmitting. "
+        "This page opens when it stops.");
+      return true;
+    }
     webServer.send(503, "text/plain", "asset transfer deferred during TX");
     return true;
   }
@@ -6385,6 +6397,10 @@ void setupWebServer(void){
 #if CAP_WATCH
     out += ",\"watch\":";
     out += watchHealthJson();
+#endif
+#if !CAP_GPIO
+    // No pin for real FSK: data/rtty.js says so instead of "sent"
+    out += ",\"fskPin\":false";
 #endif
 #if CAP_DEEP_RTTY
     // DEC 2 = DeepRTTY (data/rtty-dec2.js): this build carries its network
@@ -11164,6 +11180,11 @@ bool sendCW(){
     }
     return ok;
   }else{ // GPIO FSK keying (internal, local) -----------------
+#if !CAP_GPIO
+    // PC, Raspberry Pi, phone: no pin to key. It used to run all the same and
+    // answer ok, and the page said "sent" while the radio stayed silent.
+    return false;
+#endif
     int TheEnd = payloadLen - 1;
     if(TheEnd < 0){
       return false;

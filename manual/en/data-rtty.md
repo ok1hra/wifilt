@@ -90,7 +90,7 @@ Contest exchanges are better sent from QRPLog, whose macros build them.
 ![Settings](../img/rtty-settings.png)
 
 1. **TRX RF power** (+ **SET**) — written to the radio on page load and after the link returns.
-2. **FSK output** — `Internal` (this device's GPIO) or `External (TrxNet device)` with its
+2. **FSK output** — `Internal` (this device's GPIO; a PC, a Raspberry Pi and a phone have none) or `External (TrxNet device)` with its
    **NET_ID** and the live peer list. Station-wide (QRPLog uses it too).
 3. **TX polarity** — what your AFSK transmits (independent of the RX REVERSE pill).
 4. **Squelch level** — 1–10 dB above the noise (default 3).

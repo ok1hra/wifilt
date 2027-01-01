@@ -2702,3 +2702,45 @@ body {
 #sbVoacap .voa-ico { color: #2f6b45; padding: 0 0 0 5px; vertical-align: -2px; }
 #sbVoacap .voa-ico:hover { color: #0a4c3d; }
 #sbVoacap .voa-ico svg { width: 15px; height: 15px; }
+
+/* ── Touch screens ─────────────────────────────────────────────────────────
+   Last in the file, so it wins over each palette's own rules. */
+
+/* A finger's drag on a handle moves the palette; without this the browser
+   takes it for scrolling and cancels the drag. */
+.rtty-panel-head, .pa-head, .st-head, .cp-head,
+.free-tx-palette { touch-action: none; }
+.free-tx-palette .free-tx-input { touch-action: auto; }
+
+.touch-only { display: none; }
+.btn-stop-tx { background: #8c1f2b; border-color: #ff6b6b; color: #ffffff; }
+.more-body { display: grid; gap: 10px; padding: 14px; }
+.more-size { display: flex; align-items: center; gap: 10px; }
+.more-size span { margin-right: auto; }
+
+@media (pointer: coarse) {
+  .touch-only:not([hidden]) { display: inline-block; }
+
+  /* They end above the status bar (log.js, paletteFloor()). */
+  .rtty-panel, .gs-panel, .call-palette {
+    max-height: max(150px, var(--palette-floor, 100vh));
+  }
+  .rtty-panel { min-height: 150px; }
+  .gs-panel { overflow-y: auto; }
+
+  .rtty-panel-head, .pa-head, .st-head, .cp-head { min-height: 36px; }
+  .rtty-panel-close, .pa-close, .st-close, .cp-close {
+    min-width: 36px; min-height: 36px; font-size: 15px;
+  }
+  .rtty-panel-zoom button, .rtty-panel-clean { padding: 8px 7px; }
+}
+
+@media (max-width: 560px) {
+  .hk-table { padding: 6px 10px 14px; font-size: 13px; }
+  .hk-table td:first-child { white-space: normal; width: 34%; padding-right: 8px; }
+  .hk-table td { overflow-wrap: anywhere; }
+  .mx-row { flex-wrap: wrap; }
+  .mx-row span { flex: 1 0 100%; }
+  .mx-row .mx-input { flex: 1 1 0; min-width: 0; }
+  .mx-preview, .mx-serial-note { margin-left: 0; }
+}

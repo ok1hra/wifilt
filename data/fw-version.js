@@ -155,6 +155,7 @@
       '.topbar-pwr{display:inline-flex;align-items:center;vertical-align:middle;cursor:pointer;' +
         'padding:0 2px;border:0;background:none;color:#6b7280;}' +
       '.topbar-pwr svg{width:15px;height:15px;display:block;}' +
+      '@media (pointer:coarse){.topbar-pwr{padding:9px 8px;margin:-9px -4px;}}' +
       '.topbar-pwr-on{color:#22c55e;}' +
       '.topbar-pwr-standby{color:#e0a020;animation:pwrPulse 2s ease-in-out infinite;}' +
       '.topbar-pwr-busy{animation:espOfflineBlink .6s step-end infinite;}' +

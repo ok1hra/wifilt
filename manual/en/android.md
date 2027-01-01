@@ -40,6 +40,9 @@ keeps its mobile data for the cluster and the maps.
 - **The notification** says which radio is connected and whether it receives or transmits.
   **Stop TX and quit** ends everything: the radio is un-keyed and logged out. Swiping the app away
   from the recent apps does the same.
+- **QRPLog without a keyboard:** while it transmits, a red **STOP** stands next to RUN (Esc on a PC).
+  The **⋯** button has a free-text message, logging without sending, clearing the fields, statistics
+  and the log's text size. Palettes are dragged by their title bar and stay above the entry row.
 - **The screen stays on** while a radio is connected.
 - **Files** are saved and opened through Android's own dialog.
 
@@ -86,6 +89,7 @@ Only a version signed by the author of the installed one is accepted.
 | | |
 |---|---|
 | [WATCH](watch.md), [remote access](setup.md#remote-access), VOACAP, local-trx | not in the app |
+| Real FSK (the radio's `RTTY` mode) | receive only: a phone has no FSK output. Transmit in `USB-D`, or through a TrxNet device |
 | DeepRTTY, DeepCW | there, but they need a fast phone |
 | Another WIFILT on the network | open its address in the phone's browser; no app needed |
 

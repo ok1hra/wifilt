@@ -962,6 +962,11 @@
   // it open.
 
   let fskSending = false;
+  // /health.json "fskPin": a PC, a Raspberry Pi or a phone has no pin to key
+  // real FSK with (loadFskConfig()).
+  let noFskPin = false;
+  const NO_FSK_PIN = "this device has no FSK output. Switch the radio to USB-D, " +
+    "or set FSK output to a TrxNet device in SETTINGS.";
 
   async function sendFskBackend(text) {
     echoTxText(text);   // item 6: same "at the start" timing as the audio-stream method
@@ -970,6 +975,8 @@
     try {
       await command({type: "sendCw", text});
       dom.rttyTxState.textContent = "sent";
+    } catch (error) {
+      throw noFskPin && dom.rttyFskOutputMode.value === "internal" ? new Error(NO_FSK_PIN) : error;
     } finally {
       fskSending = false;
       render();
@@ -1333,6 +1340,14 @@
       // Leaves whatever the <select>/<input> defaults already are -- same
       // "station not reachable yet" fallback every other SETTINGS field here
       // already has.
+    }
+    try {
+      const health = await (await fetch("/health.json", {cache: "no-store", signal: fetchDeadline()})).json();
+      noFskPin = health.fskPin === false;
+    } catch (_error) { /* an older firmware: as before */ }
+    if (noFskPin) {
+      const internal = dom.rttyFskOutputMode.querySelector('option[value="internal"]');
+      if (internal) internal.textContent = "None (this device has no FSK output)";
     }
     syncFskNetIdRow();
   }

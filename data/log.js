@@ -2564,6 +2564,9 @@ function caretTarget() {
 // Back where the operator was. focus() alone keeps the caret where it stood
 // in the field -- an input remembers its selection across a blur.
 function restoreCaret() {
+  // A tap on a button must not bring the on-screen keyboard up. With the
+  // keyboard already there the operator is typing, and goes on typing.
+  if (_lastPointerType === 'touch' && !document.body.classList.contains('kbd-open')) return;
   const f = caretTarget();
   if (f && document.activeElement !== f) f.focus();
 }
@@ -3981,7 +3984,7 @@ const CallPalette = (function () {
     const h = el ? el.offsetHeight : MIN_H;
     return {
       x: Math.min(Math.max(0, p.x), Math.max(0, window.innerWidth  - w)),
-      y: Math.min(Math.max(0, p.y), Math.max(0, window.innerHeight - h)),
+      y: Math.min(Math.max(0, p.y), Math.max(0, paletteFloor() - h)),
     };
   }
 
@@ -4004,8 +4007,8 @@ const CallPalette = (function () {
     if (!el) return;
     const h = el.offsetHeight;
     if (!pos) pos = anchorPos();
-    if (gap === null) gap = window.innerHeight - (pos.y + h);
-    pos = clamp({ x: pos.x, y: window.innerHeight - h - gap });
+    if (gap === null) gap = paletteFloor() - (pos.y + h);
+    pos = clamp({ x: pos.x, y: paletteFloor() - h - gap });
     el.style.left = pos.x + 'px';
     el.style.top  = pos.y + 'px';
     placed = { y: pos.y, h };
@@ -4020,7 +4023,7 @@ const CallPalette = (function () {
     if (!el || !pos) return;
     const h = el.offsetHeight;
     if (!force && placed && placed.y === pos.y && placed.h === h) return;
-    gap = window.innerHeight - (pos.y + h);
+    gap = paletteFloor() - (pos.y + h);
     placed = { y: pos.y, h };
   }
 
@@ -5817,6 +5820,17 @@ document.addEventListener('click', () => dxcBwPalette.classList.remove('dxc-bw-o
   const root = document.documentElement;
   const body = document.body;
   const KBD_RATIO = 0.75;               // viewport shrunk past this ⇒ keyboard open
+  // A browser keeps innerHeight while its keyboard is up; the Android app's
+  // WebView shrinks as a whole, innerHeight with it. There the keyboard shows
+  // only against the tallest the page has been at this width.
+  const tallest = {};
+
+  function fullHeight() {
+    if (!coarsePointer()) return window.innerHeight;
+    const w = window.innerWidth;
+    tallest[w] = Math.max(tallest[w] || 0, window.innerHeight);
+    return tallest[w];
+  }
 
   function apply() {
     // Size the (position:fixed) body to the visible viewport and glue it to
@@ -5825,12 +5839,94 @@ document.addEventListener('click', () => dxcBwPalette.classList.remove('dxc-bw-o
     root.style.setProperty('--app-h', vv.height + 'px');
     body.style.top  = vv.offsetTop  + 'px';
     body.style.left = vv.offsetLeft + 'px';
-    body.classList.toggle('kbd-open', vv.height < window.innerHeight * KBD_RATIO);
+    body.classList.toggle('kbd-open', vv.height < fullHeight() * KBD_RATIO);
   }
 
   vv.addEventListener('resize', apply);
   vv.addEventListener('scroll', apply);
   apply();
+})();
+
+/* ── Palettes on a touch screen ────────────────────────────────────────────
+   They hang above the status bar instead of the window's bottom edge: on a
+   phone everything below it is the entry row, and a palette over it catches
+   the taps meant for Call -- the RTTY one retuned the radio. */
+function coarsePointer() {
+  return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
+
+function paletteFloor() {
+  if (!coarsePointer()) return window.innerHeight;
+  const bar = document.querySelector('.log-statusbar');
+  const top = bar ? bar.getBoundingClientRect().top : 0;
+  return top > 0 ? Math.floor(top) : window.innerHeight;
+}
+window.paletteFloor = paletteFloor;
+
+// The palette last opened or touched lies on top of the others.
+const PALETTES = '.rtty-panel, .pa-panel, .st-panel, .call-palette';
+function raisePalette(el) {
+  document.querySelectorAll(PALETTES).forEach(p => { p.style.zIndex = p === el ? '95' : ''; });
+}
+window.raisePalette = raisePalette;
+document.addEventListener('pointerdown', e => {
+  const p = e.target.closest && e.target.closest(PALETTES);
+  if (p) raisePalette(p);
+}, true);
+
+(function followPaletteFloor() {
+  const bar = document.querySelector('.log-statusbar');
+  if (!bar || !window.ResizeObserver) return;
+  let last = 0;
+  const follow = () => {
+    if (!coarsePointer()) return;
+    const y = paletteFloor();
+    if (y === last) return;
+    last = y;
+    document.documentElement.style.setProperty('--palette-floor', y + 'px');
+    window.dispatchEvent(new Event('resize'));   // every palette re-places itself on it
+  };
+  const ro = new ResizeObserver(follow);
+  ['.log-journal', '.log-statusbar', '.log-input-row', '.log-btn-bar'].forEach(q => {
+    const el = document.querySelector(q);
+    if (el) ro.observe(el);
+  });
+  follow();
+})();
+
+/* ── What only a keyboard could do ─────────────────────────────────────────
+   Esc, Alt+K, Alt+S, Alt+W, Alt+Enter and Alt± have no key on a phone. STOP
+   stands in the button bar while a transmission runs; the rest is behind "⋯".
+   Both are in log.html and shown by CSS only where the pointer is coarse. */
+(function mountTouchButtons() {
+  const stop = document.getElementById('btnStopTx');
+  const more = document.getElementById('btnMore');
+  const box  = document.getElementById('moreModal');
+  if (!stop || !more || !box) return;
+
+  stop.addEventListener('mousedown', e => e.preventDefault());
+  stop.addEventListener('click', () => abortTransmission());
+  setInterval(() => {
+    if (coarsePointer()) stop.hidden = !txLikelyRunning();
+  }, 200);
+
+  const close = () => box.classList.add('lm-hidden');
+  const act = {
+    freetx: () => openFreeTx(),
+    stats:  () => { if (window.LogStats) window.LogStats.toggle(); },
+    clear:  () => { clearForm(); renderDxccStatus(null); },
+    log:    () => logCurrentQsoOnly(),
+    bigger: () => stepJournalZoom(JOURNAL_ZOOM_STEP),
+    smaller: () => stepJournalZoom(-JOURNAL_ZOOM_STEP),
+  };
+  more.addEventListener('click', () => box.classList.remove('lm-hidden'));
+  box.addEventListener('click', e => {
+    const b = e.target.closest('[data-more]');
+    if (!b) { if (e.target === box || e.target.closest('.lm-close')) close(); return; }
+    // The text size is tried until it fits; everything else is one act.
+    if (b.dataset.more !== 'bigger' && b.dataset.more !== 'smaller') close();
+    act[b.dataset.more]();
+  });
 })();
 
 /* Keep the journal header aligned with rows when scrolled horizontally on

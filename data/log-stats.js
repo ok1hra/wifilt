@@ -330,6 +330,11 @@
 
   // ── geometry ──────────────────────────────────────────────────────────────
 
+  // Where the palettes' ground is: the window's bottom edge, and on a touch
+  // screen the top of the status bar, so none of them covers the entry fields
+  // (log.js, paletteFloor()).
+  function floorY() { return global.paletteFloor ? global.paletteFloor() : global.innerHeight; }
+
   // A stored position is only valid against the window it was stored in.
   // Clamped on every placement, every resize and every redraw -- the table
   // grows a column with each new band and must not grow off the screen.
@@ -338,7 +343,7 @@
     var h = el ? el.offsetHeight : 120;
     return {
       x: Math.min(Math.max(0, p.x), Math.max(0, global.innerWidth - w)),
-      y: Math.min(Math.max(0, p.y), Math.max(0, global.innerHeight - h))
+      y: Math.min(Math.max(0, p.y), Math.max(0, floorY() - h))
     };
   }
 
@@ -538,6 +543,7 @@
   function setOpen(v) {
     open = !!v;
     if (open && !el) build();
+    if (open && global.raisePalette) global.raisePalette(el);
     if (el) el.style.display = open ? '' : 'none';
     if (open) {
       place();

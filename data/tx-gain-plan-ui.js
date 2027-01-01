@@ -50,6 +50,7 @@
     + ".plan-cell.forced{border-style:dashed;border-color:#e0a020;color:#e0a020}"
     + ".plan-cell.picked{outline:2px solid #e0a020}"
     + ".plan-cellmenu{border:1px solid #e0a020;padding:6px 8px;display:grid;gap:6px;background:#241c08}"
+    + ".plan-cellmenu[hidden],.plan-ask[hidden]{display:none}"
     + ".plan-cellmenu .plan-tools{flex-wrap:wrap}"
     + ".plan-will{font-size:12px;color:#c9d6d1;margin:0}"
     + ".plan-will li{margin-left:16px}"
@@ -377,7 +378,7 @@
         if (this.page.mount.contains(event.target)) return;
         if (this.button && this.button.contains(event.target)) return;
         this.close();
-      });
+      }, true);
       doc.addEventListener("keydown", event => {
         if (event.key === "Escape" && !this.page.mount.hidden && !this.pinned()) this.close();
       });
@@ -1164,6 +1165,8 @@
       this.autoAnswer = false;
       this.run = null;
       this.page.onPlanChange(false);
+      // The "transmit check has never been run" notice (setup-spine.js) asks again.
+      try { document.dispatchEvent(new Event("wifilt-calibrated")); } catch (_error) {}
       if (!snapshot) return;
       const parts = [`${snapshot.done} measured`];
       if (snapshot.skipped) parts.push(`${snapshot.skipped} skipped`);

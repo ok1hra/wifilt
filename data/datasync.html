@@ -190,8 +190,8 @@
 
         <p class="ds-info-head">Where your data is stored</p>
         <p>QSO records are stored locally in this web browser on this device using the browser's IndexedDB storage.</p>
-        <p>The records are tied to the exact address used to open the ESP32 web interface (URL&nbsp;+&nbsp;port).
-           If you open the same ESP32 using a different IP address, hostname, or port, the log may appear empty
+        <p>The records are tied to the exact address used to open the WIFILT web interface (URL&nbsp;+&nbsp;port).
+           If you open the same WIFILT using a different IP address, hostname, or port, the log may appear empty
            even though the records still exist under the original address.</p>
         <p>Examples — each treated as a separate storage location:</p>
         <ul>
@@ -199,27 +199,27 @@
           <li><code>http://192.168.1.50:80</code></li>
           <li><code>http://wifilt.local</code></li>
         </ul>
-        <p>The ESP32 itself does not permanently store the QSO records, and there is no cloud backup.
+        <p>WIFILT itself does not permanently store the QSO records, and there is no cloud backup.
            If browser storage is cleared or the device/browser is changed, the records may no longer be available.</p>
 
         <p class="ds-info-head">How sync works</p>
         <p>Synchronization happens in two steps:</p>
         <ol>
-          <li>The two browsers exchange connection information through the ESP32.
-              The ESP32 is only used to help establish the connection.</li>
+          <li>The two browsers exchange connection information through WIFILT.
+              WIFILT is only used to help establish the connection.</li>
           <li>After the connection is established, QSO records are transferred directly between the two browsers
-              using WebRTC. The ESP32 does not relay or store the transferred records during synchronization.</li>
+              using WebRTC. WIFILT does not relay or store the transferred records during synchronization.</li>
         </ol>
         <p>A local network connection is required (for example the same Wi-Fi or LAN).
            Internet-based connections are not supported because no STUN/TURN servers are used.</p>
 
         <p class="ds-info-head">Typical use cases</p>
-        <p><strong>Two browsers connected to the same ESP32</strong><br>
-           Press Sync in both browsers. The ESP32 helps establish the connection,
+        <p><strong>Two browsers connected to the same WIFILT</strong><br>
+           Press Sync in both browsers. WIFILT helps establish the connection,
            then the records transfer directly between the browsers.</p>
-        <p><strong>Two browsers connected to different ESP32 devices</strong><br>
-           Enter the IP address of the other ESP32 in the field below so this browser
-           knows which ESP32 to use for connection setup.</p>
+        <p><strong>Two browsers connected to different WIFILT devices</strong><br>
+           Enter the IP address of the other WIFILT in the field below so this browser
+           knows which WIFILT to use for connection setup.</p>
 
       </div>
       <!-- ── /Info box ─────────────────────────────────────────────────────── -->
@@ -242,8 +242,8 @@
         </div>
         <div class="ds-peer-row" style="margin-top:12px">
           <label class="ds-peer-label" for="peerIpInput"
-            title="Only needed when the other device uses a different ESP32. Leave blank if both browsers connect to the same ESP32.">
-            Other ESP32 address (optional)
+            title="Only needed when the other device uses a different WIFILT. Leave blank if both browsers connect to the same WIFILT.">
+            Other WIFILT address (optional)
           </label>
           <input id="peerIpInput" type="text" class="ds-label-input" placeholder="192.168.x.x"
             autocomplete="off" spellcheck="false">
@@ -254,7 +254,7 @@
       <div id="phaseOffer" class="ds-phase ds-hidden">
         <p class="eyebrow">Waiting for the other device…</p>
         <p class="lede">Press <strong>Sync</strong> on the other device.
-          If it uses a different ESP32, enter this address there: <strong id="offerMyIp"></strong></p>
+          If it uses a different WIFILT, enter this address there: <strong id="offerMyIp"></strong></p>
         <div class="ds-spinner" aria-label="Waiting"></div>
         <p class="ds-phase-status"></p>
         <button id="btnCancelOffer" class="btn-cancel" type="button">Cancel</button>
@@ -392,7 +392,7 @@
   </div>
 
   <script src="/mgrs.js?v=6a363b6c"></script>
-  <script src="/fw-version.js?v=724917c9"></script>
+  <script src="/fw-version.js?v=9103b186"></script>
   <script src="/log-db.js?v=84a052c3"></script>
   <script src="/datasync.js?v=6bd62d48"></script>
 </body>

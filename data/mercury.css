@@ -104,3 +104,10 @@ body.radio-transmitting .waterfall::after {
   content: ""; position: absolute; inset: 0;
   background: rgba(255, 24, 56, .125); pointer-events: none;
 }
+
+/* data.css hides every .muted in a narrow radio bar, and this switch was left
+   as a bare square. */
+@media (max-width: 900px) {
+  .listen-toggle { flex-direction: column; gap: 1px; padding: 3px 8px; }
+  .listen-toggle::after { content: "LISTEN";  font-weight: 800; line-height: 1.1; font-size: 9px; letter-spacing: .04em; color: var(--muted); }
+}

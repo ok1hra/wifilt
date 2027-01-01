@@ -104,6 +104,11 @@
 
   // ── geometry (log-rtty-panel.js's rules: hangs from the window's bottom) ──
 
+  // Where the palettes' ground is: the window's bottom edge, and on a touch
+  // screen the top of the status bar, so none of them covers the entry fields
+  // (log.js, paletteFloor()).
+  function floorY() { return global.paletteFloor ? global.paletteFloor() : global.innerHeight; }
+
   function clampSize() {
     height = Math.min(Math.max(MIN_H, Math.round(height)), Math.max(MIN_H, global.innerHeight - 20));
     return height;
@@ -116,7 +121,7 @@
     if (!p) return p;
     var w = el ? el.offsetWidth : width, h = el ? el.offsetHeight : height;
     return { x: Math.min(Math.max(0, p.x), Math.max(0, global.innerWidth - w)),
-             y: Math.min(Math.max(0, p.y), Math.max(0, global.innerHeight - h)) };
+             y: Math.min(Math.max(0, p.y), Math.max(0, floorY() - h)) };
   }
   function anchorPos() {
     var r = btn ? btn.getBoundingClientRect() : null;
@@ -128,8 +133,8 @@
     if (!el) return;
     var h = el.offsetHeight;
     if (!pos) pos = anchorPos();
-    if (gap === null) gap = global.innerHeight - (pos.y + h);
-    pos = clamp({ x: pos.x, y: global.innerHeight - h - gap });
+    if (gap === null) gap = floorY() - (pos.y + h);
+    pos = clamp({ x: pos.x, y: floorY() - h - gap });
     el.style.left = pos.x + 'px';
     el.style.top = pos.y + 'px';
     placed = { y: pos.y, h: h };
@@ -138,7 +143,7 @@
     if (!el || !pos) return;
     var h = el.offsetHeight;
     if (!force && placed && placed.y === pos.y && placed.h === h) return;
-    gap = global.innerHeight - (pos.y + h);
+    gap = floorY() - (pos.y + h);
     placed = { y: pos.y, h: h };
   }
   function mountDrag(handle) {
@@ -902,6 +907,7 @@
       });
     }
     if (open && !el) build();
+    if (open && global.raisePalette) global.raisePalette(el);
     if (el) el.style.display = open ? '' : 'none';
     if (btn) btn.classList.toggle('btn-trx-active', open);
     if (open) {

@@ -38,6 +38,9 @@ cluster a mapy.
   pozadí. Když rádio vysílá, nejdřív se zeptá.
 - **Oznámení** říká, které rádio je připojené a zda přijímá nebo vysílá. **Stop TX and quit** ukončí
   všechno: rádio se odklíčuje a odhlásí. Totéž udělá odsunutí aplikace ze seznamu posledních.
+- **QRPLog bez klávesnice:** během vysílání se vedle RUN objeví červené **STOP** (to, co na PC dělá
+  Esc). Tlačítko **⋯** nabízí vlastní zprávu, zápis bez vysílání, smazání polí, statistiku a velikost
+  písma deníku. Paletky se posouvají tahem za horní lištu a drží se nad vstupním řádkem.
 - **Displej nezhasíná**, dokud je rádio připojené.
 - **Soubory** se ukládají a otevírají běžným oknem Androidu.
 
@@ -82,6 +85,7 @@ Přijme se jen verze podepsaná autorem té nainstalované.
 | | |
 |---|---|
 | [WATCH](watch.md), [vzdálený přístup](setup.md#remote-access), VOACAP, local-trx | v aplikaci nejsou |
+| Skutečné FSK (mód `RTTY` rádia) | jen příjem: telefon nemá FSK výstup. Vysílejte v `USB-D`, nebo přes zařízení TrxNet |
 | DeepRTTY, DeepCW | jsou, ale potřebují rychlý telefon |
 | Jiný WIFILT v síti | otevřete jeho adresu v prohlížeči telefonu, aplikace není potřeba |
 
