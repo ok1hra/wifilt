@@ -1765,7 +1765,9 @@ addEventListener("unhandledrejection", event => {
           bd.querySelector("#lanGate h1")?.textContent.trim() === "DATA requires a TRX over ICOM-LAN" &&
           bd.getElementById("lanGateDetail")?.textContent.trim() === "no TRX connection is set to ICOM-LAN");
     check("the closed page still offers the way back to JS8LAN",
-          getComputedStyle(bd.querySelector(".subtabs")).display !== "none" &&
+          // on a phone the modes are in the page menu
+          (getComputedStyle(bd.querySelector(".subtabs")).display !== "none" ||
+           getComputedStyle(bd.querySelector(".site-topbar .tabs .nav-pick")).display !== "none") &&
           Boolean(bd.querySelector('.subtabs a[href="/data"]')));
     check("the beacon interface is blanked, not merely hidden",
           getComputedStyle(bd.getElementById("beaconInterface")).display === "none" &&

@@ -29,12 +29,12 @@
       restore: 'CHECK THE RADIO: frequency, mode, power or tuner may not be restored.',
       gone: 'The run ended.', net: 'The interface does not answer.'
     };
-    const CSS = `.swr{position:fixed;z-index:95;width:min(620px,calc(100vw - 8px));background:#0d1520;border:1px solid #33506b;box-shadow:0 6px 22px #000b;color:#dbe7f1;font:12px/1.35 system-ui,sans-serif}
-.swr[hidden]{display:none}.swr-hd{display:flex;gap:8px;align-items:center;padding:3px 3px 3px 8px;background:#14243a;cursor:move;user-select:none;touch-action:none}
-.swr-hd span{flex:1;color:#93a9bc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.swr button,.swr select{font:inherit;min-height:0;padding:3px 9px;margin:0;width:auto;background:#1d3550;color:#dbe7f1;border:1px solid #33506b;border-radius:3px;cursor:pointer}
-.swr button:disabled{opacity:.45;cursor:default}.swr .on{background:#a3342c;border-color:#d0574d}
-.swr-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px}.swr-bar label{color:#93a9bc}.swr-msg{flex:1 1 200px;min-width:0}
+    const CSS = `.swr{position:fixed;z-index:95;width:min(620px,calc(100vw - 8px));background:var(--sunken);border:1px solid var(--blue-line);box-shadow:0 6px 22px #000b;color:var(--text);font:12px/1.35 system-ui,sans-serif}
+.swr[hidden]{display:none}.swr-hd{display:flex;gap:var(--s3);align-items:center;padding:var(--s1) var(--s1) var(--s1) var(--s3);background:var(--blue-bg);cursor:move;user-select:none;touch-action:none}
+.swr-hd span{flex:1;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swr button,.swr select{font:inherit;min-height:0;padding:var(--s1) var(--s3);margin:0;width:auto;background:var(--blue-bg);color:var(--text);border:1px solid var(--blue-line);border-radius:var(--r-sm);cursor:pointer}
+.swr button:disabled{opacity:.45;cursor:default}.swr .on{background:var(--red-solid);border-color:var(--red)}
+.swr-bar{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center;padding:var(--s3) var(--s3)}.swr-bar label{color:var(--muted)}.swr-msg{flex:1 1 200px;min-width:0}
 .swr svg{display:block;width:100%;height:auto;touch-action:pan-y}.swr text{font:11px system-ui,sans-serif;fill:#93a9bc}.swr .x{fill:#fff;font-weight:700}`;
     let el, st = {}, view = null, run = null, timer = 0, note = '';
     try { st = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* first use */ }

@@ -832,7 +832,7 @@
       const input = el("input", { type: "password", placeholder: returning ? "Profile passphrase" : "New passphrase", style: FIELD, autocomplete: "off" });
       const confirm = returning ? null : el("input", { type: "password", placeholder: "Confirm passphrase", style: FIELD, autocomplete: "off" });
       const bar = el("div", { style: "height:4px;background:#0003;border-radius:2px;overflow:hidden;margin:.5em 0;display:none;" });
-      const fill = el("div", { style: "height:100%;width:0;background:#4a90d9;transition:width .1s;" });
+      const fill = el("div", { style: "height:100%;width:0;background:var(--blue-solid);transition:width .1s;" });
       bar.append(fill);
       // A passphrase nobody remembers is, by construction, a locked door with no
       // key cut for it: openVault() has nothing to fall back on. The only way
@@ -885,7 +885,7 @@
         type: "text", inputmode: "numeric", maxlength: "4",
         placeholder: "Today's code", style: FIELD, autocomplete: "off",
       });
-      const problem = el("div", { style: "font-size:.8em;min-height:1.2em;color:#e0b050;" });
+      const problem = el("div", { style: "font-size:.8em;min-height:1.2em;color:var(--amber);" });
       card.append(
         el("h3", { text: "Start a new keyring", style: "margin:0 0 .5em;font-size:1.05em;" }),
         el("p", { style: "margin:.3em 0;font-size:.9em;line-height:1.4;" },
@@ -1030,7 +1030,7 @@
       // The label is only a display name for a random key, but it is PART of the
       // key when derived from a passphrase (it is the salt), so it is called out
       // right under the field the moment a passphrase is entered.
-      const labelHint = el("div", { style: "font-size:.75em;margin:-.1em 0 .3em;color:#e0b050;display:none;" },
+      const labelHint = el("div", { style: "font-size:.75em;margin:-.1em 0 .3em;color:var(--amber);display:none;" },
         "↑ This label is part of the key — the other station must enter the same label.");
       passInput.addEventListener("input", () => {
         const on = !!passInput.value;
@@ -1064,7 +1064,7 @@
       } else {
         body.append(el("p", { style: "font-size:.8em;opacity:.7;", text: "Copy these 26 characters to the other station (or scan the code)." }));
       }
-      body.append(el("code", { style: "display:block;word-break:break-all;background:#0002;padding:.5em;border-radius:4px;font-size:1.05em;letter-spacing:.05em;", text }));
+      body.append(el("code", { style: "display:block;word-break:break-all;background:#0002;padding:.5em;border-radius:var(--r-sm);font-size:1.05em;letter-spacing:.05em;", text }));
       const qr = el("div", { style: "margin:.6em 0;min-height:1em;" });
       body.append(qr);
       renderCode(qr, text);
@@ -1337,15 +1337,15 @@
 
   // Styles (inline, so no shared stylesheet has to know this exists).
   const BACKDROP = "position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:9999;";
-  const CARD = "background:var(--card,#1c1c22);color:var(--fg,#eee);max-width:30em;padding:1.4em;border-radius:8px;box-shadow:0 8px 30px #000a;font-family:inherit;";
-  const PANEL = "position:fixed;right:1em;bottom:1em;width:22em;max-width:92vw;background:var(--card,#1c1c22);color:var(--fg,#eee);padding:1em;border-radius:8px;box-shadow:0 6px 24px #0008;z-index:9998;font-size:14px;";
-  const PANEL_STATUS_ON = "display:block;margin:0 0 .6em;padding:.4em .6em;border-radius:5px;font-size:.85em;font-weight:600;background:#2e7d32;color:#fff;";
-  const PANEL_STATUS_OFF = "display:block;margin:0 0 .6em;padding:.4em .6em;border-radius:5px;font-size:.85em;background:#8881;color:inherit;opacity:.85;";
-  const BTN = "padding:.45em .9em;border:1px solid #8886;border-radius:5px;background:#8881;color:inherit;cursor:pointer;";
-  const BTN_PRIMARY = BTN + "background:#4a90d9;border-color:#4a90d9;color:#fff;";
-  const BTN_DANGER = BTN + "background:#a33;border-color:#a33;color:#fff;";
-  const BTN_SMALL = "padding:.2em .5em;border:1px solid #8886;border-radius:4px;background:#8881;color:inherit;cursor:pointer;font-size:.8em;";
-  const FIELD = "display:block;width:100%;box-sizing:border-box;margin:.25em 0;padding:.5em;border:1px solid #8886;border-radius:5px;background:#0002;color:inherit;";
+  const CARD = "background:var(--panel,#1c1c22);color:var(--fg,#eee);max-width:30em;padding:1.4em;border-radius:var(--r-md);box-shadow:0 8px 30px #000a;font-family:inherit;";
+  const PANEL = "position:fixed;right:1em;bottom:1em;width:22em;max-width:92vw;background:var(--panel,#1c1c22);color:var(--fg,#eee);padding:1em;border-radius:var(--r-md);box-shadow:0 6px 24px #0008;z-index:9998;font-size:var(--fs-md);";
+  const PANEL_STATUS_ON = "display:block;margin:0 0 .6em;padding:.4em .6em;border-radius:var(--r-sm);font-size:.85em;font-weight:600;background:var(--green-solid);color:var(--text);";
+  const PANEL_STATUS_OFF = "display:block;margin:0 0 .6em;padding:.4em .6em;border-radius:var(--r-sm);font-size:.85em;background:#8881;color:inherit;opacity:.85;";
+  const BTN = "padding:.45em .9em;border:1px solid #8886;border-radius:var(--r-sm);background:#8881;color:inherit;cursor:pointer;";
+  const BTN_PRIMARY = BTN + "background:var(--blue-solid);border-color:var(--blue);color:var(--text);";
+  const BTN_DANGER = BTN + "background:var(--red-solid);border-color:var(--red-line);color:var(--text);";
+  const BTN_SMALL = "padding:.2em .5em;border:1px solid #8886;border-radius:var(--r-sm);background:#8881;color:inherit;cursor:pointer;font-size:.8em;";
+  const FIELD = "display:block;width:100%;box-sizing:border-box;margin:.25em 0;padding:.5em;border:1px solid #8886;border-radius:var(--r-sm);background:#0002;color:inherit;";
 
   if (typeof document !== "undefined") {
     // Probe the host contract at load, before anything defers: data.js has already

@@ -24,15 +24,15 @@
   var BANDS = [[1800, 2000], [3500, 4000], [5250, 5450], [7000, 7300], [10100, 10150], [14000, 14350], [18068, 18168],
                [21000, 21450], [24890, 24990], [28000, 29700], [50000, 54000]];
   var CSS =
-    '.imap{position:fixed;z-index:94;display:flex;flex-direction:column;background:#0d1520;border:1px solid #285230;' +
-      'box-shadow:0 6px 22px rgba(0,0,0,.7);color:#b8f7c0;font:12px/1.3 ui-monospace,SFMono-Regular,Consolas,Monaco,monospace}' +
+    '.imap{position:fixed;z-index:94;display:flex;flex-direction:column;background:var(--sunken);border:1px solid var(--green-line);' +
+      'box-shadow:0 6px 22px rgba(0,0,0,.7);color:var(--green);font:12px/1.3 ui-monospace,SFMono-Regular,Consolas,Monaco,monospace}' +
     '.imap[hidden]{display:none}' +
-    '.imap-hd{display:flex;align-items:center;gap:6px;padding:2px 2px 2px 6px;background:#102416;border-bottom:1px solid #285230;cursor:move;user-select:none;touch-action:none}' +
-    '.imap-hd b{color:#d8ffd8}.imap-hd span{flex:1;color:#6e8f74;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    '.imap-hd button{font:inherit;line-height:16px;padding:0 6px;min-height:0;background:#18341f;color:#b8f7c0;border:1px solid #1b3320;border-radius:0;cursor:pointer}' +
+    '.imap-hd{display:flex;align-items:center;gap:var(--s3);padding:var(--s1) var(--s1) var(--s1) var(--s2);background:var(--green-bg);border-bottom:1px solid var(--green-line);cursor:move;user-select:none;touch-action:none}' +
+    '.imap-hd b{color:var(--text)}.imap-hd span{flex:1;color:var(--green);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.imap-hd button{font:inherit;line-height:16px;padding:0 var(--s2);min-height:0;background:var(--green-bg);color:var(--green);border:1px solid var(--green-line);border-radius:0;cursor:pointer}' +
     '.imap-bd{position:relative;flex:1;min-height:0}.imap iframe{display:block;width:100%;height:100%;border:0}' +
     '.imap.drag iframe{pointer-events:none}' +
-    '.imap-msg{position:absolute;inset:0;padding:12px;overflow:auto;background:#050705;color:#ffd166;user-select:text}.imap-msg[hidden]{display:none}' +
+    '.imap-msg{position:absolute;inset:0;padding:var(--s4);overflow:auto;background:var(--sunken);color:var(--amber);user-select:text}.imap-msg[hidden]{display:none}' +
     '.imap-sz{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;' +
       'background:linear-gradient(135deg,transparent 50%,#285230 50%)}';
 

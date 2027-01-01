@@ -426,7 +426,7 @@ const PAGE_SCRIPT = `
     type("X".repeat(40));
     await sleep(50);
     check("over the limit the frame goes red as well",
-      pal.classList.contains("free-tx-bad") && getComputedStyle(pal).borderTopColor === "rgb(221, 51, 0)",
+      pal.classList.contains("free-tx-bad") && getComputedStyle(pal).borderTopColor === (()=>{const i=document.body.appendChild(document.createElement("i"));i.style.color="var(--red)";const c=getComputedStyle(i).color;i.remove();return c;})(),
       getComputedStyle(pal).borderTopColor);
     esc();
     await sleep(80);

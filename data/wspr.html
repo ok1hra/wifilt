@@ -7,8 +7,9 @@
 <!-- The shell -- topbar, radio bar, disclosure sections, waterfall, timetable --
      is shared with the JS8Call page so the two cannot drift apart. wspr.css only
      carries what is genuinely WSPR's. -->
-<link rel="stylesheet" href="/data.css?v=40e8787d">
-<link rel="stylesheet" href="/wspr.css?v=35bf4e79">
+<link rel="stylesheet" href="/ui.css?v=81945217">
+<link rel="stylesheet" href="/data.css?v=65bdf528">
+<link rel="stylesheet" href="/wspr.css?v=8552fcff">
 </head>
 <!-- lan-gate.js clears the checking class once it knows whether ICOM-LAN is set
      up, so the page never flashes an interface it is about to replace. -->
@@ -22,14 +23,14 @@
          which is the behaviour the WSPR timetable panel has. -->
     <details class="tab brand-about" style="padding:0;position:relative">
       <summary title="WIFILT - Web interface for Icom LAN transceivers" aria-label="About WIFILT" style="display:flex;align-items:center;list-style:none;cursor:pointer"><svg viewBox="0 -.01 14.79 16.93" fill="currentColor" aria-hidden="true" style="height:26px;width:auto;display:block"><path d="m6.77 .08c-.23-.06-.44-.09-.66-.08c-.96 .04-1.84 .7-2.1 1.67l-2.14 8.03l1.03-1.19a.68 .68 0 0 1 .13-.11l1.75-6.52c.16-.59 .65-1 1.21-1.07c.19-.03 .38-.02 .57 .03l6.36 1.71c.78 .21 1.23 .99 1.02 1.78l-2.86 10.72c-.21 .79-.99 1.24-1.78 1.03l-3.63-.97a.68 .68 0 0 1-.43 .09l-.05 .13a.68 .68 0 0 1-.39 .37l4.29 1.14c1.19 .32 2.43-.39 2.75-1.58l2.87-10.72c.32-1.2-.38-2.43-1.58-2.76l-6.36-1.7zm5.41 3.74l-5.62-1.49c-.08-.02-.17-.03-.25-.02c-.24 .03-.45 .2-.51 .45l-1.55 5.79l.13 .07a.68 .68 0 0 1 .25 1.03l-.32 .44l.31 .15a.68 .68 0 0 1 .35 .49l.19 .1l.35 .17a.68 .68 0 0 1 .37 .48l.02 .02a.68 .68 0 0 1 .03 .02l.19 .09a.68 .68 0 0 1 .34 .51a.68 .68 0 0 1 .12 .11l3.12 .85c.33 .09 .68-.12 .77-.45l2.15-8.04c.09-.33-.11-.68-.44-.76zm-8.71 5.13v.01l-.04 .01l0-.01l-1.13 1.29l-1.13 1.32l-.18-.11l-.19-.1l.28-.28l.26-.3l-.2-.11l-.19-.1l.09-.1l.1-.09l-.37-.19l-.37-.21l-.2 .19l-.2 .18l.19 .1l.19 .11l-.1 .09l-.09 .09l.19 .1l.19 .11l-.18 .19l-.19 .21l.2 .1l.19 .12l-.17 .19l-.18 .19l.2 .12l.21 .11l-.18 .22l-.17 .2l.21 .12l.2 .12l-.16 .22l-.16 .21l1.76 1.03l1.78 1.03l.11-.25l.13-.25l.2 .11l.2 .11l.17-.38l.17-.37l.21 .11l.22 .11l.36-.92l.36-.94l-.19-.09l-.18-.1l.06-.13l.05-.12l-.18-.1l-.18-.09l-.17 .39l-.17 .38l-.19-.11l-.2-.09l.25-.51l.25-.48l-.35-.18l-.36-.18l-.2 .35l-.19 .35l-.18-.1l-.19-.09l.28-.46l.28-.46l-.33-.18l-.35-.17l-.32 .43l-.3 .45l-.18-.1l-.2-.1l.74-.97l.73-.97l-.3-.14l-.32-.14zm3.08 4.28l-.23 .6l-.15 .42l.46 .12c.18 .04 .37-.06 .42-.24l.1-.37c.04-.19-.07-.38-.25-.43l-.35-.1zm2.43 .65c-.05-.01-.1-.01-.14 0c-.14 .02-.25 .1-.29 .24l-.09 .38c-.05 .19 .06 .37 .24 .42l.52 .15c.18 .05 .37-.07 .42-.25l.1-.38c.05-.18-.05-.37-.24-.42l-.52-.14z"/></svg></summary>
-      <div style="position:absolute;z-index:80;top:calc(100% + 5px);left:0;width:min(300px,calc(100vw - 16px));padding:12px 14px;border:1px solid #4b756c;border-radius:7px;background:#0c1a18;box-shadow:0 16px 44px #000c;text-align:center">
-        <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener" style="display:block;color:#e8f3ee;text-decoration:none"><b style="display:block;font-size:19px;font-weight:800;letter-spacing:.14em">WIFILT</b><span style="display:block;margin-top:5px;font-size:11px;color:#8ba59d">Web interface for Icom LAN transceivers</span></a>
-        <a href="https://remoteqth.com" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;font-size:11px;color:#8ba59d;text-decoration:none">by RemoteQTH.com</a>
+      <div style="position:absolute;z-index:80;top:calc(100% + 5px);left:0;width:min(300px,calc(100vw - 16px));padding:var(--s4) var(--s4);border:1px solid var(--line2);border-radius:var(--r-md);background:var(--panel);box-shadow:var(--shadow-2);text-align:center">
+        <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener" style="display:block;color:var(--text);text-decoration:none"><b style="display:block;font-size:var(--fs-xl);font-weight:800;letter-spacing:.14em">WIFILT</b><span style="display:block;margin-top:var(--s2);font-size:var(--fs-xs);color:var(--muted)">Web interface for Icom LAN transceivers</span></a>
+        <a href="https://remoteqth.com" target="_blank" rel="noopener" style="display:inline-block;margin-top:var(--s3);font-size:var(--fs-xs);color:var(--muted);text-decoration:none">by RemoteQTH.com</a>
       </div>
     </details>
     <script>document.addEventListener("click",function(e){var b=document.querySelector(".brand-about");if(b.open&&!b.contains(e.target))b.open=false;});</script>
     <a class="tab" href="/log" target="_blank" rel="noopener">QRPLog</a><a class="tab" href="/dxc.html" onclick="window.open(this.href,'DXC','width=600,height=750,left=0,top=0,menubar=no,location=no,status=no'); return false;">DXC</a>
-    <a class="tab tab-active" href="/data" title="JS8Call-ICOM, WSPR and Mercury over ICOM-LAN">DATA</a><a class="tab" href="/swr.js?v=7a80f880" title="SWR over the current band" onmousedown="event.preventDefault()" onclick="if(window.SwrPalette)SwrPalette.toggle();else{var s=document.createElement('script');s.src=this.href;document.head.appendChild(s)}return false">SWR</a><a class="tab" href="/setup" target="_blank" rel="noopener">SETUP</a>
+    <a class="tab tab-active" href="/data" title="JS8Call-ICOM, WSPR and Mercury over ICOM-LAN">DATA</a><a class="tab" href="/swr.js?v=b6ef3fb1" title="SWR over the current band" onmousedown="event.preventDefault()" onclick="if(window.SwrPalette)SwrPalette.toggle();else{var s=document.createElement('script');s.src=this.href;document.head.appendChild(s)}return false">SWR</a><a class="tab" href="/setup" target="_blank" rel="noopener">SETUP</a>
     <a class="tab bd-nav" href="/bd" target="_blank" rel="noopener" hidden>BD</a>
     <span id="topbarFw" class="topbar-fw"></span>
   </nav>
@@ -42,7 +43,7 @@
   <nav class="subtabs" aria-label="DATA mode">
     <a class="subtab" href="/data">JS8Call-ICOM</a><a class="subtab" href="/rtty.html">RTTY-ICOM</a><a class="subtab" href="/jtty.html">JTTY</a><a class="subtab" href="/ohf.html">OHF</a><a class="subtab subtab-active" href="/wspr.html">WSPR</a><a class="subtab" href="/mercury.html">Mercury</a>
   </nav>
-    <script src="/addon-tabs.js?v=aad394da" defer></script>
+    <script src="/addon-tabs.js?v=148d1940" defer></script>
 </header>
 
 <header class="radio-bar">
@@ -118,7 +119,8 @@
        per detected radio and switchable by hand. It carries the same ids the inline
        markup did, so the open/close logic below is unchanged. -->
 
-<main class="data-page wspr-page">
+<main class="data-page wspr-page" data-pult="rx-spots|tx-session+activity|rx-map,settings"
+  data-pult-nav="band:Spots:rx-spots;send:Transmit:tx-session,activity;place:Map:rx-map">
 
   <!-- The ICOM-LAN card is built by lan-gate.js, which also owns .gate-card
        styling for the panel below. -->
@@ -269,7 +271,7 @@
 
     <!-- The JS8 page's radar (station-map.js), fed with the stations of the
          period chosen above. Drawn only while open, like on the JS8 page. -->
-    <details class="compact-section" data-section="rx-map" id="rxMapSection">
+    <details class="compact-section" data-section="rx-map" data-tab="Map" id="rxMapSection">
       <summary><span>RX STATIONS MAP</span><span id="rxMapSummary" class="summary-status">0 on map</span></summary>
       <div class="map-toolbar"><button type="button" id="rxMapLog" class="map-toggle" aria-pressed="false"
         title="Logarithmic distance scale — spreads out nearby stations when the map also holds DX">LOG</button>
@@ -311,7 +313,7 @@
       </div>
     </details>
 
-    <details class="compact-section" data-section="settings">
+    <details class="compact-section" data-section="settings" data-tab="Settings">
       <summary><span>SETTINGS</span><span id="settingsSummary" class="summary-status"></span></summary>
       <div class="settings wspr-settings">
         <!-- The first-transmission basics on top (identity from SETUP, power,
@@ -407,16 +409,18 @@
   <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener">GitHub</a><span aria-hidden="true">|</span><a href="/THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Licenses</a>
 </footer>
 
+<script src="/pult.js?v=2a390edb"></script>
+
 <script src="/ports.js"></script>
-<script src="/wake-lock.js?v=b487b3dc"></script>
-<script src="/lan-gate.js?v=75f2464b"></script>
+<script src="/wake-lock.js?v=a4e08bd1"></script>
+<script src="/lan-gate.js?v=d5f8f60a"></script>
 <script src="/watch-link.js?v=19dc6845"></script>
 <script src="/mgrs.js?v=6a363b6c"></script>
-<script src="/fw-version.js?v=9103b186"></script>
+<script src="/fw-version.js?v=a899de65"></script>
 <script src="/js8-settings.js?v=b1e44675"></script>
 <script src="/station-identity.js?v=a1a20249"></script>
 <script src="/station-profile.js?v=387c50c9"></script>
-<script src="/setup-spine.js?v=1f6e6f23"></script>
+<script src="/setup-spine.js?v=762a7d85"></script>
 <script>
   // The spine follows the operator here for one reason: the transmit check is
   // the only step of it that cannot be done on SETUP, because that page has no
@@ -434,7 +438,7 @@
           var panel = document.getElementById("calField");
           if (!panel) return;
           var section = panel.closest("details");
-          if (section) section.open = true;
+          if (section) section.open = true; if (window.Pult) window.Pult.reveal(panel);
           panel.scrollIntoView({behavior: "smooth", block: "center"});
         }
       });
@@ -450,7 +454,7 @@
 <script src="/spectrum.js?v=018a722c"></script>
 <script src="/watch-publish.js?v=036bd568"></script>
 <script src="/audio-level.js?v=bc56f98e"></script>
-<script src="/audio-health.js?v=9efe092e"></script>
+<script src="/audio-health.js?v=cd6898b3"></script>
 <script src="/js8-aud1.js?v=6ecea596"></script>
 <!-- ALC gain search and the station's calibration table. Shared with the
      JS8Call-ICOM page, which runs the limiter half of the same design. -->
@@ -458,7 +462,7 @@
 <script src="/tx-alc-guard.js?v=b024d0ae"></script>
 <!-- One table of Icom models: watts for WSPR, menu paths for the setup guides. -->
 <script src="/icom-models.js?v=175a2bc7"></script>
-<script src="/trx-help.js?v=7a88e974"></script>
+<script src="/trx-help.js?v=db2672a7"></script>
 <script>TrxHelp.mount(document, {kind: "wspr"});</script>
 <script src="/wspr-core.js?v=981ff9bf"></script>
 <script src="/js8-timebase.js?v=9afbcab8"></script>
@@ -466,7 +470,7 @@
 <script src="/wspr-rx.js?v=2855444c"></script>
 <script src="/wspr-tx.js?v=20c527f9"></script>
 <!-- The calibration tool: panel, carrier and verdict, shared with /data. -->
-<script src="/tx-gain-cal-ui.js?v=cc5fb2b6"></script>
+<script src="/tx-gain-cal-ui.js?v=3c1248b1"></script>
 <!-- The batch plan: the sequencer (clock-free, no DOM) and the panel that executes
      its intents. Must follow tx-gain-cal-ui.js, which it borrows as its measuring
      device, and tx-gain-mod-level.js, which owns the CI-V MOD level. -->
@@ -474,11 +478,11 @@
 <script src="/tx-gain-plan.js?v=7846c688"></script>
 <script src="/tx-gain-plan-store.js?v=6d5a572b"></script>
 <script src="/tx-mode-powers.js?v=cee9d158"></script>
-<script src="/tx-gain-plan-ui.js?v=2da69593"></script>
+<script src="/tx-gain-plan-ui.js?v=ec3a767e"></script>
 <script src="/wspr-log.js?v=c6928b4f"></script>
-<script src="/tx-pledge.js?v=5750feea"></script>
-<script src="/settings-fold.js?v=b75dee54"></script>
+<script src="/tx-pledge.js?v=28bd48d6"></script>
+<script src="/settings-fold.js?v=66e0c299"></script>
 <script src="/station-map.js?v=7bd5311c"></script>
-<script src="/wspr.js?v=06009ffb"></script>
+<script src="/wspr.js?v=6501d915"></script>
 </body>
 </html>

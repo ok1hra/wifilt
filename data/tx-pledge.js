@@ -24,12 +24,12 @@
   var CSS = ""
     + ".tx-pledge-blocked{opacity:.55}"
     + ".tx-pledge-toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:1000;"
-    + "display:flex;gap:12px;align-items:center;max-width:calc(100% - 32px);padding:10px 12px 10px 14px;"
-    + "border:1px solid #c98a00;border-radius:7px;background:#2b2000;color:#ffd27a;"
+    + "display:flex;gap:var(--s4);align-items:center;max-width:calc(100% - 32px);padding:var(--s3) var(--s4) var(--s3) var(--s4);"
+    + "border:1px solid var(--amber);border-radius:var(--r-md);background:var(--amber-bg);color:var(--amber);"
     + "font:13px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45)}"
     + ".tx-pledge-toast[hidden]{display:none}"
-    + ".tx-pledge-toast button{flex:none;padding:6px 10px;border:1px solid #e0a020;border-radius:5px;"
-    + "background:#e0a020;color:#1a1300;font:700 12px system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}";
+    + ".tx-pledge-toast button{flex:none;padding:var(--s3) var(--s4);border:1px solid var(--amber);border-radius:var(--r-sm);"
+    + "background:var(--amber-solid);color:var(--on-accent);font:700 12px system-ui,sans-serif;letter-spacing:.04em;cursor:pointer}";
 
   var reveal = null, toast = null, hideTimer = null, installed = false;
 

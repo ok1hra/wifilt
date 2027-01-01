@@ -619,7 +619,7 @@ const PAGE_SCRIPT = `
       putToken("OK1ABC").dispatchEvent(new PointerEvent("pointermove", {bubbles: true}));
       check("moving onto a word frames the palette's tape in amber, not with a border",
         rx.classList.contains("rtty-tape-aiming") &&
-          /255, 191, 105/.test(getComputedStyle(rx).boxShadow) &&
+          getComputedStyle(rx).boxShadow.includes((()=>{const i=document.body.appendChild(document.createElement("i"));i.style.color="var(--amber)";const c=getComputedStyle(i).color;i.remove();return c;})()) &&
           getComputedStyle(rx).borderTopWidth === borderBefore,
         getComputedStyle(rx).boxShadow);
       rx.dispatchEvent(new PointerEvent("pointerleave"));

@@ -122,13 +122,13 @@
   // ---- the banner, for pages that stream audio -----------------------------
 
   var CSS = ""
-    + ".audio-health-banner{position:relative;z-index:50;margin:0;padding:9px 40px 9px 12px;"
-    + "background:#3a1d00;color:#ffcf8a;border-bottom:2px solid #c96a00;font:13px/1.45 system-ui,sans-serif}"
-    + ".audio-health-banner b{color:#ffe3b8}"
-    + ".audio-health-banner code{user-select:all;color:#ffe3b8}"
+    + ".audio-health-banner{position:relative;z-index:50;margin:0;padding:var(--s3) var(--s8) var(--s3) var(--s4);"
+    + "background:var(--amber-bg);color:var(--amber);border-bottom:2px solid var(--amber);font:13px/1.45 system-ui,sans-serif}"
+    + ".audio-health-banner b{color:var(--text)}"
+    + ".audio-health-banner code{user-select:all;color:var(--text)}"
     + ".audio-health-banner a{color:inherit;font-weight:700;margin-left:6px}"
     + ".audio-health-banner button{position:absolute;right:8px;top:6px;background:none;border:0;"
-    + "color:inherit;font-size:18px;cursor:pointer}";
+    + "color:inherit;font-size:var(--fs-xl);cursor:pointer}";
 
   var banner = null, checking = false, failures = 0, reachableSince = 0;
 

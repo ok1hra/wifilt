@@ -6730,7 +6730,7 @@ void setupWebServer(void){
       webServer.send(200, "text/html",
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<title>Band Decoder</title>"
-        "<link rel='stylesheet' href='/app.css'></head>"
+        "<link rel='stylesheet' href='/ui.css'></head>"
         "<body><p style='margin:2em;font-family:sans-serif'>"
         "Band Decoder is available from RemoteQTH interface HW rev 04.</p></body></html>");
       return;

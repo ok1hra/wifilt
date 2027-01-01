@@ -99,24 +99,24 @@
     s.textContent =
       'a.fw-version-link{color:inherit;text-decoration:none;}' +
       'a.fw-version-link:hover{text-decoration:underline;}' +
-      'a.fw-update-link{color:#d97706;font-weight:700;text-decoration:none;margin-left:4px;}' +
-      'a.fw-update-link:hover{color:#b45309;text-decoration:underline;}' +
+      'a.fw-update-link{color:var(--amber);font-weight:700;text-decoration:none;margin-left:4px;}' +
+      'a.fw-update-link:hover{color:var(--amber);text-decoration:underline;}' +
       '.upd-banner{position:fixed;z-index:150;left:50%;bottom:72px;transform:translateX(-50%);' +
-        'max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;' +
-        'padding:10px 14px;background:#1f2937;color:#f9fafb;border:1px solid #d97706;border-radius:8px;' +
+        'max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3) var(--s4);' +
+        'padding:var(--s3) var(--s4);background:var(--panel2);color:var(--text);border:1px solid var(--amber);border-radius:var(--r-md);' +
         'box-shadow:0 6px 24px rgba(0,0,0,.35);font:13px/1.35 system-ui,sans-serif;}' +
-      '.upd-banner a{color:#fbbf24;font-weight:700;}' +
-      '.upd-banner button{font:inherit;padding:3px 10px;border-radius:5px;cursor:pointer;' +
-        'border:1px solid #6b7280;background:transparent;color:#d1d5db;}' +
+      '.upd-banner a{color:var(--amber);font-weight:700;}' +
+      '.upd-banner button{font:inherit;padding:var(--s1) var(--s4);border-radius:var(--r-sm);cursor:pointer;' +
+        'border:1px solid var(--line2);background:transparent;color:var(--text);}' +
       '.topbar-vpn{color:inherit;text-decoration:none;margin-left:6px;}' +
       'a.topbar-vpn:hover{text-decoration:underline;}' +
-      '.topbar-vpn-bad{color:#dc2626;font-weight:700;}' +
+      '.topbar-vpn-bad{color:var(--red);font-weight:700;}' +
       '.topbar-wifi-rssi{color:inherit;}' +
-      '.topbar-wifi-rssi-bad{color:#dc2626;font-weight:700;}' +
-      '.topbar-host-unlocked{color:#dc2626;font-weight:700;cursor:help;}' +
+      '.topbar-wifi-rssi-bad{color:var(--red);font-weight:700;}' +
+      '.topbar-host-unlocked{color:var(--red);font-weight:700;cursor:help;}' +
       '.topbar-gps{color:inherit;}' +
       '.topbar-gps-muted{opacity:.55;}' +
-      '.topbar-gps-manual{color:#d97706;font-weight:700;}' +
+      '.topbar-gps-manual{color:var(--amber);font-weight:700;}' +
       '.topbar-gps-wrap{position:relative;display:inline-block;}' +
       '.topbar-gps-btn{cursor:pointer;}' +
       // Same visual family as the About panel behind the logo: dark card, the
@@ -126,71 +126,59 @@
       // log and its palettes painted over it, and the DXC split's scrolling tab
       // row clipped it.
       '.topbar-gps-panel{position:fixed;z-index:1000;top:0;left:0;' +
-        'min-width:235px;padding:10px 12px;border:1px solid #4b756c;border-radius:7px;' +
-        'background:#0c1a18;box-shadow:0 16px 44px #000c;text-align:left;}' +
-      '.topbar-gps-panel h4{margin:0 0 6px;font-size:11px;letter-spacing:.08em;color:#e8f3ee;}' +
-      '.topbar-gps-panel div{display:flex;justify-content:space-between;gap:14px;' +
-        'font-size:11px;line-height:1.8;}' +
-      '.topbar-gps-panel div span:first-child{color:#8ba59d;}' +
-      '.topbar-gps-panel div span:last-child{color:#e8f3ee;font-weight:600;white-space:nowrap;}' +
-      '.topbar-esp-offline{color:#fff;background:#dc2626;font-weight:700;' +
-        'padding:1px 7px;border-radius:4px;animation:espOfflineBlink 1s step-end infinite;}' +
+        'min-width:235px;padding:var(--s3) var(--s4);border:1px solid var(--line2);border-radius:var(--r-md);' +
+        'background:var(--panel);box-shadow:0 16px 44px #000c;text-align:left;}' +
+      '.topbar-gps-panel h4{margin:0 0 var(--s3);font-size:var(--fs-xs);letter-spacing:.08em;color:var(--text);}' +
+      '.topbar-gps-panel div{display:flex;justify-content:space-between;gap:var(--s4);' +
+        'font-size:var(--fs-xs);line-height:1.8;}' +
+      '.topbar-gps-panel div span:first-child{color:var(--muted);}' +
+      '.topbar-gps-panel div span:last-child{color:var(--text);font-weight:600;white-space:nowrap;}' +
+      '.topbar-esp-offline{color:var(--text);background:var(--red-solid);font-weight:700;' +
+        'padding:1px var(--s3);border-radius:var(--r-sm);animation:espOfflineBlink 1s step-end infinite;}' +
       '@keyframes espOfflineBlink{50%{opacity:0.45;}}' +
-      '.topbar-fw-sep{color:inherit;margin:0 7px;}' +
-      // A phone: the row holds only the page one is on, the rest drops down
-      // from the button in front of it (phoneMenus()).
-      '.nav-pick{display:none;}' +
-      '@media(max-width:700px){' +
-        '.nav-menu{flex-wrap:wrap;align-items:center;}' +
-        '.nav-menu>.nav-pick{display:block;min-width:40px;height:34px;padding:0 10px;' +
-          'border:1px solid #4b756c;border-radius:6px;background:none;color:inherit;' +
-          'font-size:17px;line-height:1;cursor:pointer;}' +
-        '.nav-menu:not(.nav-open)>a:not(.tab-active):not(.subtab-active){display:none;}' +
-        '.nav-open>a:not([hidden]){order:1;box-sizing:border-box;flex:1 0 100%;' +
-          'padding:11px 14px;border-radius:6px;font-size:15px;}' +
-      '}' +
+      '.topbar-fw-sep{color:inherit;margin:0 var(--s3);}' +
       // Power: green on, amber pulsing in standby, grey when the LAN session is
       // gone, blinking while an operation runs.
       '.topbar-pwr-wrap{position:relative;display:inline-block;}' +
       '.topbar-pwr{display:inline-flex;align-items:center;vertical-align:middle;cursor:pointer;' +
-        'padding:0 2px;border:0;background:none;color:#6b7280;}' +
+        'padding:0 var(--s1);border:0;background:none;color:var(--dim);}' +
       '.topbar-pwr svg{width:15px;height:15px;display:block;}' +
-      '@media (pointer:coarse){.topbar-pwr{padding:9px 8px;margin:-9px -4px;}}' +
-      '.topbar-pwr-on{color:#22c55e;}' +
-      '.topbar-pwr-standby{color:#e0a020;animation:pwrPulse 2s ease-in-out infinite;}' +
+      '@media (pointer:coarse){.topbar-pwr{padding:var(--s3) var(--s3);margin:-9px -4px;}}' +
+      '.topbar-pwr-on{color:var(--green);}' +
+      '.topbar-pwr-standby{color:var(--amber);animation:pwrPulse 2s ease-in-out infinite;}' +
       '.topbar-pwr-busy{animation:espOfflineBlink .6s step-end infinite;}' +
       '@keyframes pwrPulse{50%{opacity:.35;}}' +
       // Screen dimming: grey = normal, blue with a moon = dimmed in this mode.
-      '.topbar-scr{margin-left:7px;color:#7d918b;}' +
+      '.topbar-scr{margin-left:7px;color:var(--muted);}' +
       '.topbar-scr .scr-moon{display:none;}' +
-      '.topbar-scr-dark{color:#6ea8ff;}' +
+      '.topbar-scr-dark{color:var(--blue);}' +
       '.topbar-scr-dark .scr-moon{display:inline;fill:currentColor;stroke:none;}' +
-      '.topbar-scr-failed{color:#e5484d;}' +
+      '.topbar-scr-failed{color:var(--red);}' +
       '.topbar-scr[aria-disabled=true]{cursor:default;opacity:.6;}' +
       // The topbar is nowrap; the notes in the panel have to wrap. Anchored on
       // the icon's left edge: the icon leads the segment, so RSSI and FW give
       // the panel room to the right even on a phone, where right:0 ran it off
       // the left of the screen.
       '.topbar-pwr-panel{width:250px;max-width:calc(100vw - 16px);white-space:normal;}' +
-      '.topbar-pwr-panel p{margin:6px 0;font-size:11px;line-height:1.5;color:#d9e6e1;}' +
-      '.topbar-pwr-panel .topbar-pwr-err{color:#e5484d;}' +
-      '.topbar-pwr-actions{display:flex;gap:8px;margin-top:8px;justify-content:flex-start!important;}' +
-      '.topbar-pwr-btn{padding:5px 10px;border:1px solid #e0a020;border-radius:4px;background:#352311;' +
-        'color:#ffd49a;font:inherit;font-size:11px;font-weight:800;cursor:pointer;}' +
-      '.topbar-pwr-btn:hover,.topbar-pwr-btn:focus-visible{background:#4a3016;color:#fff;}' +
-      '.topbar-pwr-btn-danger{border-color:#e5484d;background:#2a1213;color:#ffb4b4;}' +
-      '.topbar-pwr-btn-danger:hover,.topbar-pwr-btn-danger:focus-visible{background:#45191b;}' +
-      '.topbar-pwr-btn-quiet{border-color:#4b756c;background:transparent;color:#c9d8d3;}' +
+      '.topbar-pwr-panel p{margin:var(--s3) 0;font-size:var(--fs-xs);line-height:1.5;color:var(--text);}' +
+      '.topbar-pwr-panel .topbar-pwr-err{color:var(--red);}' +
+      '.topbar-pwr-actions{display:flex;gap:var(--s3);margin-top:8px;justify-content:flex-start!important;}' +
+      '.topbar-pwr-btn{padding:var(--s2) var(--s4);border:1px solid var(--amber);border-radius:var(--r-sm);background:var(--amber-bg);' +
+        'color:var(--amber);font:inherit;font-size:var(--fs-xs);font-weight:800;cursor:pointer;}' +
+      '.topbar-pwr-btn:hover,.topbar-pwr-btn:focus-visible{background:var(--amber-bg);color:var(--text);}' +
+      '.topbar-pwr-btn-danger{border-color:var(--red);background:var(--red-bg);color:var(--red);}' +
+      '.topbar-pwr-btn-danger:hover,.topbar-pwr-btn-danger:focus-visible{background:var(--red-bg);}' +
+      '.topbar-pwr-btn-quiet{border-color:var(--line2);background:transparent;color:var(--text);}' +
       // margin:auto spelled out: log.css resets every margin, which pinned the
       // modal to the top of the QRPlog page instead of centring it.
-      '.topbar-pwr-dialog{margin:auto;max-width:420px;padding:20px 22px;border:1px solid #8a572b;border-radius:8px;' +
-        'background:#21170d;color:#d9c6ad;box-shadow:0 16px 48px #0009;' +
-        'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;}' +
+      '.topbar-pwr-dialog{margin:auto;max-width:420px;padding:var(--s5) var(--s6);border:1px solid var(--amber-line);border-radius:var(--r-md);' +
+        'background:var(--amber-bg);color:var(--text);box-shadow:0 16px 48px #0009;' +
+        'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:var(--fs-md);}' +
       '.topbar-pwr-dialog::backdrop{background:#000a;}' +
-      '.topbar-pwr-dialog h2{margin:0 0 10px;color:#fff;font-family:inherit;font-size:18px;font-weight:700;}' +
-      '.topbar-pwr-dialog p{margin:8px 0;line-height:1.5;}' +
+      '.topbar-pwr-dialog h2{margin:0 0 var(--s3);color:var(--text);font-family:inherit;font-size:var(--fs-xl);font-weight:700;}' +
+      '.topbar-pwr-dialog p{margin:var(--s3) 0;line-height:1.5;}' +
       '.topbar-pwr-dialog .topbar-pwr-actions{justify-content:flex-end!important;margin-top:16px;}' +
-      '.topbar-pwr-dialog .topbar-pwr-btn{font-size:13px;padding:8px 14px;}';
+      '.topbar-pwr-dialog .topbar-pwr-btn{font-size:var(--fs-md);padding:var(--s3) var(--s4);}';
     s.textContent +=
       '.tab.tab-cat-muted{opacity:.55;}' +
       '.tab.tab-cat-muted:hover{opacity:.82;}';
@@ -995,10 +983,13 @@
       nav.classList.add('nav-menu');
       nav.insertBefore(pick, nav.querySelector('a.tab, a.subtab'));
       document.addEventListener('click', function (event) {
-        if (pick.contains(event.target)) open(!nav.classList.contains('nav-open'));
+        if (event.target.closest && event.target.closest('.nav-pick')) open(!nav.classList.contains('nav-open'));
         else open(false);
       });
     });
+    // The modes have no row of their own on a phone: the page's tab names the mode.
+    var mode = document.querySelector('.subtab-active'), page = document.querySelector('.site-topbar .tab-active');
+    if (mode && page) page.setAttribute('data-mode', mode.textContent.replace(/(Call)?-ICOM$/, ''));
   }
 
   function init() {

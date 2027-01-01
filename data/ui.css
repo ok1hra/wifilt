@@ -1,0 +1,149 @@
+/* ui.css -- design tokens and the shell every WIFILT page shares.
+   Rules, roles and reasons: DESIGN.md. Loaded FIRST on every page; a page's own
+   stylesheet only ever refers to these names. Check: tools/design-check.sh. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: a step lighter = a step closer. */
+  --sunken: #0c0c0c;        /* fields, waterfalls, logs */
+  --bg: #161616;            /* page */
+  --panel: #212121;         /* card, palette, section */
+  --panel2: #2c2c2c;        /* bar or group inside a panel */
+  --hover: #474747;
+  --line: #3d3d3d;          /* separates */
+  --line2: #6f6f6f;         /* outlines a control */
+
+  /* Text. Each passes 4.5:1 on panel and below; --dim is for hints only. */
+  --text: #f4f4f4;
+  --muted: #b8b8b8;
+  --dim: #979797;
+  --on-solid: #ffffff;      /* on --*-solid */
+  --on-accent: #161616;     /* on a bright --accent, --green, --amber */
+
+  /* Meaning. X = text and outline, X-solid = filled, X-bg = tinted, X-line.
+     accent: selected, focus. green: on, working. amber: differs, attention.
+     red: TRANSMITTING, error, destructive. blue: other station, second trace. */
+  --accent: #3ddbd9;  --accent-solid: #007d79;  --accent-bg: #0b3336;  --accent-line: #17696a;
+  --green: #4fd07a;   --green-solid: #198038;   --green-bg: #10301b;   --green-line: #24703d;
+  --amber: #f5bd4f;   --amber-solid: #8a5a00;   --amber-bg: #33260f;   --amber-line: #7d5c1e;
+  --red: #ff8389;     --red-solid: #da1e28;     --red-bg: #3d1417;     --red-line: #97323a;
+  --red-wash: #ff183859;      /* see-through: a transmission over a picture */
+  --blue: #78a9ff;    --blue-solid: #0f62fe;    --blue-bg: #14264d;    --blue-line: #2f59a8;
+  --cyan: var(--accent);
+
+  /* The QRPLog entry row. */
+  --entry: #2c2c2c;  --entry-field: #0c0c0c;  --entry-text: #f4f4f4;
+  --entry-muted: #b8b8b8;  --entry-line: #6f6f6f;
+
+  /* Type: text in sans, anything read digit by digit in mono. */
+  --font-sans: "IBM Plex Sans", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, "DejaVu Sans Mono", monospace;
+  --fs-xs: 11px;  --fs-sm: 12px;  --fs-md: 14px;  --fs-lg: 16px;  --fs-xl: 20px;  --fs-2xl: 28px;
+
+  /* Space: Carbon spacing-01 .. -09. */
+  --s1: 2px;  --s2: 4px;  --s3: 8px;  --s4: 12px;  --s5: 16px;
+  --s6: 24px;  --s7: 32px;  --s8: 40px;  --s9: 48px;
+
+  --r-sm: 4px;  --r-md: 8px;  --r-lg: 12px;  --r-full: 999px;
+
+  --veil: #000000d9;        /* page behind a dialog */
+
+  --shadow-1: 0 2px 8px #0006;      /* sticky bar */
+  --shadow-2: 0 12px 32px #000a;    /* menu, palette */
+  --shadow-3: 0 24px 72px #000d;    /* dialog */
+
+  /* Control height; --ctl-dense is for grids of many equal cells. */
+  --ctl: 32px;  --ctl-dense: 24px;
+
+  font: var(--fs-md)/1.4 var(--font-sans);
+}
+@media (pointer: coarse) { :root { --ctl: 44px; --ctl-dense: 36px; } }
+
+/* Breakpoints (Carbon sm/md/lg/xlg; var() cannot be used in @media):
+     phone    max-width: 671px
+     tablet   max-width: 1055px
+     desktop  min-width: 1056px,  wide  min-width: 1312px */
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: var(--bg); color: var(--text); }
+button, input, select, textarea { font: inherit; }
+button { color: inherit; cursor: pointer; }
+input[type="checkbox"], input[type="radio"], input[type="range"], progress { accent-color: var(--accent); }
+small { font-size: max(var(--fs-xs), .85em); }
+
+/* Controls. :where() has no specificity: any class of a page wins, this is only
+   what a control looks like when nobody said otherwise. */
+:where(button) {
+  min-height: var(--ctl-dense); padding: var(--s2) var(--s4); border: 1px solid var(--line2);
+  border-radius: var(--r-sm); background: var(--panel2); color: var(--text);
+}
+:where(button:hover) { background: var(--hover); }
+:where(button:disabled) { opacity: .5; cursor: not-allowed; }
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+  min-height: var(--ctl-dense); padding: var(--s2) var(--s3); border: 1px solid var(--line2);
+  border-radius: var(--r-sm); background: var(--sunken); color: var(--text);
+}
+:where(summary) { min-height: var(--ctl-dense); min-width: var(--ctl-dense); }
+::file-selector-button { border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--panel2); color: var(--text); font: inherit; }
+@media (pointer: coarse) {
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select) { min-height: var(--ctl); }
+  :where(input[type="checkbox"], input[type="radio"]) { width: 20px; height: 20px; }
+  :where(label:has(> input[type="checkbox"], > input[type="radio"])) { min-height: var(--ctl-dense); display: inline-flex; align-items: center; }
+  /* Round and icon buttons with a size of their own. */
+  .trx-help-button, .trx-help-close, .btn-help { flex: none; width: var(--ctl-dense) !important; height: var(--ctl-dense) !important; }
+  .sw-close, .ds-warn-close { min-width: var(--ctl-dense); }
+  .js8-page-footer, .footnote { align-items: center; flex-wrap: wrap; }
+  .js8-page-footer a, .footnote a, .setup-page-footer a, .txgain-link, .upd-brand, .upd-help, .watch-brand { display: inline-block; padding: var(--s4) var(--s3); }
+  .compact-section > summary { min-height: var(--ctl); }
+  input[type="file"] { min-height: var(--ctl); }
+  [data-remove-band], .plan-chip button { min-width: var(--ctl-dense); }
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+::placeholder { color: var(--dim); opacity: 1; }
+
+/* ---- top bar: pages, and the DATA modes under it ------------------------ */
+.topbar, .site-topbar { flex-shrink: 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+/* .site-topbar (DATA pages) scrolls away under the sticky radio bar, and has no
+   z-index: panels of fw-version.js hang in it (overlayHost()). */
+.topbar { position: sticky; top: 0; z-index: 5; }
+:is(.topbar, .site-topbar) .tabs, :is(.topbar, .site-topbar) .subtabs {
+  display: flex; align-items: center; gap: var(--s2);
+  min-height: calc(var(--ctl) + 2 * var(--s2)); padding: var(--s2) var(--s5);
+}
+:is(.topbar, .site-topbar) .subtabs { border-top: 1px solid var(--line); }
+:is(.topbar, .site-topbar) .tab, :is(.topbar, .site-topbar) .subtab {
+  flex: none; display: inline-flex; align-items: center; min-height: var(--ctl); padding: 0 var(--s4);
+  border: 1px solid transparent; border-radius: var(--r-sm); color: var(--muted);
+  font: 600 var(--fs-md)/1 var(--font-sans); letter-spacing: .04em; text-decoration: none; white-space: nowrap;
+}
+:is(.topbar, .site-topbar) .subtab { font-size: var(--fs-sm); }
+:is(.topbar, .site-topbar) .tab[hidden] { display: none; }
+:is(.topbar, .site-topbar) a.tab:hover, :is(.topbar, .site-topbar) a.subtab:hover { background: var(--panel2); color: var(--text); }
+:is(.topbar, .site-topbar) .tab-active, :is(.topbar, .site-topbar) .subtab-active { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); }
+:is(.topbar, .site-topbar) .topbar-fw {
+  margin-left: auto; align-self: center; color: var(--muted);
+  font-size: var(--fs-sm); letter-spacing: .02em; white-space: nowrap;
+}
+.nav-pick { display: none; }
+@media (max-width: 671px) {
+  :is(.topbar, .site-topbar) .tabs, :is(.topbar, .site-topbar) .subtabs { padding-inline: var(--s3); gap: var(--s1); }
+  :is(.topbar, .site-topbar) .tab { padding-inline: var(--s3); letter-spacing: 0; }
+  :is(.topbar, .site-topbar) .topbar-fw { font-size: var(--fs-xs); letter-spacing: 0; }
+  .topbar-fw-sep { margin-inline: var(--s2) !important; }
+  /* The row holds only the page one is on; the rest drops down from the button
+     in front of it (phoneMenus() in fw-version.js). */
+  :is(.topbar, .site-topbar) .nav-menu { flex-wrap: wrap; }
+  :is(.topbar, .site-topbar) .nav-pick {
+    display: block; flex: none; width: var(--ctl); height: var(--ctl); padding: 0;
+    border: 1px solid var(--line2); border-radius: var(--r-sm); background: none; color: inherit; font-size: var(--fs-lg); line-height: 1;
+  }
+  :is(.topbar, .site-topbar) .nav-menu:not(.nav-open) > a:not(.tab-active):not(.subtab-active) { display: none; }
+  /* DATA modes join the same menu; the bar says which one this is. */
+  .site-topbar .subtabs .nav-pick, .site-topbar .subtabs:not(.nav-open) { display: none; }
+  .site-topbar .tab-active[data-mode] { min-width: 0; flex: 0 1 auto; padding-inline: var(--s2); font-size: var(--fs-sm); }
+  .site-topbar .nav-menu:not(.nav-open) { flex-wrap: nowrap; }
+  .site-topbar .topbar-fw-sep { margin-inline: 0 !important; }
+  .site-topbar .tab-active[data-mode]::after { content: " · " attr(data-mode); white-space: pre; }
+  :is(.topbar, .site-topbar) .nav-open > a:not([hidden]) { order: 1; flex: 1 0 100%; padding-inline: var(--s5); font-size: var(--fs-lg); }
+}

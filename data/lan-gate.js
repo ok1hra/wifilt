@@ -18,26 +18,26 @@
   const GATE_CSS = ""
     + ".gate-card{max-width:760px;margin:clamp(28px,8vh,90px) auto 24px;"
     + "padding:clamp(20px,4vw,36px);display:grid;grid-template-columns:44px minmax(0,1fr);"
-    + "gap:18px;border:1px solid #8a572b;border-radius:8px;background:#21170d;"
+    + "gap:var(--s5);border:1px solid var(--amber-line);border-radius:var(--r-md);background:var(--amber-bg);"
     + "box-shadow:0 16px 48px #0007}"
     + ".gate-card[hidden]{display:none}"
     + ".gate-card-icon{width:42px;height:42px;display:grid;place-items:center;"
-    + "border:2px solid #e0a020;border-radius:50%;color:#e0a020;"
+    + "border:2px solid var(--amber);border-radius:50%;color:var(--amber);"
     + "font:900 24px/1 ui-monospace,monospace}"
-    + ".gate-card h1{margin:0 0 9px;color:#fff;font-size:clamp(20px,4vw,28px)}"
-    + ".gate-card p{margin:8px 0;color:#d9c6ad;line-height:1.55}"
-    + ".gate-card ol{margin:15px 0;padding-left:24px;color:#f1e3d2}"
-    + ".gate-card li{margin:8px 0;padding-left:3px}"
-    + ".gate-card li::marker{color:#e0a020;font-weight:900}"
-    + ".gate-card-note{color:#7e918b!important;font-size:12px}"
-    + ".gate-card-action{display:inline-block;margin-top:8px;padding:9px 13px;"
-    + "border:1px solid #e0a020;border-radius:4px;background:#352311;color:#ffd49a;"
+    + ".gate-card h1{margin:0 0 var(--s3);color:var(--text);font-size:clamp(20px,4vw,28px)}"
+    + ".gate-card p{margin:var(--s3) 0;color:var(--text);line-height:1.55}"
+    + ".gate-card ol{margin:var(--s5) 0;padding-left:24px;color:var(--text)}"
+    + ".gate-card li{margin:var(--s3) 0;padding-left:3px}"
+    + ".gate-card li::marker{color:var(--amber);font-weight:900}"
+    + ".gate-card-note{color:var(--muted)!important;font-size:var(--fs-sm)}"
+    + ".gate-card-action{display:inline-block;margin-top:8px;padding:var(--s3) var(--s4);"
+    + "border:1px solid var(--amber);border-radius:var(--r-sm);background:var(--amber-bg);color:var(--amber);"
     + "font-weight:850;text-decoration:none}"
-    + ".gate-card-action:hover,.gate-card-action:focus-visible{background:#4a3016;color:#fff}"
+    + ".gate-card-action:hover,.gate-card-action:focus-visible{background:var(--amber-bg);color:var(--text)}"
     + "button.gate-card-action{cursor:pointer;font:inherit;font-weight:850}"
-    + ".gate-card small{display:block;min-height:1em;margin-top:10px;color:#e5484d}"
-    + ".session-busy-where{color:#f1e3d2!important;font-weight:800}"
-    + ".session-busy small{color:#7e918b!important}"
+    + ".gate-card small{display:block;min-height:1em;margin-top:10px;color:var(--red)}"
+    + ".session-busy-where{color:var(--text)!important;font-weight:800}"
+    + ".session-busy small{color:var(--muted)!important}"
     // Both states blank the page rather than leaving it half-rendered: a modem
     // or beacon screen that cannot key the radio is worse than an explanation.
     // Only the topbar survives, so the sub-nav still switches pages -- which is
@@ -53,7 +53,7 @@
     + "body.lan-gate-blocked>:not(.site-topbar):not(main){display:none}"
     + "body.lan-gate-blocked>main>:not(.gate-card){display:none}"
     + "@media (max-width:700px){.gate-card{grid-template-columns:1fr;margin-top:18px;"
-    + "padding:19px 16px}.gate-card-icon{width:36px;height:36px;font-size:20px}}";
+    + "padding:var(--s5) var(--s5)}.gate-card-icon{width:36px;height:36px;font-size:var(--fs-xl)}}";
 
   // Written as one string rather than a DOM build so the whole operator-facing
   // text sits in one readable block. Nothing here is interpolated.

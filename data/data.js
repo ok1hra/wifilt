@@ -2980,6 +2980,7 @@ let revealedRow=null,revealTimer=null;
 function revealSetting(field) {
   if(!field||!dom.settingsSection)return;
   dom.settingsSection.open=true;
+  if(window.Pult)Pult.reveal(dom.settingsSection);
   // A field in the ADVANCED fold is hidden even with SETTINGS open.
   const fold=field.closest("details.settings-advanced");
   if(fold)fold.open=true;
@@ -3242,6 +3243,7 @@ function chooseCall(call) {
   if (station && currentJs8().followSpeed && currentJs8().speed!=="AUTO") currentJs8().speed=MODE_TO_SPEED[station.submode] || currentJs8().speed;
   persistSettings(false); renderActivity(); renderControls();
   dom.reply.open=true;
+  if(window.Pult)Pult.reveal(dom.reply);
   dom.message.focus({preventScroll:true});
   persistSession();
 }
@@ -3420,7 +3422,7 @@ function openTrafficForNewOwnCall(messages) {
     .map(item=>item.id ? `channel|${item.id}` : activityMessageKey(item)));
   const sameOperator=previous.call===own;
   if(messageKeys.size && (!sameOperator || [...messageKeys].some(key=>!previous.messages.has(key))))
-    dom.trafficSection.open=true;
+    window.Pult?Pult.notice("traffic"):dom.trafficSection.open=true;
   state.ownCallAttention={call:own,messages:messageKeys};
 }
 
@@ -8639,6 +8641,7 @@ function bind() {
   if(dom.msgBoxAlert)dom.msgBoxAlert.addEventListener("click",()=>{
     if(!dom.inboxSection)return;
     dom.inboxSection.open=true;
+    if(window.Pult)Pult.reveal(dom.inboxSection);
     dom.inboxSection.scrollIntoView({behavior:"smooth",block:"start"});
   });
   dom.trxHelpDialog.addEventListener("click",event=>{if(event.target===dom.trxHelpDialog)dom.trxHelpDialog.close();});
@@ -8995,7 +8998,7 @@ function bind() {
     dom.message.value="";
     clearViaRoute();
     renderControls();persistSession();
-    if(dom.inboxSection)dom.inboxSection.open=true;
+    if(window.Pult)Pult.notice("inbox");else if(dom.inboxSection)dom.inboxSection.open=true;
   });
   dom.message.addEventListener("input",()=>{renderControls();persistSession();});
   dom.message.addEventListener("keydown",event=>{if(event.key!=="Enter" || event.isComposing)return;event.preventDefault();if(!dom.send.disabled)dom.composer.requestSubmit();});
@@ -9036,7 +9039,7 @@ function bind() {
   dom.abort.addEventListener("click",()=>activeEncoder&&activeEncoder.abort());
   dom.logQso.addEventListener("click",()=>{ if(dom.logQso.dataset.action==="view")openJs8Log(); else handleLogQso(); });
   window.addEventListener("focus",refreshJs8Log);
-  document.querySelectorAll("details[data-section]").forEach(details=>details.addEventListener("toggle",()=>{settings.ui.disclosures[details.dataset.section]=details.open;persistSettings(false);}));
+  document.querySelectorAll("details[data-section]").forEach(details=>details.addEventListener("toggle",()=>{if(window.Pult&&Pult.managed(details))return;settings.ui.disclosures[details.dataset.section]=details.open;persistSettings(false);}));
   // Blocked entities are hidden everywhere, so the on-demand render of the disclosure has
   // to filter exactly like renderActivity does.
   dom.stationMapSection.addEventListener("toggle",()=>{if(dom.stationMapSection.open)renderStationMap((state.activity.calls||[]).filter(item=>!isBlockedCall(item.call)));});
@@ -9141,7 +9144,10 @@ async function init() {
   await syncStationIdentity();
   if(!hasSeenTrxHelp())openTrxHelp("first");
   for (const details of document.querySelectorAll("details[data-section]"))
-    if (Object.prototype.hasOwnProperty.call(settings.ui.disclosures,details.dataset.section)) details.open=settings.ui.disclosures[details.dataset.section];
+    if (Object.prototype.hasOwnProperty.call(settings.ui.disclosures,details.dataset.section)) {
+      const open=settings.ui.disclosures[details.dataset.section];
+      window.Pult?Pult.restore(details,open):details.open=open;
+    }
   dom.storageState.textContent=loaded.label;
   if(!TEST_MODE)restoreSession(); // tests drive restore explicitly through __dataTest
   // Order matters: restore() brings back counters and schedules, applyTelemetrySettings()

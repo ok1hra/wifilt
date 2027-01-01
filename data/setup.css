@@ -1,90 +1,34 @@
-:root {
-  --bg: #2b312f;
-  --panel: #1b211f;
-  --line: #3b4541;
-  --text: #e9efe7;
-  --muted: #98a49d;
-  --accent: #008800;
-  --warn: #ffb062;
-}
 
-* {
-  box-sizing: border-box;
-}
 
-body {
-  margin: 0;
-  background:
-    radial-gradient(circle at top, rgba(0, 136, 0, 0.14), transparent 28%),
-    linear-gradient(180deg, #313a36 0, var(--bg) 100%);
-  color: var(--text);
-  font-family: Tahoma, Verdana, sans-serif;
-}
 
-.topbar {
-  border-bottom: 1px solid var(--line);
-  background: rgba(19, 24, 22, 0.96);
-  position: sticky;
-  top: 0;
-  z-index: 5;
-}
 
-.tabs {
-  width: min(880px, calc(100vw - 24px));
-  margin: 0 auto;
-  display: flex;
-  gap: 6px;
-  padding: 10px 0;
-}
 
-.tab {
-  color: var(--muted);
-  text-decoration: none;
-  padding: 8px 12px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
 
-.tab-active {
-  color: #eaf6ee;
-  border-color: #507163;
-  background: rgba(0, 136, 0, 0.18);
-}
 
-.topbar-fw {
-  margin-left: auto;
-  align-self: center;
-  font-size: 13px;
-  color: var(--muted);
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  padding-right: 4px;
-}
+
 
 .setup-shell {
   width: min(880px, calc(100vw - 24px));
-  margin: 24px auto 32px;
+  margin: var(--s6) auto var(--s7);
 }
 
 .setup-card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 24px;
+  border-radius: var(--r-lg);
+  padding: var(--s6);
 }
 
 .setup-head {
-  margin-bottom: 22px;
+  margin-bottom: var(--s6);
 }
 
 .eyebrow {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s3);
   color: var(--accent);
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
 }
 
 .meta,
@@ -95,8 +39,8 @@ body {
 /* The one place the storage badges are explained. It sits under the device line
    because a tooltip is no explanation on the phone this page is set up from. */
 .setup-badge-legend {
-  margin-top: 4px;
-  font-size: 0.78rem;
+  margin-top: var(--s2);
+  font-size: var(--fs-sm);
   line-height: 1.5;
 }
 
@@ -107,31 +51,31 @@ body {
 
 .setup-form {
   display: grid;
-  gap: 16px;
+  gap: var(--s5);
 }
 
 fieldset {
   display: grid;
-  gap: 8px;
+  gap: var(--s3);
 }
 
 fieldset {
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
+  border-radius: var(--r-lg);
+  padding: var(--s5);
 }
 
 .setup-section {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   overflow: hidden;
 }
 
 .setup-section-title {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
   cursor: pointer;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -158,100 +102,100 @@ fieldset {
 
 .setup-section-title:hover,
 .setup-section[open] > .setup-section-title {
-  background: var(--accent);
-  color: #eaf6ee;
+  background: var(--accent-bg);
+  color: var(--accent);
 }
 
 .setup-section-title:hover .setup-local-badge,
 .setup-section[open] > .setup-section-title .setup-local-badge {
   background: rgba(0,0,0,0.25);
-  color: #eaf6ee;
+  color: var(--text);
   border-color: transparent;
 }
 
 .setup-required-warning {
   margin-left: auto;
-  padding: 3px 8px;
-  border: 1px solid #ff5c67;
-  border-radius: 999px;
-  background: rgba(190, 24, 38, 0.28);
-  color: #ff9ca4;
-  font-size: 0.72rem;
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--red);
+  border-radius: var(--r-full);
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: var(--fs-sm);
   font-weight: 800;
   letter-spacing: 0.05em;
   white-space: nowrap;
 }
 
 .setup-section-warning:not([open]) > .setup-section-title {
-  border-color: #ff5c67;
+  border-color: var(--red);
   box-shadow: inset 0 0 0 1px rgba(255, 92, 103, 0.45);
 }
 
 .setup-section-title:hover .setup-required-warning,
 .setup-section[open] > .setup-section-title .setup-required-warning {
-  background: #7f1520;
-  border-color: #ff9ca4;
-  color: #fff;
+  background: var(--red-bg);
+  border-color: var(--red);
+  color: var(--text);
 }
 
 input.setup-required-missing {
-  border-color: #ff5c67;
+  border-color: var(--red);
   box-shadow: 0 0 0 2px rgba(255, 92, 103, 0.18);
 }
 
 label.setup-label-missing {
-  color: #ff9ca4;
+  color: var(--red);
 }
 
 .setup-section-body {
   display: grid;
-  gap: 10px;
-  padding: 4px 16px 16px;
+  gap: var(--s3);
+  padding: var(--s2) var(--s5) var(--s5);
   border-top: 1px solid var(--line);
 }
 
 .setup-guide {
-  margin-top: 4px;
-  padding: 12px 14px;
+  margin-top: var(--s2);
+  padding: var(--s4) var(--s4);
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  background: rgba(0, 136, 0, 0.06);
+  border-radius: var(--r-md);
+  background: var(--green-bg);
 }
 
 .setup-guide-title {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: var(--s3);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .setup-guide ol {
   margin: 0;
-  padding-left: 20px;
+  padding-left: var(--s5);
   display: grid;
-  gap: 6px;
+  gap: var(--s3);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
 .setup-guide code {
-  padding: 1px 5px;
-  border-radius: 5px;
+  padding: 1px var(--s2);
+  border-radius: var(--r-sm);
   border: 1px solid var(--line);
-  background: #0f1312;
-  color: #cfe6cf;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
+  background: var(--sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
   overflow-wrap: break-word;
 }
 
 .setup-guide-note {
   display: block;
-  margin-top: 8px;
+  margin-top: var(--s3);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 input,
@@ -271,11 +215,11 @@ input,
 select,
 textarea {
   width: 100%;
-  border-radius: 10px;
-  border: 1px solid #51605a;
-  background: #0f1312;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line2);
+  background: var(--sunken);
   color: var(--text);
-  padding: 10px 12px;
+  padding: var(--s3) var(--s4);
 }
 
 /* Two-column label layout: fixed label left, input right.
@@ -290,7 +234,7 @@ label {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
   align-items: center;
-  gap: 4px 16px;
+  gap: var(--s2) var(--s5);
 }
 
 /* msg and textarea stay in the right column */
@@ -307,7 +251,7 @@ label textarea {
 .ip-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  gap: var(--s3);
   grid-column: 2;
 }
 
@@ -315,7 +259,7 @@ label textarea {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 10px;
+  gap: var(--s3);
   grid-template-columns: unset;
 }
 
@@ -329,7 +273,7 @@ label textarea {
 .input-with-tip {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s3);
   grid-column: 2;
 }
 
@@ -371,7 +315,7 @@ label textarea {
   border-radius: 50%;
   border: 1.5px solid var(--warn);
   color: var(--warn);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   cursor: help;
   position: relative;
@@ -384,12 +328,12 @@ label textarea {
   bottom: calc(100% + 8px);
   right: -4px;
   width: 260px;
-  background: #101a14;
+  background: var(--panel);
   border: 1px solid var(--line);
   color: var(--text);
-  padding: 10px 12px;
-  border-radius: 10px;
-  font-size: 0.82rem;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r-md);
+  font-size: var(--fs-md);
   font-weight: 400;
   letter-spacing: 0;
   line-height: 1.5;
@@ -417,9 +361,9 @@ label textarea {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  border: 1px solid #51605a;
-  background: #0f1312;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line2);
+  background: var(--sunken);
   color: var(--muted);
   padding: 0;
   cursor: pointer;
@@ -430,7 +374,7 @@ label textarea {
 .pw-toggle:hover {
   color: var(--text);
   border-color: var(--accent);
-  background: #0f1312;
+  background: var(--sunken);
 }
 
 .pw-toggle.pw-visible {
@@ -441,42 +385,42 @@ label textarea {
 .msg {
   color: var(--warn);
   min-height: 1em;
-  font-size: 0.88rem;
+  font-size: var(--fs-md);
 }
 
 .ap-note {
   display: block;
-  background: rgba(255, 176, 98, 0.12);
-  border: 1px solid rgba(255, 176, 98, 0.45);
-  border-radius: 10px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber);
+  border-radius: var(--r-md);
   color: var(--warn);
-  font-size: 0.88rem;
+  font-size: var(--fs-md);
   line-height: 1.5;
-  padding: 10px 14px;
-  margin-bottom: 14px;
+  padding: var(--s3) var(--s4);
+  margin-bottom: var(--s4);
 }
 
 .actions {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 8px;
+  gap: var(--s4);
+  margin-top: var(--s3);
 }
 
 button {
   border: 2px solid var(--accent);
-  border-radius: 999px;
-  padding: 10px 18px;
-  background: #1a1a1a;
+  border-radius: var(--r-full);
+  padding: var(--s3) var(--s5);
+  background: var(--panel);
   color: var(--accent);
   font-weight: 700;
   cursor: pointer;
 }
 
 button:hover {
-  background: #F5B027;
-  color: #1a1200;
-  border-color: #F5B027;
+  background: var(--amber-solid);
+  color: var(--text);
+  border-color: var(--amber);
 }
 
 a {
@@ -492,7 +436,7 @@ a {
 .setup-trx-divider {
   border: none;
   border-top: 1px solid var(--line);
-  margin: 2px 0 0;
+  margin: var(--s1) 0 0;
 }
 
 .setup-trx-box {
@@ -500,11 +444,11 @@ a {
   font-weight: 700;
   font-size: 0.88em;
   letter-spacing: 0.08em;
-  background: var(--accent);
-  color: #fff;
-  border-radius: 6px;
-  padding: 3px 10px;
-  margin-top: 4px;
+  background: var(--accent-solid);
+  color: var(--text);
+  border-radius: var(--r-md);
+  padding: var(--s1) var(--s4);
+  margin-top: var(--s2);
 }
 
 /* Label input — shorter than full right column */
@@ -517,14 +461,14 @@ input.setup-trx-short-input {
   width: 4.5em;
   flex: 0 0 auto;
   text-align: center;
-  padding: 6px 8px;
+  padding: var(--s3) var(--s3);
 }
 
 /* Right-column wrapper for short input + peer name + help tip */
 .setup-trx-netid-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s3);
 }
 
 .setup-trx-peer-name {
@@ -538,14 +482,14 @@ label.setup-trx-conn-row {
   display: grid;
   grid-template-columns: 200px 1fr;
   align-items: center;
-  gap: 4px 16px;
+  gap: var(--s2) var(--s5);
   font-size: 0.92em;
 }
 
 .setup-trx-conn-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s3);
 }
 
 .setup-trx-conn-label > input[type="radio"] {
@@ -575,16 +519,16 @@ label.setup-trx-disabled {
 
 .setup-radio-global {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: rgba(0, 0, 0, 0.12);
 }
 
 .setup-radio-global > strong {
   color: var(--accent);
-  font-size: 0.82rem;
+  font-size: var(--fs-md);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -593,7 +537,7 @@ label.setup-trx-disabled {
   display: grid;
   grid-template-columns: 230px minmax(0, 1fr);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   overflow: hidden;
   min-height: 410px;
 }
@@ -601,8 +545,8 @@ label.setup-trx-disabled {
 .setup-radio-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px;
+  gap: var(--s2);
+  padding: var(--s3);
   border-right: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.13);
 }
@@ -610,24 +554,24 @@ label.setup-trx-disabled {
 button.setup-radio-nav-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 8px;
+  gap: var(--s2) var(--s3);
   width: 100%;
-  padding: 12px;
+  padding: var(--s4);
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--text);
   text-align: left;
 }
 
 button.setup-radio-nav-item:hover {
-  background: rgba(0, 136, 0, 0.10);
+  background: var(--green-bg);
   color: var(--text);
 }
 
 button.setup-radio-nav-item.is-active {
-  border-color: #507163;
-  background: rgba(0, 136, 0, 0.18);
+  border-color: var(--line2);
+  background: var(--green-bg);
 }
 
 button.setup-radio-nav-item.is-disabled {
@@ -646,7 +590,7 @@ button.setup-radio-nav-item.is-disabled {
 
 .setup-radio-nav-transport {
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: var(--fs-xs);
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
@@ -658,18 +602,18 @@ button.setup-radio-nav-item.is-disabled {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-solid);
   box-shadow: 0 0 0 3px rgba(0, 136, 0, 0.15);
 }
 
 .setup-radio-nav-item.is-disabled .setup-radio-nav-state {
-  background: #5a625e;
+  background: var(--hover);
   box-shadow: none;
 }
 
 .setup-radio-editor {
   display: none;
-  padding: 18px 20px 22px;
+  padding: var(--s5) var(--s5) var(--s6);
 }
 
 .setup-radio-editor.is-active {
@@ -684,23 +628,23 @@ button.setup-radio-nav-item.is-disabled {
 .setup-radio-editor-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 18px;
-  padding-bottom: 12px;
+  gap: var(--s4);
+  margin-bottom: var(--s5);
+  padding-bottom: var(--s4);
   border-bottom: 1px solid var(--line);
 }
 
 .setup-radio-editor-head h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--fs-lg);
 }
 
 .setup-radio-required {
-  padding: 3px 7px;
-  border: 1px solid #507163;
-  border-radius: 999px;
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-full);
   color: var(--muted);
-  font-size: 0.62rem;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -709,10 +653,10 @@ label.setup-radio-enable {
   display: inline-flex;
   grid-template-columns: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--s3);
   margin-left: auto;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
 }
 
 .setup-radio-enable input {
@@ -723,7 +667,7 @@ label.setup-radio-enable {
 .setup-radio-fields,
 .setup-radio-context {
   display: grid;
-  gap: 10px;
+  gap: var(--s3);
 }
 
 .setup-radio-context[hidden] {
@@ -752,27 +696,27 @@ label.setup-radio-enable {
 }
 
 .setup-radio-limited {
-  margin: 2px 0 0;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 176, 98, 0.45);
-  border-radius: 10px;
-  background: rgba(255, 176, 98, 0.10);
+  margin: var(--s1) 0 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--amber);
+  border-radius: var(--r-md);
+  background: var(--amber-bg);
   color: var(--warn);
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
   line-height: 1.5;
 }
 
 .setup-radio-field-missing {
-  border-color: #ff5c67;
+  border-color: var(--red);
   box-shadow: 0 0 0 2px rgba(255, 92, 103, 0.18);
 }
 
 .use-ip-btn {
   font: inherit;
   font-size: 0.82em;
-  padding: 2px 8px;
+  padding: var(--s1) var(--s3);
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   background: var(--panel);
   color: var(--accent);
   cursor: pointer;
@@ -785,25 +729,25 @@ label.setup-radio-enable {
 
 .spiffs-form {
   display: grid;
-  gap: 16px;
-  margin-top: 16px;
+  gap: var(--s5);
+  margin-top: var(--s5);
 }
 
 .backup-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--s4);
   flex-wrap: wrap;
-  margin-top: 24px;
-  padding-top: 18px;
+  margin-top: var(--s6);
+  padding-top: var(--s5);
   border-top: 1px solid var(--line);
 }
 
 .backup-btn {
   display: inline-block;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 9px 16px;
+  border-radius: var(--r-full);
+  padding: var(--s3) var(--s5);
   background: var(--panel);
   color: var(--accent);
   font: inherit;
@@ -814,21 +758,21 @@ label.setup-radio-enable {
 
 .backup-msg {
   color: var(--warn);
-  font-size: 0.88rem;
+  font-size: var(--fs-md);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 671px) {
   .tabs {
     width: min(100vw - 16px, 880px);
   }
 
   .setup-shell {
     width: min(100vw - 16px, 880px);
-    margin: 16px auto 24px;
+    margin: var(--s5) auto var(--s6);
   }
 
   .setup-card {
-    padding: 18px;
+    padding: var(--s5);
   }
 
   /* minmax(0, 1fr), never a bare 1fr: a grid track's automatic minimum is its
@@ -878,27 +822,27 @@ label.setup-radio-enable {
 
   button.setup-radio-nav-item {
     min-width: 0;
-    padding: 10px;
+    padding: var(--s3);
   }
 
   .setup-radio-nav-title {
-    font-size: 0.75rem;
+    font-size: var(--fs-sm);
   }
 
   .setup-radio-editor {
-    padding: 14px;
+    padding: var(--s4);
   }
 }
 
 /* ---- AP -> station handoff ---- */
 .wifi-last-known {
-  margin: 0 0 6px;
-  padding: 10px 12px;
+  margin: 0 0 var(--s3);
+  padding: var(--s3) var(--s4);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #0f1312;
+  border-radius: var(--r-md);
+  background: var(--sunken);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .wifi-last-known[hidden] {
   display: none;
@@ -906,72 +850,72 @@ label.setup-radio-enable {
 .wifi-handoff {
   max-width: 520px;
   margin: 0 auto;
-  padding: 28px 24px;
+  padding: var(--s6) var(--s6);
   text-align: center;
 }
 .wifi-handoff h2 {
-  margin: 0 0 12px;
-  font-size: 1.15rem;
+  margin: 0 0 var(--s4);
+  font-size: var(--fs-xl);
 }
 .wifi-handoff-lead,
 .wifi-handoff-alt,
 .wifi-handoff-foot {
-  margin: 0 0 14px;
+  margin: 0 0 var(--s4);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 .wifi-handoff-url {
-  margin: 0 0 18px;
-  font-family: monospace;
-  font-size: 1.35rem;
+  margin: 0 0 var(--s5);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xl);
   word-break: break-all;
 }
 .wifi-handoff-qr {
   display: flex;
   justify-content: center;
-  margin: 0 0 18px;
+  margin: 0 0 var(--s5);
 }
 .wifi-handoff-qr img,
 .wifi-handoff-qr canvas {
   /* qrcodejs paints dark-on-light; keep the quiet zone so scanners lock on. */
-  padding: 10px;
-  background: #fff;
-  border-radius: 8px;
+  padding: var(--s3);
+  background: var(--panel2);
+  border-radius: var(--r-md);
 }
 .wifi-handoff-btn {
-  padding: 10px 18px;
+  padding: var(--s3) var(--s5);
   font: inherit;
-  color: #eaf6ee;
-  background: rgba(0, 136, 0, 0.35);
-  border: 1px solid #507163;
-  border-radius: 8px;
+  color: var(--text);
+  background: var(--green-bg);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-md);
   cursor: pointer;
 }
 .wifi-handoff-btn:hover {
-  background: rgba(0, 136, 0, 0.5);
+  background: var(--green-bg);
 }
 .wifi-handoff-sheet {
-  margin: 0 0 12px;
-  padding: 10px 12px;
+  margin: 0 0 var(--s4);
+  padding: var(--s3) var(--s4);
   color: var(--warn);
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.5;
   border: 1px solid var(--warn);
-  border-radius: 8px;
+  border-radius: var(--r-md);
 }
 .wifi-handoff-copy {
-  margin: 0 0 18px;
+  margin: 0 0 var(--s5);
 }
 
 /* ---- Icom LAN scan results ----
    Same visual language as the TrxNet device list below, but the rows are
    actionable: clicking one fills the Radio IP field. */
 .icom-scan {
-  margin: 2px 0 4px;
+  margin: var(--s1) 0 var(--s2);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #0f1312;
+  border-radius: var(--r-md);
+  background: var(--sunken);
   overflow: hidden;
 }
 .icom-scan[hidden] {
@@ -980,9 +924,9 @@ label.setup-radio-enable {
 .icom-scan-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  font-size: var(--fs-md);
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
@@ -991,29 +935,29 @@ label.setup-radio-enable {
   font-variant-numeric: tabular-nums;
 }
 .icom-scan-body {
-  padding: 4px 0;
+  padding: var(--s2) 0;
 }
 .icom-scan-empty {
   display: block;
-  padding: 10px 12px;
+  padding: var(--s3) var(--s4);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .icom-scan-warn {
   display: block;
-  padding: 8px 12px;
-  color: #ffb062;
-  font-size: 12px;
+  padding: var(--s3) var(--s4);
+  color: var(--amber);
+  font-size: var(--fs-sm);
 }
 button.icom-scan-hit {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 12px;
+  gap: var(--s4);
   align-items: center;
   width: 100%;
-  padding: 8px 12px;
+  padding: var(--s3) var(--s4);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-md);
   text-align: left;
   color: var(--text);
   background: none;
@@ -1025,41 +969,41 @@ button.icom-scan-hit + button.icom-scan-hit {
   border-top: 1px solid rgba(59, 69, 65, 0.5);
 }
 button.icom-scan-hit:hover {
-  background: rgba(0, 136, 0, 0.14);
+  background: var(--green-bg);
   border-left-color: var(--accent);
 }
 .icom-scan-ip {
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .icom-scan-use {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 6px;
+  padding: 1px var(--s2);
+  border-radius: var(--r-md);
   color: var(--muted);
   border: 1px solid var(--line);
 }
 .icom-test-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--s3);
   min-height: 34px;
 }
 .icom-test-result {
-  font-size: 13px;
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 .icom-test-result.is-ok {
-  color: #7fd493;
+  color: var(--green);
 }
 .icom-test-result.is-bad {
-  color: #ff8a80;
+  color: var(--red);
 }
 .icom-model {
   margin-left: auto;
-  font-family: monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -1067,7 +1011,7 @@ button.icom-scan-hit:hover {
 .setup-preset-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s3);
   min-height: 34px;
 }
 .setup-preset-row .setup-preset-select,
@@ -1081,60 +1025,60 @@ button.icom-scan-hit:hover {
 
 /* ---- TrxNet live device list ---- */
 .trxnet-devices {
-  margin-top: 10px;
+  margin-top: var(--s3);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #0f1312;
+  border-radius: var(--r-md);
+  background: var(--sunken);
   overflow: hidden;
 }
 .trxnet-devices-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  font-size: var(--fs-md);
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
 .trxnet-devices-live {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 6px;
+  padding: 1px var(--s2);
+  border-radius: var(--r-md);
   color: var(--muted);
   border: 1px solid var(--line);
 }
 .trxnet-peers-body {
-  padding: 4px 0;
+  padding: var(--s2) 0;
 }
 .trxnet-peers-empty {
   display: block;
-  padding: 10px 12px;
+  padding: var(--s3) var(--s4);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .trxnet-peer {
   display: grid;
   grid-template-columns: 1fr auto auto;
-  gap: 12px;
+  gap: var(--s4);
   align-items: center;
-  padding: 6px 12px;
-  font-size: 13px;
+  padding: var(--s3) var(--s4);
+  font-size: var(--fs-md);
   border-left: 3px solid transparent;
 }
 .trxnet-peer + .trxnet-peer {
   border-top: 1px solid rgba(59, 69, 65, 0.5);
 }
 .trxnet-peer-name {
-  font-family: monospace;
+  font-family: var(--font-mono);
   color: var(--text);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s3);
 }
 .trxnet-peer-ip {
-  font-family: monospace;
+  font-family: var(--font-mono);
   color: var(--muted);
 }
 .trxnet-peer-age {
@@ -1150,45 +1094,45 @@ button.icom-scan-hit:hover {
   color: var(--accent);
 }
 .trxnet-prio-badge {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-family: inherit;
   letter-spacing: 0.06em;
-  padding: 1px 6px;
-  border-radius: 6px;
-  color: #eaf6ee;
-  background: rgba(0, 136, 0, 0.35);
-  border: 1px solid #507163;
+  padding: 1px var(--s2);
+  border-radius: var(--r-md);
+  color: var(--text);
+  background: var(--green-bg);
+  border: 1px solid var(--line2);
 }
 /* Two devices on one TrxNet name -- same red as .setup-required-warning. */
 .trxnet-conflict {
-  margin: 6px 8px 8px;
-  padding: 8px 10px;
-  border: 1px solid #ff5c67;
-  border-radius: 6px;
-  background: rgba(190, 24, 38, 0.28);
-  color: #ffd3d7;
-  font-size: 13px;
+  margin: var(--s3) var(--s3) var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--red);
+  border-radius: var(--r-md);
+  background: var(--red-bg);
+  color: var(--text);
+  font-size: var(--fs-md);
   line-height: 1.4;
 }
 .trxnet-conflict b {
-  color: #fff;
+  color: var(--text);
 }
 .trxnet-peer-dup {
-  border-left-color: #ff5c67;
+  border-left-color: var(--red);
 }
 .trxnet-peer-dup .trxnet-peer-name {
-  color: #ff9ca4;
+  color: var(--red);
 }
 .trxnet-dup-badge {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-family: inherit;
   font-weight: 800;
   letter-spacing: 0.06em;
-  padding: 1px 6px;
-  border-radius: 6px;
-  color: #fff;
-  background: #7f1520;
-  border: 1px solid #ff5c67;
+  padding: 1px var(--s2);
+  border-radius: var(--r-md);
+  color: var(--text);
+  background: var(--red-bg);
+  border: 1px solid var(--red);
 }
 .trxnet-peer-self {
   border-left-color: var(--muted);
@@ -1223,9 +1167,9 @@ button.icom-scan-hit:hover {
    the licence and trademark notices have to be reachable from. */
 .setup-head h1 .setup-tagline {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--s1);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 400;
   letter-spacing: 0.01em;
 }
@@ -1240,10 +1184,10 @@ button.icom-scan-hit:hover {
 .setup-page-footer {
   display: flex;
   justify-content: center;
-  gap: 9px;
-  padding: 0 10px 24px;
+  gap: var(--s3);
+  padding: 0 var(--s4) var(--s6);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .setup-page-footer a {
   color: var(--muted);
@@ -1257,37 +1201,37 @@ button.icom-scan-hit:hover {
 /* TX gain calibrations. Laid out like the TrxNet peer list above: same row
    rhythm, same monospace for the measured figures, because both are "what the
    station currently knows" rather than settings to type into. */
-.txgain-body { padding: 4px 0; overflow-x: auto; }
-.txgain-matrix { border-collapse: collapse; margin: 4px 0 10px; font-size: 13px; }
-.txgain-matrix th, .txgain-matrix td { padding: 4px 8px; text-align: center; border: 1px solid rgba(59, 69, 65, 0.6); }
+.txgain-body { padding: var(--s2) 0; overflow-x: auto; }
+.txgain-matrix { border-collapse: collapse; margin: var(--s2) 0 var(--s3); font-size: var(--fs-md); }
+.txgain-matrix th, .txgain-matrix td { padding: var(--s2) var(--s3); text-align: center; border: 1px solid rgba(59, 69, 65, 0.6); }
 .txgain-matrix tr:first-child th { vertical-align: bottom; color: var(--muted); font-weight: 600; }
-.txgain-matrix th:first-child { text-align: left; font-family: monospace; color: var(--text); }
-.txgain-modes { display: block; font-size: 10px; letter-spacing: .04em; color: #7fb3a6; }
-.txgain-cell { font-family: monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.txgain-ok { color: #9fd39f; }
-.txgain-stale { color: #e0a020; }
+.txgain-matrix th:first-child { text-align: left; font-family: var(--font-mono); color: var(--text); }
+.txgain-modes { display: block; font-size: var(--fs-xs); letter-spacing: .04em; color: var(--muted); }
+.txgain-cell { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.txgain-ok { color: var(--green); }
+.txgain-stale { color: var(--amber); }
 .txgain-missing { color: var(--muted); }
-.txgain-cell .txgain-drop { margin-left: 4px; }
-.txgain-legend, .txgain-mercury { font-size: 12px; color: var(--muted); margin: 6px 0; }
+.txgain-cell .txgain-drop { margin-left: var(--s2); }
+.txgain-legend, .txgain-mercury { font-size: var(--fs-sm); color: var(--muted); margin: var(--s3) 0; }
 .txgain-empty {
   display: block;
-  padding: 10px 12px;
+  padding: var(--s3) var(--s4);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .txgain-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.2fr) auto auto;
-  gap: 12px;
+  gap: var(--s4);
   align-items: center;
-  padding: 6px 12px;
-  font-size: 13px;
+  padding: var(--s3) var(--s4);
+  font-size: var(--fs-md);
 }
 .txgain-row + .txgain-row { border-top: 1px solid rgba(59, 69, 65, 0.5); }
-.txgain-what { font-family: monospace; color: var(--text); }
-.txgain-level { font-family: monospace; color: #9fd39f; font-variant-numeric: tabular-nums; }
+.txgain-what { font-family: var(--font-mono); color: var(--text); }
+.txgain-level { font-family: var(--font-mono); color: var(--green); font-variant-numeric: tabular-nums; }
 .txgain-trim {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: .08em;
   text-transform: uppercase;
   color: var(--amber);
@@ -1297,30 +1241,30 @@ button.icom-scan-hit:hover {
 .txgain-drop {
   background: none;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   color: var(--muted);
   cursor: pointer;
   line-height: 1;
-  padding: 2px 7px;
+  padding: var(--s1) var(--s3);
 }
 .txgain-drop:hover { color: var(--text); border-color: var(--muted); }
 .txgain-actions {
   display: flex;
-  gap: 10px;
+  gap: var(--s3);
   align-items: center;
   flex-wrap: wrap;
 }
 .txgain-link {
-  color: #9fd39f;
+  color: var(--green);
   text-decoration: none;
   font-weight: 600;
   letter-spacing: .04em;
 }
 .txgain-link:hover { text-decoration: underline; }
 .txgain-forget { cursor: pointer; }
-@media (max-width: 620px) {
+@media (max-width: 671px) {
   .txgain-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .txgain-advice, .txgain-when { grid-column: 1 / -1; font-size: 12px; }
+  .txgain-advice, .txgain-when { grid-column: 1 / -1; font-size: var(--fs-sm); }
 }
 
 /* Identity ---------------------------------------------------------------- */
@@ -1330,15 +1274,15 @@ button.icom-scan-hit:hover {
 .setup-note {
   margin: 0;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: var(--fs-md);
   line-height: 1.5;
 }
 
 .setup-note code {
-  padding: 1px 5px;
+  padding: 1px var(--s2);
   border: 1px solid var(--line);
-  border-radius: 5px;
-  background: #0f1312;
+  border-radius: var(--r-sm);
+  background: var(--sunken);
   font-size: 0.95em;
 }
 
@@ -1371,13 +1315,13 @@ button.icom-scan-hit:hover {
    the operator for something -- work typed but not yet sent -- and a chip that
    was already amber while nothing was pending would have spent it for nothing. */
 .setup-pending-chip {
-  margin-left: 8px;
-  padding: 1px 5px;
-  border: 1px solid #005500;
-  border-radius: 3px;
-  background: rgba(0, 136, 0, 0.12);
+  margin-left: var(--s3);
+  padding: 1px var(--s2);
+  border: 1px solid var(--green-line);
+  border-radius: var(--r-sm);
+  background: var(--green-bg);
   color: var(--accent);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -1392,13 +1336,13 @@ button.icom-scan-hit:hover {
 .setup-section-title:hover .setup-pending-chip:not(.is-pending),
 .setup-section[open] > .setup-section-title .setup-pending-chip:not(.is-pending) {
   background: rgba(0, 0, 0, 0.25);
-  color: #eaf6ee;
+  color: var(--text);
   border-color: transparent;
 }
 
 .setup-pending-chip.is-pending {
   border-color: var(--warn);
-  background: rgba(255, 176, 98, 0.2);
+  background: var(--amber-bg);
   color: var(--warn);
 }
 
@@ -1423,12 +1367,12 @@ input[type="checkbox"].setup-pending-field {
 .actions button.is-pending {
   border-color: var(--warn);
   color: var(--warn);
-  background: rgba(255, 176, 98, 0.12);
+  background: var(--amber-bg);
 }
 
 .actions button.is-pending:hover {
   background: var(--warn);
-  color: #241300;
+  color: var(--amber);
 }
 
 .setup-pending-count { font-weight: 800; }
@@ -1452,7 +1396,7 @@ input[type="checkbox"].setup-pending-field {
   padding: 0;
   color: var(--muted);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   text-decoration: underline;
   cursor: pointer;
   border-radius: 0;
@@ -1473,14 +1417,14 @@ input[type="checkbox"].setup-pending-field {
   width: min(880px, calc(100vw - 24px));
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
+  gap: var(--s4);
+  padding: var(--s3) var(--s4);
   border: 1px solid var(--warn);
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: rgba(43, 30, 12, 0.97);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+  box-shadow: var(--shadow-2);
   color: var(--warn);
-  font-size: 0.86rem;
+  font-size: var(--fs-md);
   font-weight: 700;
   cursor: pointer;
 }
@@ -1495,11 +1439,11 @@ input[type="checkbox"].setup-pending-field {
 }
 
 /* Groups below the spine: shared calibration + mode links, then ADVANCED. */
-.setup-group-title { margin: 26px 0 8px; font-size: 12px; font-weight: 850; letter-spacing: .08em;
+.setup-group-title { margin: var(--s6) 0 var(--s3); font-size: var(--fs-sm); font-weight: 850; letter-spacing: .08em;
   text-transform: uppercase; color: var(--muted); }
 .setup-group-title small { font-weight: 400; letter-spacing: 0; text-transform: none; }
-.setup-mode-links { margin: 8px 0 14px; }
-.setup-mode-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 0; }
-.setup-mode-buttons a { padding: 6px 10px; border: 1px solid var(--line, #3b4541); border-radius: 5px;
-  font-size: 12px; font-weight: 700; text-decoration: none; color: inherit; }
+.setup-mode-links { margin: var(--s3) 0 var(--s4); }
+.setup-mode-buttons { display: flex; flex-wrap: wrap; gap: var(--s3); margin: var(--s3) 0 0; }
+.setup-mode-buttons a { flex: none; white-space: nowrap; padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r-sm);
+  font-size: var(--fs-sm); font-weight: 700; text-decoration: none; color: inherit; }
 .setup-mode-buttons a:hover { border-color: var(--muted); }

@@ -38,25 +38,25 @@
   // it was inline markup, and wspr.html loads data.css too, so duplicating it here
   // would create a second copy to keep in step.
   const SWITCH_CSS = ""
-    + ".trx-help-models{display:flex;flex-wrap:wrap;gap:6px;align-items:center;"
-    + "margin:0 0 14px;padding-bottom:12px;border-bottom:1px solid #26443d}"
-    + ".trx-help-models-label{margin-right:2px;color:#7e918b;font-size:11px;"
+    + ".trx-help-models{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center;"
+    + "margin:0 0 var(--s4);padding-bottom:12px;border-bottom:1px solid var(--line)}"
+    + ".trx-help-models-label{margin-right:2px;color:var(--muted);font-size:var(--fs-xs);"
     + "font-weight:800;letter-spacing:.06em;text-transform:uppercase}"
-    + ".trx-help-model{padding:5px 10px;border:1px solid #3d675e;border-radius:4px;"
-    + "background:#081310;color:#d9e7e2;font:inherit;font-size:12px;font-weight:800;"
+    + ".trx-help-model{padding:var(--s2) var(--s4);border:1px solid var(--line2);border-radius:var(--r-sm);"
+    + "background:var(--sunken);color:var(--text);font:inherit;font-size:var(--fs-sm);font-weight:800;"
     + "cursor:pointer}"
-    + ".trx-help-model:hover,.trx-help-model:focus-visible{border-color:#66f2d5;"
-    + "color:#fff;outline:none}"
-    + ".trx-help-model[aria-pressed=true]{border-color:#66f2d5;background:#15332d;"
-    + "color:#66f2d5}"
-    + ".trx-help-model-detected::after{content:' ●';color:#66f2d5;font-size:9px;"
+    + ".trx-help-model:hover,.trx-help-model:focus-visible{border-color:var(--accent);"
+    + "color:var(--text);outline:none}"
+    + ".trx-help-model[aria-pressed=true]{border-color:var(--accent);background:var(--accent-bg);"
+    + "color:var(--accent)}"
+    + ".trx-help-model-detected::after{content:' ●';color:var(--accent);font-size:var(--fs-xs);"
     + "vertical-align:middle}"
-    + ".trx-help-detected{margin:0 0 12px;color:#7e918b;font-size:12px}"
-    + ".trx-help-detected strong{color:#d9e7e2}"
-    + ".trx-help-tune{margin:6px 0;padding-left:20px;color:#d9e7e2}"
-    + ".trx-help-tune li{margin:0 0 5px}"
-    + ".trx-help-untested{margin:10px 0 0;padding:9px 11px;border-left:3px solid #e0a020;"
-    + "background:#1d1609;color:#e8d9bf;font-size:12px;line-height:1.5}";
+    + ".trx-help-detected{margin:0 0 var(--s4);color:var(--muted);font-size:var(--fs-sm)}"
+    + ".trx-help-detected strong{color:var(--text)}"
+    + ".trx-help-tune{margin:var(--s3) 0;padding-left:20px;color:var(--text)}"
+    + ".trx-help-tune li{margin:0 0 var(--s2)}"
+    + ".trx-help-untested{margin:var(--s3) 0 0;padding:var(--s3) var(--s4);border-left:3px solid var(--amber);"
+    + "background:var(--amber-bg);color:var(--text);font-size:var(--fs-sm);line-height:1.5}";
 
   const escapeHtml = value => String(value == null ? "" : value)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")

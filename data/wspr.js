@@ -2113,7 +2113,7 @@
           : cell.records.length
             ? Object.entries(cell.counts).map(([status, count]) => `${count} ${status}`).join(", ")
             : "nothing scheduled";
-        html += `<button class="activity-cell ${cell.status}${keys ? " planned" : ""}` +
+        html += `<button data-dense class="activity-cell ${cell.status}${keys ? " planned" : ""}` +
                 `${edge ? " edge" : ""}` +
                 `${state.selectedCell === `${rowIndex}:${columnIndex}` ? " selected" : ""}"` +
                 ` type="button" data-row="${rowIndex}" data-column="${columnIndex}"` +
@@ -2596,6 +2596,7 @@
     if (!field) return;
     const section = field.closest("details");
     if (section) section.open = true;
+    if (window.Pult) Pult.reveal(section);
     const row = field.closest("label") || field;
     row.scrollIntoView({behavior: "smooth", block: "center"});
     row.classList.add("setting-reveal");
@@ -3422,6 +3423,7 @@
       if (!calArmed) return;
       const section = dom.calField.closest("details");
       if (section) section.open = true;
+      if (window.Pult) Pult.reveal(section);
       dom.calField.scrollIntoView({block: "nearest"});
       // The plan is its own window in the topbar; a deep link to the calibration
       // opens it too, so the link from SETUP lands on both halves of the tool.

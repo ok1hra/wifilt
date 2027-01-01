@@ -4,100 +4,108 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Band Decoder — WIFILT</title>
-  <link rel="stylesheet" href="/cat.css?v=d651e040">
+  <link rel="stylesheet" href="/ui.css?v=81945217">
   <style>
     .bd-shell {
       width: min(960px, calc(100vw - 24px));
-      margin: 24px auto 40px;
+      margin: var(--s6) auto var(--s8);
     }
     .bd-card {
-      background: #0d1116;
-      border: 1px solid #1f2731;
-      border-radius: 16px;
-      box-shadow: 0 12px 35px rgba(0,0,0,0.5);
-      padding: 20px 24px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-2);
+      padding: var(--s5) var(--s6);
     }
     .bd-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
+      margin-bottom: var(--s4);
     }
     .bd-title {
-      font-size: 18px;
+      font-size: var(--fs-xl);
       font-weight: 700;
-      color: var(--accent);
-      letter-spacing: 0.04em;
+      color: var(--text);
     }
     .bd-btn-sec {
-      padding: 5px 14px;
-      border-radius: 8px;
-      border: 1px solid #1f2731;
-      background: #0d1116;
+      padding: var(--s2) var(--s4);
+      border-radius: var(--r-md);
+      border: 1px solid var(--line);
+      background: var(--sunken);
       color: var(--muted);
       font-weight: 700;
       cursor: pointer;
-      font-size: 13px;
+      font-size: var(--fs-md);
     }
     .bd-toolbar {
       display: flex;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 16px;
+      gap: var(--s3);
+      margin-bottom: var(--s5);
       flex-wrap: wrap;
     }
-    .bd-toolbar label { font-weight: 600; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .bd-toolbar label { font-weight: 600; color: var(--muted); font-size: var(--fs-md); white-space: nowrap; }
     .bd-toolbar select {
       width: 160px;
-      padding: 4px 8px;
-      border-radius: 8px;
-      border: 1px solid #1f2731;
-      background: #07090b;
+      padding: var(--s2) var(--s3);
+      border-radius: var(--r-md);
+      border: 1px solid var(--line);
+      background: var(--sunken);
       color: var(--text);
-      font-size: 13px;
+      font-size: var(--fs-md);
     }
-    .bd-status { font-size: 13px; color: var(--muted); }
+    .bd-status { font-size: var(--fs-md); color: var(--muted); }
     .bd-wrap { overflow-x: auto; }
+    /* The band stays in view while the 16 outputs scroll under it. */
+    @media (max-width: 1055px) {
+      .bd-shell { width: auto; margin: var(--s3); }
+      .bd-card { padding: var(--s4); }
+      .bd-table td:nth-child(-n+2), .bd-table thead tr:first-child th:nth-child(-n+2) { position: sticky; z-index: 1; background: var(--panel); }
+      .bd-table td:nth-child(1), .bd-table thead tr:first-child th:nth-child(1) { left: 0; }
+      .bd-table td:nth-child(2), .bd-table thead tr:first-child th:nth-child(2) { left: 86px; }
+      .bd-table input[type=checkbox] { width: 24px; height: 24px; margin: var(--s2); }
+    }
     table.bd-table {
       border-collapse: collapse;
       width: 100%;
-      font-size: 12px;
+      font-size: var(--fs-sm);
     }
     .bd-table th, .bd-table td {
-      border: 1px solid #1f2731;
-      padding: 4px 6px;
+      border: 1px solid var(--line);
+      padding: var(--s2) var(--s2);
       text-align: center;
       white-space: nowrap;
       color: var(--text);
     }
     .bd-table th {
-      background: #07090b;
+      background: var(--sunken);
       font-weight: 700;
       color: var(--muted);
     }
     .bd-outputs-header {
-      background: #07090b !important;
+      background: var(--sunken) !important;
       color: var(--muted) !important;
       font-weight: 700;
-      font-size: 11px;
+      font-size: var(--fs-xs);
       letter-spacing: 0.1em;
     }
     .bd-table input[type=number] {
       width: 72px;
-      border: 1px solid #1f2731;
-      border-radius: 4px;
-      padding: 2px 4px;
-      background: #07090b;
+      border: 1px solid var(--line);
+      border-radius: var(--r-sm);
+      padding: var(--s1) var(--s2);
+      background: var(--sunken);
       color: var(--text);
       text-align: right;
-      font-size: 12px;
+      font-size: var(--fs-sm);
     }
-    .bd-table input[type=checkbox] { accent-color: var(--blue); }
-    .bd-cell-green { background: #003a00 !important; }
-    .bd-cell-green input { background: transparent !important; color: #7eff66 !important; }
-    .bd-cell-red { background: #3a0000 !important; }
-    .bd-cell-red input { background: transparent !important; color: #ff6666 !important; }
-    .bd-col-header.bd-active { background: #3a0000 !important; color: #ff6666 !important; }
+    .bd-table input[type=checkbox] { accent-color: var(--accent); }
+    .bd-cell-green { background: var(--green-bg) !important; }
+    .bd-cell-green input { background: transparent !important; color: var(--green) !important; }
+    .bd-cell-red { background: var(--red-bg) !important; }
+    .bd-cell-red input { background: transparent !important; color: var(--red) !important; }
+    .bd-col-header.bd-active { background: var(--red-bg) !important; color: var(--red) !important; }
   </style>
 </head>
 <body>
@@ -109,16 +117,16 @@
            which is the behaviour the WSPR timetable panel has. -->
       <details class="tab brand-about" style="padding:0;position:relative">
         <summary title="WIFILT - Web interface for Icom LAN transceivers" aria-label="About WIFILT" style="display:flex;align-items:center;list-style:none;cursor:pointer"><svg viewBox="0 -.01 14.79 16.93" fill="currentColor" aria-hidden="true" style="height:26px;width:auto;display:block"><path d="m6.77 .08c-.23-.06-.44-.09-.66-.08c-.96 .04-1.84 .7-2.1 1.67l-2.14 8.03l1.03-1.19a.68 .68 0 0 1 .13-.11l1.75-6.52c.16-.59 .65-1 1.21-1.07c.19-.03 .38-.02 .57 .03l6.36 1.71c.78 .21 1.23 .99 1.02 1.78l-2.86 10.72c-.21 .79-.99 1.24-1.78 1.03l-3.63-.97a.68 .68 0 0 1-.43 .09l-.05 .13a.68 .68 0 0 1-.39 .37l4.29 1.14c1.19 .32 2.43-.39 2.75-1.58l2.87-10.72c.32-1.2-.38-2.43-1.58-2.76l-6.36-1.7zm5.41 3.74l-5.62-1.49c-.08-.02-.17-.03-.25-.02c-.24 .03-.45 .2-.51 .45l-1.55 5.79l.13 .07a.68 .68 0 0 1 .25 1.03l-.32 .44l.31 .15a.68 .68 0 0 1 .35 .49l.19 .1l.35 .17a.68 .68 0 0 1 .37 .48l.02 .02a.68 .68 0 0 1 .03 .02l.19 .09a.68 .68 0 0 1 .34 .51a.68 .68 0 0 1 .12 .11l3.12 .85c.33 .09 .68-.12 .77-.45l2.15-8.04c.09-.33-.11-.68-.44-.76zm-8.71 5.13v.01l-.04 .01l0-.01l-1.13 1.29l-1.13 1.32l-.18-.11l-.19-.1l.28-.28l.26-.3l-.2-.11l-.19-.1l.09-.1l.1-.09l-.37-.19l-.37-.21l-.2 .19l-.2 .18l.19 .1l.19 .11l-.1 .09l-.09 .09l.19 .1l.19 .11l-.18 .19l-.19 .21l.2 .1l.19 .12l-.17 .19l-.18 .19l.2 .12l.21 .11l-.18 .22l-.17 .2l.21 .12l.2 .12l-.16 .22l-.16 .21l1.76 1.03l1.78 1.03l.11-.25l.13-.25l.2 .11l.2 .11l.17-.38l.17-.37l.21 .11l.22 .11l.36-.92l.36-.94l-.19-.09l-.18-.1l.06-.13l.05-.12l-.18-.1l-.18-.09l-.17 .39l-.17 .38l-.19-.11l-.2-.09l.25-.51l.25-.48l-.35-.18l-.36-.18l-.2 .35l-.19 .35l-.18-.1l-.19-.09l.28-.46l.28-.46l-.33-.18l-.35-.17l-.32 .43l-.3 .45l-.18-.1l-.2-.1l.74-.97l.73-.97l-.3-.14l-.32-.14zm3.08 4.28l-.23 .6l-.15 .42l.46 .12c.18 .04 .37-.06 .42-.24l.1-.37c.04-.19-.07-.38-.25-.43l-.35-.1zm2.43 .65c-.05-.01-.1-.01-.14 0c-.14 .02-.25 .1-.29 .24l-.09 .38c-.05 .19 .06 .37 .24 .42l.52 .15c.18 .05 .37-.07 .42-.25l.1-.38c.05-.18-.05-.37-.24-.42l-.52-.14z"/></svg></summary>
-        <div style="position:absolute;z-index:80;top:calc(100% + 5px);left:0;width:min(300px,calc(100vw - 16px));padding:12px 14px;border:1px solid #4b756c;border-radius:7px;background:#0c1a18;box-shadow:0 16px 44px #000c;text-align:center">
-          <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener" style="display:block;color:#e8f3ee;text-decoration:none"><b style="display:block;font-size:19px;font-weight:800;letter-spacing:.14em">WIFILT</b><span style="display:block;margin-top:5px;font-size:11px;color:#8ba59d">Web interface for Icom LAN transceivers</span></a>
-          <a href="https://remoteqth.com" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;font-size:11px;color:#8ba59d;text-decoration:none">by RemoteQTH.com</a>
+        <div style="position:absolute;z-index:80;top:calc(100% + 5px);left:0;width:min(300px,calc(100vw - 16px));padding:var(--s4) var(--s4);border:1px solid var(--line2);border-radius:var(--r-md);background:var(--panel);box-shadow:var(--shadow-2);text-align:center">
+          <a href="https://github.com/ok1hra/wifilt" target="_blank" rel="noopener" style="display:block;color:var(--text);text-decoration:none"><b style="display:block;font-size:var(--fs-xl);font-weight:800;letter-spacing:.14em">WIFILT</b><span style="display:block;margin-top:var(--s2);font-size:var(--fs-xs);color:var(--muted)">Web interface for Icom LAN transceivers</span></a>
+          <a href="https://remoteqth.com" target="_blank" rel="noopener" style="display:inline-block;margin-top:var(--s3);font-size:var(--fs-xs);color:var(--muted);text-decoration:none">by RemoteQTH.com</a>
         </div>
       </details>
       <script>document.addEventListener("click",function(e){var b=document.querySelector(".brand-about");if(b.open&&!b.contains(e.target))b.open=false;});</script>
       <a class="tab" href="/log">QRPLog</a>
       <a class="tab" href="/dxc.html" onclick="window.open(this.href,'DXC','width=600,height=750,left=0,top=0,menubar=no,location=no,status=no'); return false;">DXC</a>
       <a class="tab" href="/data" title="JS8Call-ICOM, WSPR and Mercury over ICOM-LAN">DATA</a>
-      <a class="tab" href="/swr.js?v=7a80f880" title="SWR over the current band" onmousedown="event.preventDefault()" onclick="if(window.SwrPalette)SwrPalette.toggle();else{var s=document.createElement('script');s.src=this.href;document.head.appendChild(s)}return false">SWR</a>
+      <a class="tab" href="/swr.js?v=b6ef3fb1" title="SWR over the current band" onmousedown="event.preventDefault()" onclick="if(window.SwrPalette)SwrPalette.toggle();else{var s=document.createElement('script');s.src=this.href;document.head.appendChild(s)}return false">SWR</a>
       <a class="tab" href="/setup">SETUP</a>
       <a class="tab tab-active bd-nav" href="/bd" hidden>BD</a>
       <span id="topbarFw" class="topbar-fw"></span>
@@ -169,7 +177,7 @@
     </div>
   </main>
   <script src="/mgrs.js?v=6a363b6c"></script>
-  <script src="/fw-version.js?v=9103b186"></script>
+  <script src="/fw-version.js?v=a899de65"></script>
   <script src="/bd.js?v=ce30656c"></script>
 </body>
 </html>

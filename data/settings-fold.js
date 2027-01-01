@@ -23,6 +23,7 @@
     var section = document.querySelector('details[data-section="settings"]');
     if (!section) return;
     section.open = true;
+    if (window.Pult) window.Pult.reveal(section);
     try { section.scrollIntoView({behavior: "smooth", block: "start"}); }
     catch (e) { section.scrollIntoView(); }
   }

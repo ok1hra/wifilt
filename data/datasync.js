@@ -985,7 +985,7 @@ if (typeof module === 'object' && module.exports) module.exports = {datasyncComp
         const info = SI_FIELDS[key];
         if (!info || !siPopup) return;
         siTitle.textContent = info[0];
-        siBody.innerHTML    = '<p style="margin:0;line-height:1.55;font-size:13px">' + info[1] + '</p>';
+        siBody.innerHTML    = '<p style="margin:0;line-height:1.55;font-size:var(--fs-md)">' + info[1] + '</p>';
         siPopup.classList.toggle('si-open');
       });
     });

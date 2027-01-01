@@ -67,6 +67,8 @@
       if (location.pathname === tab.href) {
         link.classList.add("subtab-active");
         link.setAttribute("aria-current", "page");
+        const page = document.querySelector(".site-topbar .tab-active");
+        if (page) page.dataset.mode = tab.label;
       }
       const before = typeof tab.before === "string"
         ? nav.querySelector(`a.subtab[href="${CSS.escape(tab.before)}"]`) : null;

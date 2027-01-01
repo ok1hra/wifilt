@@ -1849,6 +1849,10 @@ const sbManualFreq     = document.getElementById('sbManualFreq');
 const sbManualMode     = document.getElementById('sbManualMode');
 
 function renderDxccStatus(dxcc) {
+  document.getElementById('whoCountry').textContent = dxcc ? dxcc.country || '' : '';
+  document.getElementById('whoWhere').textContent = !dxcc ? '' : [
+    dxcc.qrbKm != null ? dxcc.qrbKm + ' km' : '', dxcc.azimuthDeg != null ? dxcc.azimuthDeg + '°' : '',
+    dxcc.cqZone ? 'CQ ' + dxcc.cqZone : '', dxcc.ituZone ? 'ITU ' + dxcc.ituZone : ''].filter(Boolean).join(', ');
   if (!dxcc) {
     sbDxccGroup.style.display = 'none';
     azIndicator.classList.remove('az-active');
@@ -2266,12 +2270,18 @@ const JournalBottom = (function () {
   // it just loses the automatic re-pin, which is where it started.
   let h = body ? body.clientHeight : 0;
 
-  function pin() { if (body) body.scrollTop = body.scrollHeight; }
+  // On a phone the newest QSO is on top (log.css, column-reverse): the same end
+  // of the journal, but there scrollTop counts from the bottom and is negative.
+  function pin() {
+    if (!body) return;
+    const reversed = getComputedStyle(body).flexDirection === 'column-reverse';
+    body.scrollTop = reversed ? -body.scrollHeight : body.scrollHeight;
+  }
 
   if (body) {
     body.addEventListener('scroll', () => {
       if (body.clientHeight !== h) return;   // a resize is in flight -- RO owns it
-      stuck = body.scrollHeight - body.scrollTop - body.clientHeight < 4;
+      stuck = body.scrollHeight - Math.abs(body.scrollTop) - body.clientHeight < 4;
     });
 
     if (window.ResizeObserver) {
@@ -5871,9 +5881,14 @@ function coarsePointer() {
   return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 }
 
+function phoneWide() {
+  return !!(window.matchMedia && window.matchMedia('(max-width: 671px)').matches);
+}
+
 function paletteFloor() {
   if (!coarsePointer()) return window.innerHeight;
-  const bar = document.querySelector('.log-statusbar');
+  // On a phone the entry row is at the top, and the palettes end above the buttons.
+  const bar = document.querySelector(phoneWide() ? '.log-btn-bar' : '.log-statusbar');
   const top = bar ? bar.getBoundingClientRect().top : 0;
   return top > 0 ? Math.floor(top) : window.innerHeight;
 }
@@ -5935,13 +5950,37 @@ document.addEventListener('pointerdown', e => {
     bigger: () => stepJournalZoom(JOURNAL_ZOOM_STEP),
     smaller: () => stepJournalZoom(-JOURNAL_ZOOM_STEP),
   };
-  more.addEventListener('click', () => box.classList.remove('lm-hidden'));
+  const bar = [...box.querySelectorAll('.more-bar')].map(b => [b, document.getElementById(b.dataset.more)]);
+  const keep = ['btn-trx-active', 'pa-live', 'gs-error', 'gs-incoming', 'btn-backup-pending'];
+  // The bar's own buttons are hidden on a phone: their text and colour move in
+  // here, and what needs the operator puts a dot on "⋯".
+  function mirror() {
+    let news = false;
+    for (const [b, src] of bar) {
+      if (!src) continue;
+      b.hidden = src.hidden;
+      b.disabled = src.disabled;
+      if (b.dataset.more === 'btnGitSync') b.textContent = src.textContent;
+      if (src.type === 'checkbox') {
+        b.setAttribute('aria-pressed', String(src.checked));
+        b.textContent = 'Check duplicates in all logs: ' + (src.checked ? 'on' : 'off');
+      }
+      for (const c of keep) b.classList.toggle(c, src.classList.contains(c));
+      if (/gs-error|gs-incoming|btn-backup-pending/.test(src.className)) news = true;
+    }
+    more.classList.toggle('more-news', news);
+  }
+  const seen = new MutationObserver(mirror);
+  for (const [, src] of bar) if (src) seen.observe(src, { attributes: true, childList: true, attributeFilter: ['class', 'hidden', 'disabled'] });
+  mirror();
+  more.addEventListener('click', () => { mirror(); box.classList.remove('lm-hidden'); });
   box.addEventListener('click', e => {
     const b = e.target.closest('[data-more]');
     if (!b) { if (e.target === box || e.target.closest('.lm-close')) close(); return; }
     // The text size is tried until it fits; everything else is one act.
     if (b.dataset.more !== 'bigger' && b.dataset.more !== 'smaller') close();
-    act[b.dataset.more]();
+    if (act[b.dataset.more]) act[b.dataset.more]();
+    else document.getElementById(b.dataset.more).click();
   });
 })();
 

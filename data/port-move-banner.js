@@ -24,8 +24,8 @@
     var box = document.createElement("div");
     box.className = "port-move-banner";
     box.setAttribute("role", "status");
-    box.style.cssText = "position:relative;z-index:50;margin:0;padding:8px 40px 8px 12px;" +
-      "background:#3a2a00;color:#ffd27a;border-bottom:2px solid #c98a00;" +
+    box.style.cssText = "position:relative;z-index:50;margin:0;padding:var(--s3) var(--s8) var(--s3) var(--s4);" +
+      "background:var(--amber-bg);color:var(--amber);border-bottom:2px solid var(--amber);" +
       "font:13px/1.4 system-ui,sans-serif";
     box.innerHTML =
       "<b>WIFILT is on port " + now + " this time, not " + home + ".</b> " +
@@ -39,7 +39,7 @@
     close.textContent = "×";
     close.title = "Hide for now";
     close.style.cssText = "position:absolute;right:8px;top:6px;background:none;border:0;" +
-      "color:inherit;font-size:18px;cursor:pointer";
+      "color:inherit;font-size:var(--fs-xl);cursor:pointer";
     close.addEventListener("click", function () { box.remove(); });
     box.appendChild(close);
     document.body.insertBefore(box, document.body.firstChild);

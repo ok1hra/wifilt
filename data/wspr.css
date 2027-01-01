@@ -8,17 +8,11 @@
    rules below were written against the older names; keeping them mapped is
    cheaper and less risky than renaming every use, and it means a palette change
    in data.css still reaches this page. */
-:root {
-  --ink: var(--text);
-  --ok: var(--green);
-  --bad: var(--red);
-  --warn: var(--amber);
-  --accent: var(--cyan);
-}
+:root { --ink: var(--text); --ok: var(--green); --bad: var(--red); --warn: var(--amber); }
 
 /* ---- radio bar ---------------------------------------------------------- */
 
-.radio-model { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.radio-model { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 
 /* While the beacon runs the schedule owns the band, so the presets are shown
    disabled rather than removed -- the menu still answers "what is it going to
@@ -31,48 +25,48 @@
    the menu footer is WSPR's, because only here does it also disable START. */
 .frequency-menu footer.off-dial { color: var(--red); }
 
-.aud1-state { color: var(--muted); font-size: 11px; }
-.aud1-state.up { color: var(--green); border-color: #2f6b57; }
-.lan-health { font-size: 11px; font-variant-numeric: tabular-nums; }
+.aud1-state { color: var(--muted); font-size: var(--fs-xs); }
+.aud1-state.up { color: var(--green); border-color: var(--accent-line); }
+.lan-health { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .lan-health.warn { color: var(--amber); }
 
 /* A timetable is a list of changes. Each row says when an ordered sequence
    starts and the next row says when it ends; the final row wraps at midnight. */
-.tt-schedule-list { display: flex; flex-direction: column; gap: 5px; }
+.tt-schedule-list { display: flex; flex-direction: column; gap: var(--s2); }
 .tt-schedule-row {
-  display: grid; grid-template-columns: 92px 1fr 12px; gap: 8px; align-items: center;
-  width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 5px;
-  background: #081310; color: var(--text); text-align: left;
+  display: grid; grid-template-columns: 92px 1fr 12px; gap: var(--s3); align-items: center;
+  width: 100%; padding: var(--s3) var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--sunken); color: var(--text); text-align: left;
 }
 .tt-schedule-row:hover { border-color: var(--cyan); }
-.tt-schedule-row.now { border-color: var(--amber); background: #171b12; }
-.tt-range { color: var(--cyan); font: 750 11px ui-monospace, monospace; }
-.tt-sequence { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.tt-schedule-row.now { border-color: var(--amber); background: var(--panel); }
+.tt-range { color: var(--cyan); font: 750 var(--fs-xs) var(--font-mono); }
+.tt-sequence { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .tt-sequence-band {
-  display: inline-flex; gap: 4px; align-items: center; padding: 2px 5px;
-  border: 1px solid #31564e; border-radius: 4px; color: var(--muted);
-  font: 700 9px ui-monospace, monospace;
+  display: inline-flex; gap: var(--s2); align-items: center; padding: var(--s1) var(--s2);
+  border: 1px solid var(--line2); border-radius: var(--r-sm); color: var(--muted);
+  font: 700 var(--fs-xs) var(--font-mono);
 }
-.tt-sequence-band b { color: var(--cyan); font-size: 10px; }
-.tt-silent { color: var(--muted); font-size: 10px; font-style: italic; }
+.tt-sequence-band b { color: var(--cyan); font-size: var(--fs-xs); }
+.tt-silent { color: var(--muted); font-size: var(--fs-xs); font-style: italic; }
 .tt-empty {
-  margin: 2px; padding: 12px; border: 1px dashed var(--line); border-radius: 5px;
-  color: var(--muted); font-size: 11px; text-align: center;
+  margin: var(--s1); padding: var(--s4); border: 1px dashed var(--line); border-radius: var(--r-sm);
+  color: var(--muted); font-size: var(--fs-xs); text-align: center;
 }
 
 /* Activity filtering still uses the small band chips. */
 .tt-bands-row {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 7px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s3);
 }
-.tt-chip-label { color: var(--muted); font-size: 10px; margin-right: 2px; }
-.tt-chip-hint { color: var(--muted); font-size: 10px; }
+.tt-chip-label { color: var(--muted); font-size: var(--fs-xs); margin-right: var(--s1); }
+.tt-chip-hint { color: var(--muted); font-size: var(--fs-xs); }
 .tt-chip {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: #081310;
-  color: var(--muted); font: 700 10px ui-monospace, monospace;
+  display: inline-flex; align-items: center; gap: var(--s1);
+  padding: var(--s1) var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--sunken);
+  color: var(--muted); font: 700 var(--fs-xs) var(--font-mono);
 }
 .tt-chip:hover { border-color: var(--cyan); color: var(--cyan); }
-.tt-chip.current { border-color: var(--cyan); background: #15332d; color: var(--cyan); }
+.tt-chip.current { border-color: var(--cyan); background: var(--accent-bg); color: var(--cyan); }
 /* A band with no TUNE reference at the current power still transmits -- its
    forward power simply is not checked, so its records cannot be told apart from
    a verified one unless something says so here. */
@@ -80,59 +74,59 @@
 .tt-chip.unreferenced::after { content: "•"; color: var(--amber); }
 /* The same chips narrow the activity grid to one band. Same shape on purpose:
    one control to learn, in both places it appears. */
-.activity-bands { margin: 6px 0 4px; }
+.activity-bands { margin: var(--s3) 0 var(--s2); }
 .activity-bands:empty { display: none; }
 
 .tt-change-time {
-  display: flex; align-items: center; gap: 7px; margin: 0 1px 8px;
-  color: var(--muted); font-size: 10px;
+  display: flex; align-items: center; gap: var(--s3); margin: 0 1px var(--s3);
+  color: var(--muted); font-size: var(--fs-xs);
 }
 .tt-change-time select {
-  padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px;
-  background: #06100e; color: var(--text); font: 700 11px ui-monospace, monospace;
+  padding: var(--s2) var(--s2); border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--sunken); color: var(--text); font: 700 var(--fs-xs) var(--font-mono);
 }
-.tt-sequence-editor { display: flex; flex-wrap: wrap; gap: 5px; min-height: 27px; }
+.tt-sequence-editor { display: flex; flex-wrap: wrap; gap: var(--s2); min-height: 27px; }
 .tt-sequence-edit {
-  display: inline-flex; align-items: center; gap: 2px; padding: 2px 3px 2px 6px;
-  border: 1px solid #31564e; border-radius: 4px; color: var(--cyan);
-  font: 700 10px ui-monospace, monospace;
+  display: inline-flex; align-items: center; gap: var(--s1); padding: var(--s1) var(--s1) var(--s1) var(--s2);
+  border: 1px solid var(--line2); border-radius: var(--r-sm); color: var(--cyan);
+  font: 700 var(--fs-xs) var(--font-mono);
 }
 .tt-sequence-edit button {
-  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 3px;
-  background: #10231f; color: var(--muted);
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: var(--panel); color: var(--muted);
 }
-.tt-sequence-edit button:hover:not(:disabled) { color: var(--cyan); background: #15332d; }
+.tt-sequence-edit button:hover:not(:disabled) { color: var(--cyan); background: var(--accent-bg); }
 .tt-sequence-edit button:disabled { opacity: .3; }
-.tt-band-picker { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 8px; }
-.tt-band-picker > span { color: var(--muted); font-size: 10px; margin-right: 2px; }
-.tt-band-picker .tt-band { padding: 4px 6px; }
-.tt-gap-note { display: block; margin: 8px 1px 0; color: var(--muted); font-size: 9px; }
+.tt-band-picker { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin-top: var(--s3); }
+.tt-band-picker > span { color: var(--muted); font-size: var(--fs-xs); margin-right: var(--s1); }
+.tt-band-picker .tt-band { padding: var(--s2) var(--s2); }
+.tt-gap-note { display: block; margin: var(--s3) 1px 0; color: var(--muted); font-size: var(--fs-xs); }
 
 /* What the schedule will actually key. The grid above answers "which band this
    half hour", which is not the question an operator is stuck on -- the minute is,
    because it comes out of the period and the randomised frame. Same raster as the
    activity block's slot view (a row per hour, 30 two-minute cells), just smaller
    and hollow, because these have not happened yet. */
-.tt-preview { margin: 9px 2px 0; }
+.tt-preview { margin: var(--s3) var(--s1) 0; }
 .tt-preview-head {
-  display: flex; justify-content: space-between; gap: 8px;
-  color: var(--muted); font-size: 10px;
+  display: flex; justify-content: space-between; gap: var(--s3);
+  color: var(--muted); font-size: var(--fs-xs);
 }
 .tt-preview-head .hypothetical { color: var(--amber); }
-.tt-preview-grid { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
-.tt-preview-row { display: flex; gap: 2px; align-items: center; }
+.tt-preview-grid { display: flex; flex-direction: column; gap: var(--s1); margin-top: var(--s2); }
+.tt-preview-row { display: flex; gap: var(--s1); align-items: center; }
 .tt-preview-row b {
   width: 16px; flex: none; color: var(--muted);
-  font: 700 9px ui-monospace, monospace;
+  font: 700 var(--fs-xs) var(--font-mono);
 }
 .tt-frame {
   width: 6px; height: 7px; flex: none; border-radius: 1px;
-  background: #171d26; border: 1px solid #21262d;
+  background: var(--panel); border: 1px solid var(--line);
 }
 .tt-frame.planned { background: transparent; border-color: var(--cyan); }
 .tt-frame.past { opacity: .3; }
 .tt-preview-next {
-  margin-top: 4px; color: var(--muted); font-size: 10px;
+  margin-top: var(--s2); color: var(--muted); font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 /* Where "now" sits, in both the strip and the activity grid. */
@@ -145,17 +139,17 @@
 .wspr-page .waterfall canvas { cursor: default; }
 
 .wspr-controls { grid-template-columns: auto auto 1fr auto; align-items: center; }
-.beacon-state { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.beacon-state { font-size: var(--fs-sm); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .beacon-state.running { color: var(--green); }
 .beacon-state.paused { color: var(--red); }
-.wspr-controls .tx-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.wspr-controls .tx-actions { display: flex; gap: var(--s3); justify-content: flex-end; }
 .wspr-controls button.primary {
-  background: var(--green); border: 1px solid var(--green); color: #04170a;
-  font-weight: 700; border-radius: 6px; padding: 7px 16px;
+  background: var(--green); border: 1px solid var(--green); color: var(--on-accent);
+  font-weight: 700; border-radius: var(--r-md); padding: var(--s3) var(--s5);
 }
-.wspr-controls button.primary.running { background: var(--red); border-color: var(--red); color: #fff; }
+.wspr-controls button.primary.running { background: var(--red); border-color: var(--red); color: var(--text); }
 .wspr-controls button.secondary {
-  background: #16211f; border: 1px solid var(--line); border-radius: 6px; padding: 7px 16px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s5);
 }
 .wspr-controls button.secondary.running { border-color: var(--red); color: var(--red); }
 .wspr-controls button:disabled { opacity: .45; cursor: not-allowed; }
@@ -164,22 +158,22 @@
 /* Waiting is green, radiating is red. Tabular figures and a fixed minimum width
    so the countdown cannot shove the buttons sideways every second. */
 .slot-timer {
-  min-width: 62px; text-align: center; padding: 6px 8px; border-radius: 6px;
-  border: 1px solid var(--line); background: #0d1c18;
-  font: 700 15px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+  min-width: 62px; text-align: center; padding: var(--s3) var(--s3); border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--panel);
+  font: 700 var(--fs-md)/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.slot-timer.waiting { color: var(--green); border-color: #2f6b57; }
+.slot-timer.waiting { color: var(--green); border-color: var(--accent-line); }
 .slot-timer.transmitting {
-  color: #fff; background: #3a1116; border-color: var(--red);
-  box-shadow: 0 0 8px #ff183840;
+  color: var(--text); background: var(--red-bg); border-color: var(--red);
+  box-shadow: 0 0 8px var(--red-wash);
 }
 
 /* ---- TX session --------------------------------------------------------- */
 
-.tx-session-body { padding: 9px 10px; }
-.next-session { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.live-session { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.tx-session-body { padding: var(--s3) var(--s4); }
+.next-session { margin: 0; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.live-session { display: flex; gap: var(--s5); align-items: center; flex-wrap: wrap; margin-top: var(--s3); }
 .live-session progress { flex: 1; min-width: 200px; height: 8px; }
 .form-error { color: var(--red); }
 
@@ -191,26 +185,26 @@
 .wspr-settings .reference-field { grid-column: 1 / -1; grid-template-columns: 130px minmax(0, 1fr); }
 .wspr-settings .power-field small,
 .wspr-settings .reference-field small { grid-column: 2; }
-.wspr-settings .power-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.wspr-settings .power-arrow { color: var(--muted); font-size: 15px; }
-.wspr-settings .power-readout { display: flex; flex-direction: column; gap: 2px; }
-.wspr-settings .power-readout b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.wspr-settings .power-row { display: flex; gap: var(--s4); align-items: center; flex-wrap: wrap; }
+.wspr-settings .power-arrow { color: var(--muted); font-size: var(--fs-md); }
+.wspr-settings .power-readout { display: flex; flex-direction: column; gap: var(--s1); }
+.wspr-settings .power-readout b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
 .wspr-settings .power-readout b.over { color: var(--red); }
 /* Amber, and only amber: the target has not been written. Red belongs to the
    10 W ceiling one line up, which is the case that actually refuses to key. */
 .wspr-settings .power-field.mismatch {
-  outline: 1px solid var(--amber); outline-offset: 5px; border-radius: 3px;
+  outline: 1px solid var(--amber); outline-offset: 5px; border-radius: var(--r-sm);
 }
 .wspr-settings .power-field.mismatch .power-set button { border-color: var(--amber); color: var(--amber); }
 .wspr-settings .power-mismatch { color: var(--amber); }
-.wspr-settings .reference-row { display: flex; gap: 8px; align-items: center; }
+.wspr-settings .reference-row { display: flex; gap: var(--s3); align-items: center; }
 .wspr-settings .reference-row b { color: var(--text); font-weight: 400; }
-.wspr-settings .power-set { display: flex; gap: 6px; align-items: center; }
+.wspr-settings .power-set { display: flex; gap: var(--s3); align-items: center; }
 .wspr-settings .power-set select { flex: 1; }
 .wspr-settings .reference-row button,
 .wspr-settings .power-set button {
-  background: #16211f; border: 1px solid var(--line); border-radius: 5px;
-  padding: 5px 12px; font-size: 11px; letter-spacing: .06em;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm);
+  padding: var(--s2) var(--s4); font-size: var(--fs-xs); letter-spacing: .06em;
 }
 .wspr-settings .reference-row button:hover:not(:disabled),
 .wspr-settings .power-set button:hover:not(:disabled) { border-color: var(--cyan); }
@@ -223,76 +217,76 @@
 
 /* ---- activity ----------------------------------------------------------- */
 
-.activity-body { padding: 9px 10px; }
+.activity-body { padding: var(--s3) var(--s4); }
 .activity-legend {
-  display: flex; gap: 14px; flex-wrap: wrap; align-items: center;
-  font-size: 11px; color: var(--muted); margin-bottom: 10px;
+  display: flex; gap: var(--s4); flex-wrap: wrap; align-items: center;
+  font-size: var(--fs-xs); color: var(--muted); margin-bottom: var(--s3);
 }
-.activity-legend span { display: flex; gap: 5px; align-items: center; }
-.activity-legend select { padding: 3px 6px; font-size: 11px; }
+.activity-legend span { display: flex; gap: var(--s2); align-items: center; }
+.activity-legend select { padding: var(--s1) var(--s2); font-size: var(--fs-xs); }
 .activity-totals { margin-left: auto; font-variant-numeric: tabular-nums; }
 .swatch { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
 .swatch.sent { background: var(--green); }
 .swatch.suspect { background: var(--amber); }
-.swatch.missed { background: #b3630f; }
+.swatch.missed { background: var(--amber-solid); }
 .swatch.broken { background: var(--red); }
-.swatch.planned { background: transparent; border: 1px solid #4a5460; }
+.swatch.planned { background: transparent; border: 1px solid var(--line2); }
 
-.activity-grid { display: flex; flex-direction: column; gap: 2px; overflow-x: auto; }
-.activity-row { display: flex; gap: 2px; align-items: center; }
+.activity-grid { display: flex; flex-direction: column; gap: var(--s1); overflow-x: auto; }
+.activity-row { display: flex; gap: var(--s1); align-items: center; }
 .activity-hour {
   width: 26px; flex: none; text-align: right; color: var(--muted);
-  font-size: 10px; font-variant-numeric: tabular-nums;
+  font-size: var(--fs-xs); font-variant-numeric: tabular-nums;
 }
-.activity-cell {
+.activity-cell { min-height: 0;
   width: 12px; height: 12px; flex: none; border-radius: 2px;
-  background: #171d26; border: 1px solid #21262d; padding: 0; cursor: default;
+  background: var(--panel); border: 1px solid var(--line); padding: 0; cursor: default;
 }
 /* Slot resolution packs thirty cells into a row, so they get narrower rather
    than pushing the grid into a horizontal scroll on a phone. */
 .activity-grid.slot-view .activity-cell { width: 9px; }
 .activity-cell.sent { background: var(--green); border-color: var(--green); cursor: pointer; }
 .activity-cell.suspect { background: var(--amber); border-color: var(--amber); cursor: pointer; }
-.activity-cell.missed { background: #b3630f; border-color: #b3630f; cursor: pointer; }
+.activity-cell.missed { background: var(--amber-solid); border-color: var(--amber-line); cursor: pointer; }
 .activity-cell.broken { background: var(--red); border-color: var(--red); cursor: pointer; }
 .activity-cell.selected { outline: 2px solid var(--cyan); outline-offset: 1px; }
 /* Hollow means "has not happened": the block keeps showing what the beacon did,
    and continues on the same axis with what it is going to do. Grey, not cyan --
    this section is a record of what happened, and an intention drawn brighter
    than the history reads as the more important of the two. */
-.activity-cell.planned { background: transparent; border-color: #4a5460; cursor: default; }
+.activity-cell.planned { background: transparent; border-color: var(--line2); cursor: default; }
 
 .activity-detail {
-  margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px;
-  font-size: 12px;
+  margin-top: var(--s4); border-top: 1px solid var(--line); padding-top: var(--s3);
+  font-size: var(--fs-sm);
 }
-.activity-detail h3 { margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.activity-detail h3 { margin: 0 0 var(--s3); font-size: var(--fs-sm); color: var(--muted); font-weight: 400; }
 .activity-detail table { width: 100%; border-collapse: collapse; }
 .activity-detail th {
-  text-align: left; color: var(--muted); font-weight: 400; font-size: 11px;
-  border-bottom: 1px solid var(--line); padding: 3px 6px 3px 0;
+  text-align: left; color: var(--muted); font-weight: 400; font-size: var(--fs-xs);
+  border-bottom: 1px solid var(--line); padding: var(--s1) var(--s2) var(--s1) 0;
 }
-.activity-detail td { padding: 3px 6px 3px 0; font-variant-numeric: tabular-nums; }
+.activity-detail td { padding: var(--s1) var(--s2) var(--s1) 0; font-variant-numeric: tabular-nums; }
 .activity-detail td.reason { color: var(--red); font-variant-numeric: normal; }
 .activity-detail .status-sent { color: var(--green); }
 .activity-detail .status-suspect { color: var(--amber); }
-.activity-detail .status-missed { color: #d98324; }
+.activity-detail .status-missed { color: var(--amber); }
 .activity-detail .status-broken { color: var(--red); }
 
 /* Where the answer to "did anyone hear me" lives -- off the device, so these
    need the browser to have internet, which the interface's own AP does not. */
-.spot-links { margin: 10px 0 0; font-size: 11px; color: var(--muted); letter-spacing: .06em; }
-.spot-links a { color: var(--cyan); margin-left: 10px; text-decoration: none; }
+.spot-links { margin: var(--s3) 0 0; font-size: var(--fs-xs); color: var(--muted); letter-spacing: .06em; }
+.spot-links a { color: var(--cyan); margin-left: var(--s4); text-decoration: none; }
 .spot-links a:hover { text-decoration: underline; }
 
-@media (max-width: 720px) {
+@media (max-width: 671px) {
   .wspr-controls { grid-template-columns: 1fr 1fr; }
   .wspr-controls .tx-actions { grid-column: 1 / -1; justify-content: stretch; }
   .wspr-controls .tx-actions button { flex: 1; }
 }
 
 /* The panel itself scrolls on phones so the preview and footer stay reachable. */
-@media (max-width: 560px) {
+@media (max-width: 671px) {
   .freq-timetable-panel { max-height: calc(100vh - 60px); overflow-y: auto; }
   .freq-timetable-panel header { flex-direction: column; }
   .tt-schedule-row { grid-template-columns: 78px 1fr 10px; }
@@ -301,7 +295,7 @@
 /* The calibration panel's own look lives in data/tx-gain-cal-ui.js, which
    carries its CSS the way lan-gate.js does. Only the two page-side sentences
    need placing in this grid. */
-.cal-resolved { font-size: 11px; color: #9fd39f; }
+.cal-resolved { font-size: var(--fs-xs); color: var(--green); }
 .cal-resolved.uncalibrated { color: var(--amber); }
 
 /* The resolved level and the calibration hint are sentences, not values: inside
@@ -317,51 +311,52 @@
 /* background-color, never the `background` shorthand: the shorthand resets
    background-image, which is where the progress fill below lives -- and this is
    exactly the state in which it has to show. */
-.wspr-controls button.rx-toggle.running { border-color: var(--green); color: var(--green); background-color: #0c2018; }
+.wspr-controls button.rx-toggle.running { border-color: var(--green); color: var(--green); background-color: var(--accent-bg); }
 .summary-flag.blocked { color: var(--amber); border-color: var(--amber); opacity: 1; }
-.rx-body { padding: 9px 10px; }
-.rx-notice { margin: 0 0 8px; color: var(--amber); font-size: 12px; }
-.rx-file { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.rx-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.rx-body { padding: var(--s3) var(--s4); }
+.rx-notice { margin: 0 0 var(--s3); color: var(--amber); font-size: var(--fs-sm); }
+.rx-file { margin: var(--s3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.rx-tools { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); align-items: center; }
 .rx-tools input[type="search"] { flex: 1 1 140px; min-width: 0; max-width: 220px; }
-.rx-tools .rx-save { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.rx-tools .rx-save { display: flex; gap: var(--s3); margin-left: auto; flex-wrap: wrap; }
 #rxDt.warn { color: var(--amber); }
-.rx-table-wrap { margin-top: 8px; max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+.rx-table-wrap { margin-top: var(--s3); max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .rx-table { --rx-zoom: 1; border-collapse: collapse; width: 100%;
   font: calc(12px * var(--rx-zoom)) / 1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
   font-variant-numeric: tabular-nums; }
 .rx-table th { position: sticky; top: 0; background: var(--panel2); color: var(--muted); font-weight: 600;
-  text-align: right; padding: 4px 8px; white-space: nowrap; }
-.rx-table td { text-align: right; padding: 3px 8px; border-top: 1px solid #1b2f2b; white-space: nowrap; }
+  text-align: right; padding: var(--s2) var(--s3); white-space: nowrap; }
+.rx-table td { text-align: right; padding: var(--s1) var(--s3); border-top: 1px solid var(--line); white-space: nowrap; }
 .rx-table .l { text-align: left; }
 .rx-table td.c-call { color: var(--text); font-weight: 700; }
 .rx-table tr.cycle-start td { border-top-color: var(--line); }
 .rx-table td.up-sent { color: var(--green); }
 .rx-table td.up-queued { color: var(--amber); }
 .rx-table td.up-local { color: var(--muted); }
-.rx-empty { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
+.rx-empty { margin: var(--s3) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---- round 2: zoom, RX progress, START TX, options, sorting, map ---------- */
 
 /* The RTTY waterfall's pills, same look (rtty.css keeps its own class because
    rtty.js selects on it). */
-.wspr-zoom-group { margin-left: 8px; display: inline-flex; gap: 4px; }
+.wspr-zoom-group { margin-left: var(--s3); display: inline-flex; gap: var(--s2); }
+@media (max-width: 671px) { .wspr-zoom-group { gap: 0; } }
 .wspr-zoom-pill {
-  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
-  background: var(--panel2); color: var(--muted); font: inherit; font-size: 10px;
+  border: 1px solid var(--line); border-radius: var(--r-full); padding: var(--s1) var(--s3);
+  background: var(--panel2); color: var(--muted); font: inherit; font-size: var(--fs-xs);
   font-weight: 700; letter-spacing: .03em; cursor: pointer;
 }
 .wspr-zoom-pill:hover { border-color: var(--muted); color: var(--text); }
-.wspr-zoom-pill.active { border-color: var(--cyan); background: #123430; color: var(--cyan); }
+.wspr-zoom-pill.active { border-color: var(--cyan); background: var(--accent-bg); color: var(--cyan); }
 
 /* RX carries its own progress as a fill behind the label: green while the
    two-minute cycle records, amber through the decoder's passes, grey for a
    cycle that will be skipped (own transmission, dial moved). */
-.wspr-controls button.rx-toggle { --rx-fill: 0%; --rx-fill-color: #2f8a5c; position: relative; min-width: 64px;
+.wspr-controls button.rx-toggle { --rx-fill: 0%; --rx-fill-color: var(--green-solid); position: relative; min-width: 64px;
   background-image: linear-gradient(90deg, var(--rx-fill-color) var(--rx-fill), transparent var(--rx-fill)); }
-.wspr-controls button.rx-toggle.rx-decoding { --rx-fill-color: #9a6c1c; }
-.wspr-controls button.rx-toggle.rx-skipped { --rx-fill-color: #56625e; }
-.wspr-controls button.rx-toggle.running { color: #eafff2; }
+.wspr-controls button.rx-toggle.rx-decoding { --rx-fill-color: var(--amber-solid); }
+.wspr-controls button.rx-toggle.rx-skipped { --rx-fill-color: var(--line2); }
+.wspr-controls button.rx-toggle.running { color: var(--text); }
 #rxState.rx-recording { color: var(--green); }
 #rxState.rx-decoding { color: var(--amber); }
 #rxState.rx-skipped { color: var(--muted); }
@@ -369,8 +364,8 @@
 /* START TX looks like RX: outlined while stopped, green while the beacon runs,
    red only while the radio is actually keyed -- red stays "transmitting now",
    like the frame around the page. */
-.wspr-controls button.start-tx.armed { border-color: var(--green); color: var(--green); background: #0c2018; }
-.wspr-controls button.start-tx.keyed { border-color: var(--red); color: var(--red); background: #2a0f13; }
+.wspr-controls button.start-tx.armed { border-color: var(--green); color: var(--green); background: var(--accent-bg); }
+.wspr-controls button.start-tx.keyed { border-color: var(--red); color: var(--red); background: var(--red-bg); }
 
 /* Receive options: the description belongs right after its checkbox. The
    general three-column settings row stretches the checkbox column, which threw
@@ -381,36 +376,36 @@
 .rx-table th[data-sort] { cursor: pointer; user-select: none; }
 .rx-table th[data-sort]:hover { color: var(--text); }
 .rx-table th.sorted { color: var(--cyan); }
-.rx-table th.sorted::after { content: " ▼"; font-size: 9px; }
+.rx-table th.sorted::after { content: " ▼"; font-size: var(--fs-xs); }
 .rx-table th.sorted.asc::after { content: " ▲"; }
-.rx-map-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; margin-left: 10px; font-size: 11px; color: var(--muted); }
-.rx-map-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.rx-map-legend { display: inline-flex; flex-wrap: wrap; gap: var(--s2) var(--s3); margin-left: var(--s4); font-size: var(--fs-xs); color: var(--muted); }
+.rx-map-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: var(--s2); vertical-align: middle; }
 
 /* ---- RX SPOTS in the DXC window's manner ---------------------------------- */
-.rx-table tbody tr:nth-child(2n) td { background: #0a100b; }
-.rx-table tbody tr:hover td { background: #142619; }
+.rx-table tbody tr:nth-child(2n) td { background: var(--sunken); }
+.rx-table tbody tr:hover td { background: var(--green-bg); }
 .rx-table td.c-snr { min-width: 11ch; }
-.rx-table .db-meter { display: inline-block; min-width: 6ch; margin-right: 4px; text-align: right; letter-spacing: -0.5px; }
+.rx-table .db-meter { display: inline-block; min-width: 6ch; margin-right: var(--s2); text-align: right; letter-spacing: -0.5px; }
 .rx-table .db-value { display: inline-block; min-width: 3ch; text-align: right; }
 .rx-table td.c-km { min-width: 9ch; }
-.rx-table .dir-arrow { display: inline-block; margin-left: 4px; transform-origin: 50% 50%; color: #d8ffd8;
+.rx-table .dir-arrow { display: inline-block; margin-left: var(--s2); transform-origin: 50% 50%; color: var(--text);
   font-size: 1.35em; line-height: 1; }
 
 /* ---- TIMETABLE: TX and RX items -------------------------------------------- */
-.tt-mode { margin-left: 3px; font-style: normal; font-size: 8px; font-weight: 800; letter-spacing: .05em; }
+.tt-mode { margin-left: var(--s1); font-style: normal; font-size: var(--fs-xs); font-weight: 800; letter-spacing: .05em; }
 .tt-mode.tx { color: var(--amber); }
 .tt-mode.rx { color: var(--green); }
 .tt-sequence-band.rx b { color: var(--green); }
 .tt-sequence-edit.rx b { color: var(--green); }
-.tt-band-picker.rx .tt-band { border-color: #2f6b57; color: var(--green); }
-.tt-frame.planned-rx { background: #12382a; border-color: var(--green); }
+.tt-band-picker.rx .tt-band { border-color: var(--accent-line); color: var(--green); }
+.tt-frame.planned-rx { background: var(--accent-bg); border-color: var(--green); }
 
 /* COLUMNS and the text size, as in the DXC window. */
-.rx-view-tools { position: relative; display: inline-flex; gap: 4px; }
+.rx-view-tools { position: relative; display: inline-flex; gap: var(--s2); }
 .rx-view-tools button { min-width: 26px; }
 .rx-columns-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 10; display: grid;
-  grid-template-columns: repeat(2, max-content); gap: 4px 14px; padding: 8px 10px; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 14px #000a; font-size: 12px; color: var(--text); }
+  grid-template-columns: repeat(2, max-content); gap: var(--s2) var(--s4); padding: var(--s3) var(--s4); background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-1); font-size: var(--fs-sm); color: var(--text); }
 .rx-columns-menu[hidden] { display: none; }
-.rx-columns-menu label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-.rx-table th small { color: var(--muted); font-weight: 400; font-size: .85em; }
+.rx-columns-menu label { display: flex; gap: var(--s3); align-items: center; white-space: nowrap; }
+.rx-table th small { color: var(--muted); font-weight: 400; font-size: var(--fs-xs); }

@@ -1,113 +1,115 @@
 /* OHF page: only what is OHF's. The page also loads data.css and rtty.css
    (scope, pills, settings grid). docs/ohf-implementace.md §2. */
 
-.ohf-link { display: flex; gap: 10px; padding: 8px 10px; align-items: flex-start; }
-.ohf-link-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
-.ohf-link-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.ohf-link { display: flex; gap: var(--s3); padding: var(--s3) var(--s4); align-items: flex-start; }
+.ohf-link-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.ohf-link-row { display: flex; gap: var(--s3); align-items: flex-end; flex-wrap: wrap; }
 .ohf-link-row .rtty-tx-field input, .ohf-chat-entry .rtty-tx-field input {
-  font: 14px ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase;
-  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px;
+  font: var(--fs-md) var(--font-mono); text-transform: uppercase;
+  background: var(--sunken); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s2) var(--s2);
 }
 .ohf-link-row .rtty-tx-field input { width: 12ch; }
 .ohf-link-actions { align-items: center; }
-.ohf-constellation { flex: none; width: 180px; height: 180px; border: 1px solid var(--line); border-radius: 6px; background: #071311; }
+.ohf-constellation { flex: none; width: 180px; height: 180px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken); }
 /* Three buttons beside the frequency are one too many for a phone. */
-@media (max-width: 560px) { .radio-bar { flex-wrap: wrap; } .radio-bar .trx-control { flex-basis: 40%; } }
-@media (max-width: 640px) { .ohf-link { flex-direction: column; } .ohf-constellation { align-self: center; } }
+@media (max-width: 671px) { .radio-bar { flex-wrap: wrap; } .radio-bar .trx-control { flex-basis: 40%; } }
+@container pane (max-width: 671px) { .ohf-link { flex-direction: column; } .ohf-constellation { align-self: center; } }
 
-.ohf-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; }
-.ohf-stats span { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; background: #0a1715; min-width: 0; }
-.ohf-stats small { font-size: 10px; color: var(--muted); letter-spacing: .06em; }
-.ohf-stats b { font: 600 13px ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ohf-state-connected #ohfState { color: #9fe6a0; }
+.ohf-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--s2); }
+.ohf-stats span { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s1) var(--s2); background: var(--sunken); min-width: 0; }
+.ohf-stats small { font-size: var(--fs-xs); color: var(--muted); letter-spacing: .06em; }
+.ohf-stats b { font: 600 var(--fs-md) var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ohf-state-connected #ohfState { color: var(--green); }
 .ohf-state-connecting #ohfState, .ohf-state-disconnecting #ohfState { color: var(--amber); }
-#ohfTxCheck.ok { color: #9fe6a0; }
+#ohfTxCheck.ok { color: var(--green); }
 #ohfTxCheck.warn { color: var(--amber); }
-.ohf-queue { font-size: 12px; }
+.ohf-queue { font-size: var(--fs-sm); }
 .ohf-txlog {
-  max-height: 96px; overflow-y: auto; border: 1px solid var(--line); border-radius: 5px; background: #071311;
-  font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 3px 6px; color: var(--muted);
+  max-height: 96px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--sunken);
+  font: var(--fs-xs)/1.4 var(--font-mono); padding: var(--s1) var(--s2); color: var(--muted);
 }
-.ohf-txlog .tx { color: #f2a59e; }
-.ohf-txlog .rx { color: #a9d8c9; }
+.ohf-txlog .tx { color: var(--red); }
+.ohf-txlog .rx { color: var(--text); }
 .ohf-txlog .warn { color: var(--amber); }
 
-.ohf-chat { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ohf-chat { padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
 .ohf-chat-log {
-  height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: #071311;
-  font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; padding: 4px 6px;
+  height: 240px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunken);
+  font: var(--fs-sm)/1.45 var(--font-mono); padding: var(--s2) var(--s2);
 }
-.ohf-msg { display: flex; gap: 8px; }
+.ohf-msg { display: flex; gap: var(--s3); }
 .ohf-msg .t { flex: none; width: 6ch; color: var(--muted); }
 .ohf-msg .who { flex: none; color: var(--cyan); cursor: pointer; }
 .ohf-msg .who:hover { text-decoration: underline; }
-.ohf-msg .meta { flex: none; color: var(--muted); font-size: 11px; }
+.ohf-msg .meta { flex: none; color: var(--muted); font-size: var(--fs-xs); }
 .ohf-msg .text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
-.ohf-msg.tx .who, .ohf-msg.tx .text { color: #f2a59e; }
-.ohf-msg.to-me { background: rgba(240, 90, 79, .14); }
+.ohf-msg.tx .who, .ohf-msg.tx .text { color: var(--red); }
+.ohf-msg.to-me { background: var(--red-bg); }
 .ohf-msg.sys .text { color: var(--muted); font-style: italic; }
 .ohf-msg.failed .text { text-decoration: line-through; opacity: .65; }
-.ohf-msg .st { flex: none; font-size: 10px; color: var(--muted); }
-.ohf-chat-entry { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.ohf-msg .st { flex: none; font-size: var(--fs-xs); color: var(--muted); }
+.ohf-chat-entry { display: flex; gap: var(--s3); align-items: flex-end; flex-wrap: wrap; }
 .ohf-chat-entry .rtty-tx-field input#ohfChatTo { width: 11ch; }
 .ohf-chat-text { flex: 1 1 260px; }
 .ohf-chat-text input { width: 100%; box-sizing: border-box; text-transform: none !important; }
-.ohf-check { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); padding-bottom: 6px; }
-.ohf-macros { display: flex; gap: 5px; flex-wrap: wrap; }
-.ohf-macros button { font: 12px ui-monospace, Menlo, Consolas, monospace; padding: 3px 8px; }
+.ohf-check { display: flex; gap: var(--s2); align-items: center; font-size: var(--fs-sm); color: var(--muted); padding-bottom: var(--s3); }
+.ohf-macros { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.ohf-macros button { font: var(--fs-sm) var(--font-mono); padding: var(--s1) var(--s3); }
 
-.ohf-heard-wrap { padding: 8px 10px; overflow-x: auto; }
-.ohf-heard { width: 100%; border-collapse: collapse; font: 12px ui-monospace, Menlo, Consolas, monospace; }
-.ohf-heard th { text-align: left; color: var(--muted); font-weight: 500; font-size: 11px; padding: 2px 6px; border-bottom: 1px solid var(--line); }
-.ohf-heard td { padding: 2px 6px; white-space: nowrap; border-bottom: 1px solid #10221f; }
+.ohf-heard-wrap { padding: var(--s3) var(--s4); overflow-x: auto; }
+.ohf-heard { width: 100%; border-collapse: collapse; font: var(--fs-sm) var(--font-mono); }
+.ohf-heard th { text-align: left; color: var(--muted); font-weight: 500; font-size: var(--fs-xs); padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
+.ohf-heard td { padding: var(--s1) var(--s2); white-space: nowrap; border-bottom: 1px solid var(--line); }
 .ohf-heard tr { cursor: pointer; }
-.ohf-heard tr:hover td { background: #0e211e; }
+.ohf-heard tr:hover td { background: var(--panel); }
 .ohf-heard .call { color: var(--cyan); font-weight: 600; }
-.ohf-empty { margin: 4px 0; font-size: 12px; }
+.ohf-empty { margin: var(--s2) 0; font-size: var(--fs-sm); }
 
-.ohf-files { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
-.ohf-inbox { display: flex; flex-direction: column; gap: 3px; font: 12px ui-monospace, Menlo, Consolas, monospace; }
-.ohf-inbox .item { display: flex; gap: 8px; align-items: center; }
+.ohf-files { padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+.ohf-inbox { display: flex; flex-direction: column; gap: var(--s1); font: var(--fs-sm) var(--font-mono); }
+.ohf-inbox .item { display: flex; gap: var(--s3); align-items: center; }
 .ohf-inbox .bad { color: var(--red); }
 .ohf-inbox progress { width: 120px; }
 
 .ohf-caps-field { grid-column: 1 / -1; }
-.ohf-caps { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; }
-.ohf-caps label { display: flex; gap: 4px; align-items: center; }
+.ohf-caps { display: flex; gap: var(--s3); flex-wrap: wrap; font-size: var(--fs-sm); }
+.ohf-caps label { display: flex; gap: var(--s2); align-items: center; }
 
 /* RAPID QSO: config row, then the callers queue beside the working panel. */
-.ohf-qso { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; }
-.ohf-qso-config { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.ohf-qso { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) var(--s4); }
+.ohf-qso-config { display: flex; gap: var(--s3); align-items: flex-end; flex-wrap: wrap; }
 .ohf-qso-config input, .ohf-qso-config select {
-  font: 14px ui-monospace, Menlo, Consolas, monospace;
-  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px;
+  font: var(--fs-md) var(--font-mono);
+  background: var(--sunken); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s2) var(--s2);
 }
 .ohf-qso-config input#ohfQsoRef { width: 12ch; text-transform: uppercase; }
 .ohf-qso-config input#ohfQsoExch { width: 12ch; }
-.ohf-qso-main { display: flex; gap: 10px; align-items: flex-start; }
+.ohf-qso-main { display: flex; gap: var(--s3); align-items: flex-start; }
 .ohf-qso-queue-wrap { flex: 1 1 55%; min-width: 0; overflow-x: auto; }
 .ohf-qso-queue tbody tr { cursor: pointer; }
 .ohf-qso-queue td:nth-child(4) { white-space: normal; }
-.ohf-qso-side { flex: 1 1 45%; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.ohf-qso-working { font-size: 13px; }
-.ohf-qso-working b { font: 600 15px ui-monospace, Menlo, Consolas, monospace; color: var(--amber); }
-.ohf-qso-buttons { display: flex; gap: 5px; flex-wrap: wrap; }
-.ohf-qso-buttons button { font: 600 12px system-ui, sans-serif; padding: 5px 9px; }
-.ohf-qso-last { font: 11px ui-monospace, Menlo, Consolas, monospace; min-height: 1.4em; overflow-wrap: anywhere; }
-.ohf-qso-log { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
-@media (max-width: 720px) { .ohf-qso-main { flex-direction: column; } .ohf-qso-queue-wrap, .ohf-qso-side { width: 100%; } }
-.ohf-test-field { margin-top: 10px; }
+.ohf-qso-side { flex: 1 1 45%; min-width: 0; display: flex; flex-direction: column; gap: var(--s3); }
+.ohf-qso-working { font-size: var(--fs-md); }
+.ohf-qso-working b { font: 600 var(--fs-md) var(--font-mono); color: var(--amber); }
+.ohf-qso-buttons { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.ohf-qso-buttons button { font: 600 var(--fs-sm) system-ui, sans-serif; padding: var(--s2) var(--s3); }
+.ohf-qso-last { font: var(--fs-xs) var(--font-mono); min-height: 1.4em; overflow-wrap: anywhere; }
+.ohf-qso-log { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; font-size: var(--fs-sm); }
+@container pane (max-width: 671px) { .ohf-qso-main { flex-direction: column; } .ohf-qso-queue-wrap, .ohf-qso-side { width: 100%; } }
+.ohf-test-field { margin-top: var(--s3); }
 
 /* Dial menu: open-hf-2800 bandplan profile, calling presets, free entry. */
-.ohf-bandplan-pick { display: flex; gap: 6px; align-items: center; margin: 0 2px 8px; color: var(--muted); font-size: 11px; }
+.ohf-bandplan-pick { display: flex; gap: var(--s3); align-items: center; margin: 0 var(--s1) var(--s3); color: var(--muted); font-size: var(--fs-xs); }
 .ohf-bandplan-pick select {
-  flex: 1 1 auto; min-width: 0; font: 12px system-ui, sans-serif;
-  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px;
+  flex: 1 1 auto; min-width: 0; font: var(--fs-sm) system-ui, sans-serif;
+  background: var(--sunken); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s1) var(--s2);
 }
 .frequency-preset.narrow strong { color: var(--amber); }
-.ohf-dial-form { display: flex; gap: 6px; align-items: center; margin: 8px 2px 0; color: var(--muted); font-size: 11px; }
+.ohf-dial-form { display: flex; gap: var(--s3); align-items: center; margin: var(--s3) var(--s1) 0; color: var(--muted); font-size: var(--fs-xs); }
 .ohf-dial-form input {
-  width: 11ch; font: 13px ui-monospace, Menlo, Consolas, monospace;
-  background: #071311; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px;
+  width: 11ch; font: var(--fs-md) var(--font-mono);
+  background: var(--sunken); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s1) var(--s2);
 }
 .frequency-menu footer.off-dial { color: var(--red); }
+
+.pult-body .ohf-chat-log { height: max(140px, calc(100cqh - 200px)); }

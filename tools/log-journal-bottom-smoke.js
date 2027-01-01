@@ -296,7 +296,7 @@ const PAGE_SCRIPT = `
       const hb = $("logHint").getBoundingClientRect();
       check("and sits right-aligned on the macro-preview line, under the inputs",
         $("logHint").parentElement.classList.contains("log-msg-line") &&
-          Math.abs(hb.right - (line.right - 10)) < 1.5 &&
+          Math.abs(hb.right - (line.right - parseFloat(getComputedStyle(document.querySelector(".log-msg-line")).paddingRight))) < 1.5 &&
           line.top >= document.querySelector(".log-input-row").getBoundingClientRect().bottom - 0.5,
         JSON.stringify([Math.round(hb.right), Math.round(line.right)]));
       $("logHint").textContent = "";

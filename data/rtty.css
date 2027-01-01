@@ -23,7 +23,7 @@ html.popup-mode .site-topbar { display: none; }
    little space, so SQL comes back (restoring its native <button> display)
    and Reverse gives up the room instead. SNR/AUD1/link state stay hidden,
    unchanged -- only asked about SQL vs Reverse. */
-@media (max-width: 560px) {
+@media (max-width: 671px) {
   #rttySquelch { display: inline-block; }
   #rttyReverse { display: none; }
 }
@@ -33,14 +33,14 @@ html.popup-mode .site-topbar { display: none; }
    3rd switch here too, until item 11 (grilled 2026-08-27, second session)
    moved it into SETTINGS as a <select>. ---- */
 .rtty-toggle-pill {
-  border: 1px solid var(--line); border-radius: 999px; padding: 5px 9px;
+  border: 1px solid var(--line); border-radius: var(--r-full); padding: var(--s2) var(--s3);
   white-space: nowrap; background: var(--panel2); color: var(--text);
-  font: inherit; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+  font: inherit; font-size: var(--fs-sm); font-weight: 700; letter-spacing: .04em;
   cursor: pointer;
 }
 .rtty-toggle-pill:hover { border-color: var(--muted); }
 .rtty-toggle-pill.active {
-  border-color: var(--amber); background: #4a3410; color: var(--amber);
+  border-color: var(--amber); background: var(--amber-bg); color: var(--amber);
 }
 /* Item 16: shows the configured level, highlighted whenever squelch is
    engaged (threshold above 0 -- the normal state). Replaces the old live
@@ -77,7 +77,7 @@ html.popup-mode .site-topbar { display: none; }
 .rtty-live-spectrum {
   /* Item 14: +50% (was 54px) -- a line trace (item 4) reads worse short than
      the bar chart it replaced. */
-  position: relative; height: 81px; margin-bottom: 2px;
+  position: relative; height: 81px; margin-bottom: var(--s1);
   background: var(--panel2); border: 1px solid var(--line); border-bottom: none;
 }
 /* Item 2, grilled 2026-08-28: click-to-tune now also fires here, not just on
@@ -111,14 +111,14 @@ body.radio-transmitting .rtty-scope::after {
 /* ---- Waterfall zoom pills (item 15): sit in the <summary> row, to the right
    of #spectrumSummary (which already claims the row's free space via
    .summary-status's own margin-left:auto in data.css). ---- */
-.rtty-zoom-group { margin-left: 8px; display: inline-flex; gap: 4px; }
+.rtty-zoom-group { margin-left: var(--s3); display: inline-flex; gap: var(--s2); }
 .rtty-zoom-pill {
-  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
-  background: var(--panel2); color: var(--muted); font: inherit; font-size: 10px;
+  border: 1px solid var(--line); border-radius: var(--r-full); padding: var(--s1) var(--s3);
+  background: var(--panel2); color: var(--muted); font: inherit; font-size: var(--fs-xs);
   font-weight: 700; letter-spacing: .03em; cursor: pointer;
 }
 .rtty-zoom-pill:hover { border-color: var(--muted); color: var(--text); }
-.rtty-zoom-pill.active { border-color: var(--cyan); background: #123430; color: var(--cyan); }
+.rtty-zoom-pill.active { border-color: var(--cyan); background: var(--accent-bg); color: var(--cyan); }
 
 /* ---- RX log CLEAR pill: same look as the zoom pills above (duplicated
    rather than sharing .rtty-zoom-pill -- that class is also rtty.js's own
@@ -130,20 +130,20 @@ body.radio-transmitting .rtty-scope::after {
    .rtty-zoom-group (no active/toggle state, just a one-shot action), hence
    its own margin here instead of that group's gap. ---- */
 .rtty-clear-pill {
-  margin-left: 8px;
-  border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
-  background: var(--panel2); color: var(--muted); font: inherit; font-size: 10px;
+  margin-left: var(--s3);
+  border: 1px solid var(--line); border-radius: var(--r-full); padding: var(--s1) var(--s3);
+  background: var(--panel2); color: var(--muted); font: inherit; font-size: var(--fs-xs);
   font-weight: 700; letter-spacing: .03em; cursor: pointer;
 }
 .rtty-clear-pill:hover { border-color: var(--muted); color: var(--text); }
 /* CLEAN: a toggle in CLEAR's shape, lit like an active zoom pill when on. */
-.rtty-clean-pill.active { border-color: var(--cyan); background: #123430; color: var(--cyan); }
+.rtty-clean-pill.active { border-color: var(--cyan); background: var(--accent-bg); color: var(--cyan); }
 
 /* ---- RX log: append-only, click-to-tune-QRPlog tokens (kap.5), same
    "scrolling log" shape as data.html's #binTransferLog. ---- */
 .rtty-rx-log {
-  height: 220px; overflow-y: auto; padding: 0 10px 8px; background: var(--panel2);
-  font: 13px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  height: 220px; overflow-y: auto; padding: 0 var(--s4) var(--s3); background: var(--sunken);
+  font: var(--fs-md)/1.55 var(--font-mono);
   color: var(--text);
 }
 /* §21: the two-column tape rtty-rxlog.js lays out -- DEC 1 | DEC 2, one row
@@ -153,15 +153,15 @@ body.radio-transmitting .rtty-scope::after {
    they join into one line. Kept identical to log.css's palette rules. */
 .rtty-tape-head {
   position: sticky; top: 0; z-index: 1;
-  display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px;
-  padding: 5px 0 3px; margin-bottom: 4px; background: var(--panel2);
+  display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s4);
+  padding: var(--s2) 0 var(--s1); margin-bottom: var(--s2); background: var(--sunken);
   border-bottom: 1px solid var(--line);
-  font: 700 10px/1.2 system-ui, sans-serif; letter-spacing: .08em; color: var(--muted);
+  font: 700 var(--fs-xs)/1.2 system-ui, sans-serif; letter-spacing: .08em; color: var(--muted);
 }
 .rtty-tape-head span { cursor: help; }
-.rtty-tape-empty { color: var(--muted); padding-top: 8px; }
+.rtty-tape-empty { color: var(--muted); padding-top: var(--s3); }
 .rtty-tape-row {
-  display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px;
+  display: grid; grid-template-columns: 1fr 1fr; column-gap: var(--s4);
   background: linear-gradient(var(--line), var(--line)) 50% 0 / 1px 100% no-repeat;
 }
 .rtty-tape-cell { min-width: 0; white-space: pre-wrap; word-break: break-all; }
@@ -174,7 +174,7 @@ body.radio-transmitting .rtty-scope::after {
 .rtty-tape-only2 .rtty-tape-row { grid-template-columns: 1fr; background: none; }
 .rtty-tape-only2 .rtty-tape-row:not(.rtty-tape-probe) .rtty-tape-s1 { display: none; }
 /* empty rows skipped for a pause: one thin rule instead of blank lines */
-.rtty-tape-gap { border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 4px; }
+.rtty-tape-gap { border-top: 1px dashed var(--line); margin-top: var(--s2); padding-top: var(--s2); }
 /* only there to measure how many characters fit a column */
 .rtty-tape-probe { visibility: hidden; height: 0; overflow: hidden; }
 /* The tape always ends in one empty row -- a line plus room for a pause rule
@@ -187,9 +187,9 @@ body.radio-transmitting .rtty-scope::after {
 .rtty-tape-aiming .rtty-tape-head { box-shadow: inset 0 1px 0 var(--amber); }
 /* a slot the two columns disagree on -- faint, so the text colour (signal
    strength) still reads through */
-.rtty-diff { background: rgba(240, 180, 40, .17); border-radius: 2px; }
+.rtty-diff { background: var(--amber-bg); border-radius: 2px; }
 .rtty-tok {
-  cursor: pointer; border-radius: 3px;
+  cursor: pointer; border-radius: var(--r-sm);
 }
 /* Hover marks the word and changes nothing else (operator, 2026-09-08). It used
    to repaint the token cyan and light its background too, which fought the one
@@ -234,18 +234,18 @@ body.radio-transmitting .rtty-scope::after {
 .rtty-tx-echo-failed { text-decoration: line-through; opacity: .65; }
 
 /* ---- TX composer ---- */
-.rtty-tx-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-.rtty-tx-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.rtty-tx-body { padding: var(--s3) var(--s4); display: flex; flex-direction: column; gap: var(--s3); }
+.rtty-tx-field { display: flex; flex-direction: column; gap: var(--s1); font-size: var(--fs-sm); color: var(--muted); }
 .rtty-tx-field textarea {
-  resize: vertical; padding: 8px 9px; border: 1px solid var(--line); border-radius: 4px;
-  background: var(--panel2); color: var(--text); font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
+  resize: vertical; padding: var(--s3) var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--panel2); color: var(--text); font: var(--fs-md)/1.4 var(--font-mono);
   text-transform: uppercase;
 }
-.rtty-tx-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rtty-tx-actions { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 /* SEND button and the RF-safety checkbox are gone (item 7, grilled 2026-08-27
    second session -- Enter sends, like js8call); ABORT is the only button left. */
 .rtty-tx-actions button.secondary {
-  background: #16211f; border: 1px solid var(--line); border-radius: 6px; padding: 8px 18px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s3) var(--s5);
   color: var(--text); cursor: pointer;
 }
 .rtty-tx-actions button:disabled { opacity: .45; cursor: not-allowed; }
@@ -333,55 +333,55 @@ body.radio-transmitting .rtty-scope::after {
    rows read consistently with the rest of the page rather than introducing
    a 2nd, unrelated accent colour. */
 .trxnet-devices {
-  margin-top: 10px;
+  margin-top: var(--s3);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #0f1312;
+  border-radius: var(--r-md);
+  background: var(--sunken);
   overflow: hidden;
 }
 .trxnet-devices-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  font-size: var(--fs-md);
   color: var(--muted);
   border-bottom: 1px solid var(--line);
 }
 .trxnet-devices-live {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 1px 6px;
-  border-radius: 6px;
+  padding: 1px var(--s2);
+  border-radius: var(--r-md);
   color: var(--muted);
   border: 1px solid var(--line);
 }
-.trxnet-peers-body { padding: 4px 0; }
+.trxnet-peers-body { padding: var(--s2) 0; }
 .trxnet-peers-empty {
   display: block;
-  padding: 10px 12px;
+  padding: var(--s3) var(--s4);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .trxnet-peer {
   display: grid;
   grid-template-columns: 1fr auto auto;
-  gap: 12px;
+  gap: var(--s4);
   align-items: center;
-  padding: 6px 12px;
-  font-size: 13px;
+  padding: var(--s3) var(--s4);
+  font-size: var(--fs-md);
   border-left: 3px solid transparent;
 }
 .trxnet-peer + .trxnet-peer { border-top: 1px solid rgba(59, 69, 65, 0.5); }
 .trxnet-peer-name {
-  font-family: monospace;
+  font-family: var(--font-mono);
   color: var(--text);
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--s3);
 }
-.trxnet-peer-ip { font-family: monospace; color: var(--muted); }
+.trxnet-peer-ip { font-family: var(--font-mono); color: var(--muted); }
 .trxnet-peer-age {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -391,14 +391,14 @@ body.radio-transmitting .rtty-scope::after {
 .trxnet-peer-prio { border-left-color: var(--cyan); }
 .trxnet-peer-prio .trxnet-peer-name { color: var(--cyan); }
 .trxnet-prio-badge {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-family: inherit;
   letter-spacing: 0.06em;
-  padding: 1px 6px;
-  border-radius: 6px;
-  color: #eaf6ee;
-  background: rgba(0, 136, 0, 0.35);
-  border: 1px solid #507163;
+  padding: 1px var(--s2);
+  border-radius: var(--r-md);
+  color: var(--text);
+  background: var(--green-bg);
+  border: 1px solid var(--line2);
 }
 .trxnet-peer-self {
   border-left-color: var(--muted);
@@ -417,3 +417,6 @@ body.radio-transmitting .rtty-scope::after {
 .trxnet-peer-pick:hover,
 .trxnet-peer-pick:focus-visible { background: rgba(255, 255, 255, 0.06); }
 .trxnet-peer-pick.trxnet-peer-prio { border-left-color: var(--cyan); }
+
+/* In the pult the received text takes the height of its block. */
+.pult-body .rtty-rx-log { height: max(160px, calc(100cqh - 39px)); }

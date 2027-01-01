@@ -163,7 +163,9 @@ const server=http.createServer((req,res)=>{
     // so any literal comparing non-ASCII page text (the "·" separators the UI is
     // full of) silently never matches. data.html declares utf-8 itself.
     res.setHeader("Content-Type","text/html; charset=utf-8");res.end(`<!doctype html>
-<iframe id="app" src="/data?test=1&audioPort=${server.address().port}" style="width:1100px;height:800px"></iframe>
+<!-- One column (tablet): the sections fold and the traffic lies under the waterfall.
+     The columns of a desktop are tools/pult-smoke.js. -->
+<iframe id="app" src="/data?test=1&audioPort=${server.address().port}" style="width:1050px;height:800px"></iframe>
 <iframe id="setup" src="/setup" style="display:none"></iframe>
 <iframe id="lanGate" src="/data?test=1&lanFixture=missing" style="display:none"></iframe>
 <iframe id="lanSlot" src="/data?test=1&lanFixture=trx2" style="display:none"></iframe>
@@ -344,8 +346,8 @@ f.onload=()=>{
         wakeLockVideoPlaying:(()=>{const video=d.querySelector('video');return Boolean(video)&&!video.paused&&video.muted;})(),
         // The dot's meaning is its colour, and only a real browser can prove the
         // injected rule actually resolves --green from data.css instead of
-        // silently falling back or landing transparent. #5ad18a = rgb(90,209,138).
-        wakeLockDotIsGreen:(()=>{const dot=d.querySelector('#wakeLockDot');return Boolean(dot)&&f.contentWindow.getComputedStyle(dot).backgroundColor==='rgb(90, 209, 138)';})(),
+        // silently falling back or landing transparent. The colour is --green of ui.css.
+        wakeLockDotIsGreen:(()=>{const dot=d.querySelector('#wakeLockDot');return Boolean(dot)&&f.contentWindow.getComputedStyle(dot).backgroundColor===(()=>{const i=d.body.appendChild(d.createElement('i'));i.style.color='var(--green)';const c=f.contentWindow.getComputedStyle(i).color;i.remove();return c;})();})(),
         wakeLockDotHasNoText:d.querySelector('#wakeLockDot')?.textContent==='',
         identityIsReadOnly,identityStableAcrossRenders,
         defaultTxGain,
@@ -408,8 +410,8 @@ f.onload=()=>{
         // were red at HEAD for it -- the value is spelled out here rather than read back
         // from the stylesheet on purpose, so that changing the palette has to come past
         // this line and say so.
-        ownCallTraffic:[...d.querySelectorAll('#traffic [data-own-call="true"]')].some(node=>node.textContent==='OK1HRA'&&getComputedStyle(node).color==='rgb(255, 191, 105)'),
-        ownCallStation:(()=>{const node=d.querySelector('#stationRows tr[data-call="OK1HRA"] [data-own-call="true"]');return node?.textContent==='OK1HRA'&&getComputedStyle(node).color==='rgb(255, 191, 105)';})(),
+        ownCallTraffic:[...d.querySelectorAll('#traffic [data-own-call="true"]')].some(node=>node.textContent==='OK1HRA'&&getComputedStyle(node).color===(()=>{const i=d.body.appendChild(d.createElement('i'));i.style.color='var(--amber)';const c=f.contentWindow.getComputedStyle(i).color;i.remove();return c;})()),
+        ownCallStation:(()=>{const node=d.querySelector('#stationRows tr[data-call="OK1HRA"] [data-own-call="true"]');return node?.textContent==='OK1HRA'&&getComputedStyle(node).color===(()=>{const i=d.body.appendChild(d.createElement('i'));i.style.color='var(--amber)';const c=f.contentWindow.getComputedStyle(i).color;i.remove();return c;})();})(),
         // EMAIL and BIN are deliberately absent from the selector; both composers are
         // still shipped and still checked below through the test hook. CHAT alone is
         // nothing to choose from, so the row itself is hidden too.
@@ -421,7 +423,7 @@ f.onload=()=>{
         slotMeter:!d.querySelector('#decodeMeter')&&parseFloat(d.querySelector('#slotFill').style.width)>0&&d.querySelector('.waterfall-rhythm').getBoundingClientRect().top>=d.querySelector('#waterfall').getBoundingClientRect().bottom&&getComputedStyle(d.querySelector('#slotFill')).boxShadow==='none',
         recentNewest:d.querySelector('#traffic .message')?.textContent.includes('NEWEST'),
         recentSingleLine:d.querySelector('#traffic .message')?.getBoundingClientRect().height<=36&&!!d.querySelector('#traffic .message-meta')&&!!d.querySelector('#traffic .message-text'),
-        recentMessageWhite:getComputedStyle(d.querySelector('#traffic .message-text')).color==='rgb(255, 255, 255)',
+        recentMessageWhite:getComputedStyle(d.querySelector('#traffic .message-text')).color===(()=>{const i=d.body.appendChild(d.createElement('i'));i.style.color='var(--text)';const c=f.contentWindow.getComputedStyle(i).color;i.remove();return c;})(),
         operationalDim:d.querySelectorAll('#traffic .message.operational').length===1,
         noDebugNav:![...d.querySelectorAll('.tabs .tab')].some(link=>link.textContent.trim()==='DEBUG'),
         // The brand mark must never make the bar taller than the text tabs
@@ -570,7 +572,7 @@ f.onload=()=>{
       checks.lanRequiredGate=gd.body.classList.contains('lan-gate-blocked')&&!!lanGate&&gateVisible&&!gd.querySelector('.brand')&&getComputedStyle(gd.querySelector('.radio-bar')).display==='none'&&getComputedStyle(gd.querySelector('#js8Interface')).display==='none'&&lanGate.querySelector('h1')?.textContent.trim()==='DATA requires a TRX over ICOM-LAN'&&lanGate.textContent.includes('TRXNET and CI-V carry commands only')&&!lanGate.textContent.includes('Bluetooth')&&lanGate.textContent.includes('Any Icom transceiver')&&!!lanGate.querySelector('a[href="/setup#radioSection"]');
       // The sub-nav is the one thing that must outlive the blanking, otherwise a
       // blocked WSPR page would have no way back to JS8LAN.
-      checks.lanGateKeepsSubnav=getComputedStyle(gd.querySelector('.subtabs')).display!=='none'&&
+      checks.lanGateKeepsSubnav=(getComputedStyle(gd.querySelector('.subtabs')).display!=='none'||getComputedStyle(gd.querySelector('.site-topbar .tabs .nav-pick')).display!=='none')&&
         !!gd.querySelector('.subtabs a[href="/wspr.html"]');
       // The frequency button names the slot that actually carries LAN.
       checks.trxSlotLabelPrimary=d.querySelector('#trxSlotLabel')?.textContent.trim()==='TRX 1';

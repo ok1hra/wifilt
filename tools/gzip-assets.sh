@@ -36,6 +36,11 @@ with open(path, "r+b") as handle:
 PYEOF
 }
 
+# Style sheets lose their comments here (tools/minify-css.js): they are half of
+# a sheet, and nobody reads them on the device. The source stays as it is.
+CSS_TMP="$(mktemp -d)"
+trap 'rm -rf "$CSS_TMP"' EXIT
+
 echo "==> Generating gzip web assets in ${DATA_DIR}"
 
 find "$DATA_DIR" -type f \
@@ -55,6 +60,10 @@ find "$DATA_DIR" -type f \
         exit 1
       fi
       input="${file}.min"
+    fi
+    if [[ "$file" == *.css ]]; then
+      input="${CSS_TMP}/$(basename "$file")"
+      node "${ROOT_DIR}/tools/minify-css.js" "$file" "$input"
     fi
     rm -f "${file}.gz"
     7z a -tgzip -mx=9 -mfb=258 -mpass=15 "${file}.gz" "$input" >/dev/null

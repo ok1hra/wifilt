@@ -258,7 +258,7 @@ refuse_addon_build "$FIRMWARE_BIN" "box firmware"
 [[ "$HAVE_M5ATOM" -eq 1 ]] && refuse_addon_build "$FIRMWARE_BIN_M5ATOM" "M5Atom firmware"
 
 # A Pages release must always contain the complete DATA/JS8 runtime.
-for asset in data.html data.css data.js dxcc.js js8-adapter.js js8-aud1.js \
+for asset in ui.css data.html data.css data.js pult.js dxcc.js js8-adapter.js js8-aud1.js \
   js8-audio.js js8-brotli.js js8-brotli.wasm js8-core.js js8-core.wasm \
   js8-decoder.js js8-decoder.wasm js8-jsc.bin js8-presets.js js8-protocol.js \
   js8-settings.js js8-timebase.js js8-tx.js js8-worker-runtime.js js8-worker.js \

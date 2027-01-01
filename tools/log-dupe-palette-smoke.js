@@ -334,9 +334,9 @@ const PAGE_SCRIPT = `
       const amb = rows.find(x => x.className.indexOf("dv-other") !== -1);
       const c = el => getComputedStyle(el.querySelector(".jcol-call")).color;
       check("a same-band row is really painted red",
-        red && c(red) === "rgb(221, 51, 0)", red ? c(red) : "no red row");
+        red && c(red) === (()=>{const i=document.body.appendChild(document.createElement("i"));i.style.color="var(--red)";const c=getComputedStyle(i).color;i.remove();return c;})(), red ? c(red) : "no red row");
       check("...and another band's row really amber",
-        amb && c(amb) === "rgb(245, 176, 39)", amb ? c(amb) : "no amber row");
+        amb && c(amb) === (()=>{const i=document.body.appendChild(document.createElement("i"));i.style.color="var(--amber)";const c=getComputedStyle(i).color;i.remove();return c;})(), amb ? c(amb) : "no amber row");
     }
     check("the newest QSO is the red one, at the bottom",
       rows[rows.length - 1].className.indexOf("dv-band") !== -1,

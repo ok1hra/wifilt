@@ -55,19 +55,19 @@
   const CAL_FIRST_TX_ID = 1000000;
 
   const CSS = ""
-    + ".cal-field{grid-column:1 / -1;border:1px solid #674a30;padding:8px;display:grid;gap:6px}"
+    + ".cal-field{grid-column:1 / -1;border:1px solid var(--amber-line);padding:var(--s3);display:grid;gap:var(--s3)}"
     + ".cal-field[hidden]{display:none}"
     + ".cal-field p{margin:0}"
-    + ".cal-field b{color:#fff}"
-    + ".cal-intro,.cal-target{color:#8ba59d;font-size:12px;line-height:1.5}"
-    + ".cal-live{font-family:ui-monospace,monospace;font-size:12px;color:#e0a020}"
-    + ".cal-result{font-size:12px;color:#9fd39f;line-height:1.5}"
-    + ".cal-error{font-size:12px;color:#e06c5a;line-height:1.5}"
+    + ".cal-field b{color:var(--text)}"
+    + ".cal-intro,.cal-target{color:var(--muted);font-size:var(--fs-sm);line-height:1.5}"
+    + ".cal-live{font-family:var(--font-mono);font-size:var(--fs-sm);color:var(--amber)}"
+    + ".cal-result{font-size:var(--fs-sm);color:var(--green);line-height:1.5}"
+    + ".cal-error{font-size:var(--fs-sm);color:var(--red);line-height:1.5}"
     + ".cal-field button{cursor:pointer}"
     // The same rule as the plan panel and as the rest of the interface: a button that
     // cannot be pressed must not look like one that can.
-    + ".cal-field button:disabled{opacity:.4;cursor:not-allowed;color:#61746f;"
-    + "border-color:#2a453e}";
+    + ".cal-field button:disabled{opacity:.4;cursor:not-allowed;color:var(--dim);"
+    + "border-color:var(--line)}";
 
   const MARKUP = ""
     + '<b>Automatic TX gain</b>'

@@ -113,13 +113,13 @@
 
   var style = document.createElement('style');
   style.textContent =
-    '.vpn-summary-state{margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.03em}' +
-    '.vpn-summary-state.on{color:var(--accent,#0a0)}.vpn-summary-state.bad{color:#c62828}' +
-    '.vpn-peers{width:100%;border-collapse:collapse;font-size:.85rem;margin:.25rem 0}' +
+    '.vpn-summary-state{margin-left:8px;font-size:var(--fs-xs);font-weight:700;letter-spacing:.03em}' +
+    '.vpn-summary-state.on{color:var(--accent,#0a0)}.vpn-summary-state.bad{color:var(--red)}' +
+    '.vpn-peers{width:100%;border-collapse:collapse;font-size:var(--fs-md);margin:.25rem 0}' +
     '.vpn-peers td{padding:.15rem .4rem;border-bottom:1px solid rgba(127,127,127,.2);font-variant-numeric:tabular-nums}' +
-    '.vpn-qr{margin:.5rem 0;background:#fff;padding:8px;display:inline-block}' +
+    '.vpn-qr{margin:.5rem 0;background:var(--panel2);padding:var(--s3);display:inline-block}' +
     '.vpn-advanced{margin:.5rem 0}.vpn-advanced summary{cursor:pointer;opacity:.8}' +
-    '@media (prefers-color-scheme: dark){.vpn-summary-state.bad{color:#ff6b6b}}';
+    '@media (prefers-color-scheme: dark){.vpn-summary-state.bad{color:var(--red)}}';
   document.head.appendChild(style);
   section.hidden = false;
 
@@ -531,14 +531,14 @@
     return '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>WIFILT remote access — ' + e(desc || 'station') + '</title><style>' +
-      'body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#1f2b24;background:#fff}' +
-      'h1{font-size:1.5em;margin:.2em 0}h2{font-size:1.15em;margin:1.6em 0 .4em;border-bottom:2px solid #0e6d53;padding-bottom:.15em}' +
-      'table{border-collapse:collapse;width:100%;margin:.4em 0}th,td{text-align:left;padding:.3em .5em;border-bottom:1px solid #d8d0c2;vertical-align:top}' +
-      'th{width:11em;font-weight:600;color:#3d4a43}.m,code,pre{font-family:ui-monospace,Consolas,"Liberation Mono",monospace}' +
-      '.m{word-break:break-all}pre{background:#f2efe8;border:1px solid #d8d0c2;padding:.6em .8em;overflow-x:auto;white-space:pre-wrap;word-break:break-all;font-size:13px}' +
-      '.warn{background:#fff4e0;border:1px solid #e3a33a;padding:.6em .8em;border-radius:6px}' +
-      '.code{font-size:1.25em;font-weight:700;letter-spacing:.03em}.qr{float:right;margin:0 0 8px 16px;text-align:center;font-size:12px;color:#66756d}' +
-      '.qr img{display:block;width:180px;height:180px;image-rendering:pixelated}ol li{margin:.25em 0}small{color:#66756d}' +
+      'body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:860px;margin:var(--s6) auto;padding:0 var(--s5);color:var(--text);background:var(--panel2)}' +
+      'h1{font-size:1.5em;margin:.2em 0}h2{font-size:1.15em;margin:1.6em 0 .4em;border-bottom:2px solid var(--accent-line);padding-bottom:.15em}' +
+      'table{border-collapse:collapse;width:100%;margin:.4em 0}th,td{text-align:left;padding:.3em .5em;border-bottom:1px solid var(--line);vertical-align:top}' +
+      'th{width:11em;font-weight:600;color:var(--dim)}.m,code,pre{font-family:var(--font-mono)"Liberation Mono",monospace}' +
+      '.m{word-break:break-all}pre{background:var(--panel2);border:1px solid var(--line);padding:.6em .8em;overflow-x:auto;white-space:pre-wrap;word-break:break-all;font-size:var(--fs-md)}' +
+      '.warn{background:var(--panel2);border:1px solid var(--amber);padding:.6em .8em;border-radius:var(--r-md)}' +
+      '.code{font-size:1.25em;font-weight:700;letter-spacing:.03em}.qr{float:right;margin:0 0 var(--s3) var(--s5);text-align:center;font-size:var(--fs-sm);color:var(--dim)}' +
+      '.qr img{display:block;width:180px;height:180px;image-rendering:pixelated}ol li{margin:.25em 0}small{color:var(--dim)}' +
       '@media print{body{margin:0}a{color:inherit}}' +
       '</style></head><body>' +
       '<h1>WIFILT remote access</h1>' +
