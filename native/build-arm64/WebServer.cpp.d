@@ -5,7 +5,7 @@ build-arm64/WebServer.cpp.o: net/WebServer.cpp net/WebServer.h \
  arduino/Printable.h arduino/Print.h arduino/Stream.h arduino/IPAddress.h \
  arduino/WString.h arduino/Printable.h fs/FS.h net/WiFi.h net/Client.h \
  arduino/Print.h arduino/Stream.h arduino/IPAddress.h net/Server.h \
- net/socket_compat.h
+ net/socket_compat.h net/access_token.h
 net/WebServer.h:
 arduino/Arduino.h:
 arduino/esp32-hal.h:
@@ -30,3 +30,4 @@ arduino/Stream.h:
 arduino/IPAddress.h:
 net/Server.h:
 net/socket_compat.h:
+net/access_token.h:

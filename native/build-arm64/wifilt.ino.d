@@ -17,9 +17,10 @@ build-arm64/wifilt.ino.o: ../wifilt.ino arduino/Arduino.h \
  ../unattended_guard.h ../unattended_events.h ../aud1_ws_parser.h \
  ../js8_session.h ../rtty_stream.h ../jtty_stream.h ../rkey_net.h \
  ../rkey_server.h ../rkey_proto.h ../web_pacer.h ../watch_hub.h \
- ../swr_sweep.h ../trx_power.h ../screen_dim.h ../addon_hooks.h \
- platform/update.h ../host_status.h platform/vpn.h platform/vpn_code.h \
- platform/voacap.h ../icom_lan_discovery.h
+ ../swr_sweep.h ../trx_power.h ../screen_dim.h ../tx_timeout.h \
+ ../addon_hooks.h platform/update.h ../host_status.h platform/vpn.h \
+ platform/vpn_code.h platform/voacap.h ../icom_lan_discovery.h \
+ ../native/net/access_token.h
 arduino/Arduino.h:
 arduino/esp32-hal.h:
 arduino/esp32-hal-log.h:
@@ -85,6 +86,7 @@ platform/freertos/task.h:
 ../swr_sweep.h:
 ../trx_power.h:
 ../screen_dim.h:
+../tx_timeout.h:
 ../addon_hooks.h:
 platform/update.h:
 ../host_status.h:
@@ -92,3 +94,4 @@ platform/vpn.h:
 platform/vpn_code.h:
 platform/voacap.h:
 ../icom_lan_discovery.h:
+../native/net/access_token.h:
