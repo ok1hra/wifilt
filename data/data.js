@@ -7602,7 +7602,12 @@ function encodeForRecipe(recipe,item){
   // grid rides along because an addressee that needs the compound pair puts our callsign
   // and locator in the first of the two frames; for a plain directed frame it is unused.
   activeEncoder.setToneOffset(tone).configure({myCall:js8.myCall,toCall:recipe.to,grid:js8.grid,mode:selectedMode(),clockCorrectionMs:js8.clockCorrectionMs});
-  driveEncoder(activeEncoder.encode(recipe.text),error=>failOutgoing(item,error));
+  // encode() throws straight away when a callsign does not fit a JS8 frame. Not
+  // caught, the row said "queued" for ever.
+  let prepared;
+  try { prepared=activeEncoder.encode(recipe.text); }
+  catch(error){ failOutgoing(item,error); return; }
+  driveEncoder(prepared,error=>failOutgoing(item,error));
 }
 
 // First attempt: a new row in the feed.
@@ -9129,8 +9134,11 @@ async function init() {
   if(window.TxPledge)TxPledge.install(()=>revealSetting(dom.txSafety));
   if(!await acquireJs8Session())return;
   populateModes(); loadTxModule();
-  await syncStationIdentity();
+  // The profile first: it carries a copy of the callsign from whenever it was
+  // saved. The other way round that copy went over the identity just read, and
+  // for up to a minute after a change in SETUP the page sent the old callsign.
   await adoptStationProfile();
+  await syncStationIdentity();
   if(!hasSeenTrxHelp())openTrxHelp("first");
   for (const details of document.querySelectorAll("details[data-section]"))
     if (Object.prototype.hasOwnProperty.call(settings.ui.disclosures,details.dataset.section)) details.open=settings.ui.disclosures[details.dataset.section];

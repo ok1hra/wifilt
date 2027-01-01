@@ -452,7 +452,7 @@
   function packDirectedHeader(fromCall, toCall, command = 31, number = 0) {
     const from = packCallsign(fromCall);
     const to = packCallsign(toCall);
-    if (!from || !to) throw new Error("reply requires two packable base callsigns");
+    if (!from || !to) throw new Error("this callsign does not fit a JS8 message (reply requires two packable base callsigns)");
     let value = BigInt(FRAME.DIRECTED);
     value = (value << 28n) | BigInt(from.value);
     value = (value << 28n) | BigInt(to.value);

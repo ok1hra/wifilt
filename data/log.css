@@ -2744,3 +2744,10 @@ body {
   .mx-row .mx-input { flex: 1 1 0; min-width: 0; }
   .mx-preview, .mx-serial-note { margin-left: 0; }
 }
+/* A palette squeezed between the top and the on-screen keyboard: the tuning
+   picture gives way, the decoded text is what it is open for. */
+.rtty-panel { container: palette / size; }
+@container palette (max-height: 235px) {
+  .rtty-panel-waterfall { display: none; }
+  .rtty-panel-live { height: 48px; margin-bottom: 0; }
+}

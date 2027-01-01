@@ -102,7 +102,11 @@
       if (tx || starting) throw new Error("a transmission is already in progress");
       starting = true;
       try {
-        const pcm = pcmFor(first.frames);
+        // Silent lead while the radio keys (js8-aud1.js txSilentLeadMs).
+        const signal = pcmFor(first.frames);
+        const lead = Math.round((session.txSilentLeadMs ? session.txSilentLeadMs() : 0) * RATE / 1000);
+        const pcm = new signal.constructor(lead + signal.length);
+        pcm.set(signal, lead);
         const handle = onSegment(first);
         const myTxId = nextTxId++;
         const slotUtcMs = Date.now() + cfg.leadMs;

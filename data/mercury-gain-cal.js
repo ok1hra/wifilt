@@ -200,7 +200,7 @@
         WATCHDOG_MS);
 
       // The worker passes this ?v= on to every script and blob it loads.
-      const MERCURY_CAL_WORKER_REV = "e66e246b"; // stamped from /mercury-cal-worker.js
+      const MERCURY_CAL_WORKER_REV = "f72c4234"; // stamped from /mercury-cal-worker.js
       // Another modem page can mount this same adapter with its own carrier:
       // `workerUrl` and `startExtra` are the only two things that differ.
       this.worker = new Worker(this.page.workerUrl ? this.page.workerUrl()

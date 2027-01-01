@@ -275,6 +275,17 @@
       }, this.pingIntervalMs);
     }
 
+    // Silence to put in front of a burst that is lost when its first tenths of a
+    // second are. PTT and audio leave together, but over Wi-Fi the PTT command
+    // may arrive late and the radio may start playing its buffer early: an
+    // IC-705 on a phone's hotspot (500 ms buffer) cut 90-260 ms off the front,
+    // 2027-01-01. The radio's TX buffer follows the measured jitter, so it says
+    // how bad the path is: 300 ms -> 120, 500 ms -> 360.
+    txSilentLeadMs() {
+      const buffer = Number(this.hello && this.hello.radioTxBufferMs) || 300;
+      return 120 + Math.round(Math.max(0, buffer - 300) * 1.2 / 20) * 20;
+    }
+
     prepare(txId, metadata) {
       if (!this.hello) return Promise.reject(new Error("AUD1 hello not received"));
       if (!metadata || !Number.isFinite(metadata.slotUtcMs) ||

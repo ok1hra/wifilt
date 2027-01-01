@@ -19,6 +19,7 @@
   const audioWsPort = () => Number((window.WIFILT_PORTS || {}).audio) || 83;
   let worker = null;
   let workerRole = null; // "call" | "listen" | null
+  let listenModeWanted = false; // LISTEN started before the radio's mode was known
   let ownSession = false; // did THIS page's own action put the lease in use?
   let selectedFile = null; // File chosen in fileInput, awaiting a CONNECTED session
   let isConnected = false;
@@ -126,6 +127,10 @@
     if (dom.listenToggle.checked && identity.call) {
       dom.peerCall.disabled = true;
       dom.callButton.disabled = true;
+      // Armed since an earlier visit: the page opens before the radio's first
+      // state arrives, and an unknown mode is not a wrong one yet.
+      listenModeWanted = true;
+      if (state.radio.connected) { listenModeWanted = false; await ensureUsbDataMode(); }
       startWorker("listen", "", identity.call);
       return;
     }
@@ -219,7 +224,7 @@
         ? `<p class="connection-test-line">Recommended mode: <b>${msg.modeName}</b> &middot; ${msg.modeBps} B/s</p>`
         : `<p class="connection-test-line">Mode: <b>${msg.modeName}</b></p>`;
       setConnectionTest(
-        `<p class="connection-test-line">Connected with <b>${dom.peerCall.value.trim().toUpperCase()}</b> ` +
+        `<p class="connection-test-line">Connected with <b>${String(msg.peerCall || dom.peerCall.value).trim().toUpperCase().replace(/[^A-Z0-9/-]/g, "")}</b> ` +
         `&middot; SNR RX <b>${msg.localSnrDb >= 0 ? "+" : ""}${msg.localSnrDb.toFixed(0)} dB</b> / TX <b>${peer}</b></p>` +
         rateLine,
         false
@@ -338,14 +343,17 @@
   function startWorker(role, peerCall, myCall) {
     stopWorker();
     // The worker passes this ?v= on to every script and blob it loads.
-    const MERCURY_WORKER_REV = "4ca120d8"; // stamped from /mercury-worker.js
+    const MERCURY_WORKER_REV = "935eaa2f"; // stamped from /mercury-worker.js
     // ?aud1tx=pcm16 on the page reaches the worker's AUD1 session (data/js8-aud1.js):
     // the old 48 kHz TX wire, for an A/B test against TX_ULAW.
     const aud1tx = /[?&]aud1tx=pcm16\b/.test(location.search) ? "&aud1tx=pcm16" : "";
     worker = new Worker(`/mercury-worker.js?v=${MERCURY_WORKER_REV}${aud1tx}`);
     workerRole = role;
-    worker.onmessage = (e) => handleWorkerMessage(e.data);
-    worker.onerror = (e) => handleWorkerMessage({ type: "error", reason: "worker crashed", detail: e.message });
+    // A worker that has been told to stop lives on for a moment; what it says
+    // then is not about the session that replaced it.
+    const mine = worker;
+    worker.onmessage = (e) => { if (worker === mine || !worker) handleWorkerMessage(e.data); };
+    worker.onerror = (e) => { if (worker === mine) handleWorkerMessage({ type: "error", reason: "worker crashed", detail: e.message }); };
     worker.postMessage({ type: "start", wsPort: audioWsPort(), token: MercurySession.token(), myCall, peerCall: peerCall || "", role });
     setAud1Pill(role === "monitor" ? "monitoring" : "connecting");
     // CQ is a real, un-gated TX broadcast -- ambient "monitor" must not
@@ -392,6 +400,7 @@
     ownSession = true;
     dom.callButton.disabled = true;
     dom.listenToggle.disabled = true;
+    await ensureUsbDataMode(); // in CW the radio would key and send nothing
     startWorker("call", peer, identity.call);
   }
 
@@ -421,6 +430,7 @@
     ownSession = true;
     dom.peerCall.disabled = true;
     dom.callButton.disabled = true;
+    await ensureUsbDataMode(); // LISTEN answers on its own, so it needs it too
     startWorker("listen", "", identity.call);
   }
 
@@ -632,6 +642,10 @@
       // own -- so this is the one feed that can tell it an antenna is reflecting
       // into ALC. Same 500 ms cadence /state itself refreshes on.
       if (state.calRunning) mercuryGainCal.noteMeters({swr: state.radio.swr});
+      if (listenModeWanted && state.radio.connected && state.radio.mode) {
+        listenModeWanted = false;
+        if (workerRole === "listen") ensureUsbDataMode();
+      }
       renderHeader();
       renderTuningPower();
       applyAutoTuningPower();

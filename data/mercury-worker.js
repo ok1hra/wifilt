@@ -157,6 +157,14 @@ function applyGain(samples, gain) {
   return out;
 }
 
+// The modem's burst opens with its preamble: cut that and nobody decodes it.
+function withSilentLead(samples, ms) {
+  const lead = Math.round(ms * 48);
+  const out = new Int16Array(lead + samples.length);
+  out.set(samples, lead);
+  return out;
+}
+
 function upsample8kTo48k(int16In) {
   const n = int16In.length;
   const out = new Int16Array(Math.max(0, n - 1) * 6 + (n > 0 ? 6 : 0));
@@ -621,7 +629,9 @@ async function main(config) {
       resolveReady(s);
       if (audioLostGraceTimer) { clearTimeout(audioLostGraceTimer); audioLostGraceTimer = null; post({ type: "log", line: "audio session recovered on its own" }); }
     } else if (s.type === "closed" || s.type === "protocol-error") {
-      if (!audioLostGraceTimer) {
+      // Our own session.stop() closes it too: that is no loss. The timer used
+      // to run on and end, 10 s later, the CALL or LISTEN that had taken over.
+      if (!audioLostGraceTimer && !stopping) {
         post({ type: "log", line: `audio session ${s.type}, waiting up to ${AUDIO_LOST_GRACE_MS}ms for it to reconnect on its own` });
         audioLostGraceTimer = setTimeout(() => {
           audioLostGraceTimer = null;
@@ -641,7 +651,7 @@ async function main(config) {
       if (sampleCount8k <= 0) { post({ type: "log", line: `tx start failed rc=${sampleCount8k} mode=${mode}` }); return; }
       const samples8k = new Int16Array(sampleCount8k);
       for (let i = 0; i < sampleCount8k; i++) samples8k[i] = m.HEAP16[(txPtr() >> 1) + i];
-      const samples48k = applyGain(upsample8kTo48k(samples8k), txGainMultiplier);
+      const samples48k = withSilentLead(applyGain(upsample8kTo48k(samples8k), txGainMultiplier), session.txSilentLeadMs());
       const packets = Math.ceil(samples48k.length / SAMPLES_PER_PACKET);
       // Every packet on the wire is a fixed SAMPLES_PER_PACKET (960) samples
       // -- the last chunk gets zero-padded up to that size below, and
@@ -740,7 +750,7 @@ async function main(config) {
       if (sampleCount8k <= 0) { post({ type: "log", line: `cq: modulate failed rc=${sampleCount8k}` }); return false; }
       const samples8k = new Int16Array(sampleCount8k);
       for (let i = 0; i < sampleCount8k; i++) samples8k[i] = m.HEAP16[(txPtr() >> 1) + i];
-      const samples48k = applyGain(upsample8kTo48k(samples8k), txGainMultiplier);
+      const samples48k = withSilentLead(applyGain(upsample8kTo48k(samples8k), txGainMultiplier), session.txSilentLeadMs());
       const packets = Math.ceil(samples48k.length / SAMPLES_PER_PACKET);
       const totalSamplesPadded = packets * SAMPLES_PER_PACKET; // see startTxBurst()'s own comment on why the padded total, not samples48k.length
       const txId = nextTxId++;
@@ -978,6 +988,7 @@ async function main(config) {
         const mode = describeMode(payloadMode(ep));
         post({
           type: "connected",
+          peerCall: role === "call" ? peerCall : peerCallOf(ep),
           localSnrDb: localSnrX10(ep) / 10,
           peerSnrDb: peerSnrValid(ep) ? peerSnrX10(ep) / 10 : null,
           payloadMode: payloadMode(ep),
@@ -1062,7 +1073,22 @@ async function main(config) {
     if (!txBusy) startTxBurst();
   }
 
-  session.onSamples((floatSamples) => onRxTick(floatSamples));
+  // A packet lost between the radio and this host shows as a jump in
+  // firstSample. Fed straight through, everything after it moves 20 ms forward
+  // and the whole frame fails; filled with silence, the code repairs it (phone
+  // on a hotspot, 2% lost: 0 of 3 calls decoded before, 3 of 3 after,
+  // 2027-01-01). A long hole is a new stream, not a loss. jtty.js, ohf.js too.
+  let rxNextSample = NaN;
+  session.onSamples((floatSamples, sampleRate, metadata) => {
+    const first = metadata ? Number(metadata.firstSample) : NaN;
+    const hole = first - rxNextSample;
+    if (hole > 0 && hole <= sampleRate) {
+      const filled = new Float32Array(hole + floatSamples.length);
+      filled.set(floatSamples, hole);
+      onRxTick(filled);
+    } else onRxTick(floatSamples);
+    rxNextSample = first + floatSamples.length;
+  });
   session.start();
 
   const helloOrTimeout = await Promise.race([
@@ -1239,6 +1265,7 @@ async function main(config) {
   onCancelTransferRequested = null;
   onSendCqRequested = null;
   if (roleHandler) roleHandler.exit();
+  if (audioLostGraceTimer) { clearTimeout(audioLostGraceTimer); audioLostGraceTimer = null; }
   session.stop();
   post({ type: "stopped" });
 }

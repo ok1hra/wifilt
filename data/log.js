@@ -1769,6 +1769,8 @@ function applyState(data) {
   if (app.connected) {
     app.frequency = data.frequency || 0;
     app.tx        = !!data.tx;
+    if (app.tx) _txSeenAt = Date.now();
+    app.bkin      = data.vox;
     const newMode = (data.mode || 'USB').trim();
     if (newMode !== app.mode) {
       app.mode = newMode;
@@ -3112,6 +3114,7 @@ function sendRawText(text) {
   // physical device rtty.js has no display for).
   if (mg === 'RTTY' && !isOi3) echoRttyFsk(text);
   noteTxStarted();
+  if (mg === 'CW' && !isOi3) warnIfBreakInOff();
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .catch(() => {});
 }
@@ -3607,6 +3610,19 @@ const DUPE_GLOBAL_KEY = 'wifilt-log-global-dupe';
 // deadline closes it: this page knows it just keyed something long before the
 // radio gets round to saying so.
 let _txOptimisticUntil = 0;
+// An Icom with BK-IN off takes the CW text, answers OK and only plays the
+// sidetone. Two signs together, because a radio that does not report BK-IN
+// reads as 0 too: BK-IN says off, and nothing was keyed.
+let _txSeenAt = 0;
+let _breakInTimer = 0;
+function warnIfBreakInOff() {
+  const sentAt = Date.now();
+  clearTimeout(_breakInTimer);
+  _breakInTimer = setTimeout(() => {
+    if (app.bkin === 0 && _txSeenAt < sentAt && app.connected && LogMacros.modeGroup(app.mode) === 'CW')
+      showHint('The radio did not transmit: BK-IN is off. Switch it on at the radio.', 8000);
+  }, 3000);
+}
 function noteTxStarted() { _txOptimisticUntil = Date.now() + 1500; }
 function txLikelyRunning() {
   if (app.tx) return true;

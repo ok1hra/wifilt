@@ -37,6 +37,18 @@ published.
   nothing was keyed (no such output there). It says so now.
 * **All platforms:** a page opened while the radio transmits waits and opens by itself, instead of leaving the
   words "asset transfer deferred during TX" on the screen.
+* **All platforms, tested between an IC-705 on a phone's hotspot and an IC-7610:**
+  * Lost RX audio packets: several holes close together are all asked for again, and a slow path gets more time.
+    Phone: 3.2 % of the audio lost before, none after.
+  * Mercury: a silent lead (120-360 ms, by the radio's TX buffer) before every burst. The radio cut 90-260 ms off
+    the front, the preamble with it, and nobody decoded the call. JTTY gets the same lead, OHF a longer one on a poor path.
+  * Mercury fills a lost packet with silence, as JTTY and OHF do: 0 of 3 recorded calls decoded before, 3 of 3 after.
+  * Mercury: LISTEN or CALL started right after the page opened was ended 10 s later by the previous worker.
+    CALL and LISTEN switch the radio to USB-D; the answering side shows who is connected.
+  * JS8: after a change of the callsign in SETUP the page could send the old one for up to a minute. A message that
+    cannot be encoded (a callsign too long for JS8) says so instead of staying "queued".
+  * QRPLog says so when CW was not sent because BK-IN is off. A palette squeezed by the keyboard shows the text.
+  * A connection attempt that hangs is repeated after 5 s, not 12: the radio may still be keyed.
 * `latest.json` has an entry `android`; updaters that do not know it ignore it.
 * Tests: `tools/android-app-check.sh` (also `PART=pages`), `tools/android-update-check.sh`.
 

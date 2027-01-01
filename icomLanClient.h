@@ -771,7 +771,11 @@ public:
     }
 #endif
 
-    if (state != LAN_CONNECTED && millis() - stateSince > 12000) {
+    // Past AreYouThere the radio has answered and every step takes well under a
+    // second: one that hangs has lost a packet nobody will send again, and a new
+    // attempt is the cure. Waiting 12 s for it kept an IC-705 keyed for 25 s
+    // after CI-V died in the middle of a transmission (phone hotspot, 2027-01-01).
+    if (state != LAN_CONNECTED && millis() - stateSince > (state == LAN_AYT ? 12000u : 5000u)) {
       Serial.println("LAN | timeout in state, giving up");
       state = LAN_FAILED;
     }
@@ -908,6 +912,12 @@ private:
   static const uint32_t AUDIO_RTX_RESEND_MS = 80;   // re-ask cadence while open
   static const uint8_t  AUDIO_RTX_ATTEMPTS  = 3;
   static const uint16_t AUDIO_RTX_MAX_CHASE = 8;    // wider holes are not worth the storm
+  static const uint16_t AUDIO_RTX_MAX_SPAN  = 16;   // several holes chased as one range
+  // On a path this late a replay needs longer than the usual hold (an IC-705 on
+  // a phone's hotspot: pings up to 175 ms, 2% of RX lost for good at 240 ms).
+  static const uint32_t AUDIO_RTX_SLOW_JITTER_MS = 150;
+  static const uint32_t AUDIO_RTX_SLOW_HOLD_MS   = 400;
+  static const uint8_t  AUDIO_RTX_SLOW_ATTEMPTS  = 5;
   // Occupancy bound for the hold: 3/4 of the live capacity (48 of 64 at 8 kHz).
   static size_t audioRxHoldHigh(size_t cap) { return cap * 3 / 4; }
 
@@ -2074,9 +2084,24 @@ private:
       return;
     }
     int16_t innerStep = int16_t(inner - rt.rxLastInner);
-    if (innerStep <= 0) { audioUnlock(); return; }  // a replay landing in its hole
+    if (innerStep <= 0) {   // a replay landing in its hole: that one need not be asked again
+      if (rt.rtxChase && outer == rt.rtxFirstOuter) { rt.rtxFirstOuter++; rt.rtxChase--; }
+      audioUnlock();
+      return;
+    }
     int16_t outerStep = int16_t(outer - rt.rxLastOuter);
-    if (innerStep > 1 && outerStep > 1 && rt.rtxChase == 0) {
+    if (innerStep > 1 && outerStep > 1 && rt.rtxChase) {
+      // Another hole while one is open: losses come in clusters, and a second
+      // one used to be left unasked. One range over both; what it covers and we
+      // already have is dropped as a duplicate.
+      uint16_t span = uint16_t(outer - rt.rtxFirstOuter);
+      if (outerStep - 1 <= AUDIO_RTX_MAX_CHASE && span <= AUDIO_RTX_MAX_SPAN) {
+        rt.rtxRequested += uint16_t(outerStep - 1);
+        rt.rtxChase = span;
+        rt.rtxAttempts = 0;
+        rt.rtxLastSendMs = 0;
+      }
+    } else if (innerStep > 1 && outerStep > 1) {
       uint16_t chase = uint16_t(outerStep - 1);
       if (chase <= AUDIO_RTX_MAX_CHASE) {
         rt.rtxFirstOuter = uint16_t(rt.rxLastOuter + 1);
@@ -2102,7 +2127,8 @@ private:
     AudioRuntime& rt = *audioRuntime;
     if (rt.rtxChase &&
         (rt.rtxLastSendMs == 0 || now - rt.rtxLastSendMs >= AUDIO_RTX_RESEND_MS)) {
-      if (rt.rtxAttempts >= AUDIO_RTX_ATTEMPTS) {
+      if (rt.rtxAttempts >= (rt.rxJitter.jitterMs() >= AUDIO_RTX_SLOW_JITTER_MS
+                                 ? AUDIO_RTX_SLOW_ATTEMPTS : AUDIO_RTX_ATTEMPTS)) {
         rt.rtxChase = 0;   // the drain's bounded hold is the backstop
       } else {
         first = rt.rtxFirstOuter;
@@ -2288,7 +2314,8 @@ private:
           if (!rt.rxGapWaitStartMs) {
             rt.rxGapWaitStartMs = now;
             release = false;
-          } else if (now - rt.rxGapWaitStartMs < AUDIO_RTX_HOLD_MS &&
+          } else if (now - rt.rxGapWaitStartMs < (rt.rxJitter.jitterMs() >= AUDIO_RTX_SLOW_JITTER_MS
+                                                      ? AUDIO_RTX_SLOW_HOLD_MS : AUDIO_RTX_HOLD_MS) &&
                      rt.rxCount < audioRxHoldHigh(rt.rxCap)) {
             release = false;
           } else {

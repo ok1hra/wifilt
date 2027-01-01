@@ -73,7 +73,9 @@
         const g = gainOf();
         // A modulated burst peaks where a calibrated tone would sit: its average is
         // lower by the crest factor, so the ALC never sees more than the tone did.
-        const pcm = toPcm16(audio, g.calibrated ? g.gain : 0.5, Math.round(cfg.tailMs * RATE / 1000), Math.round(cfg.keyLeadMs * RATE / 1000));
+        // More on a poor Wi-Fi path (js8-aud1.js txSilentLeadMs).
+        const keyLead = Math.max(cfg.keyLeadMs, session.txSilentLeadMs ? session.txSilentLeadMs() : 0);
+        const pcm = toPcm16(audio, g.calibrated ? g.gain : 0.5, Math.round(cfg.tailMs * RATE / 1000), Math.round(keyLead * RATE / 1000));
         const myTxId = nextTxId++;
         const slotUtcMs = Date.now() + cfg.leadMs;
         const prebufferSamples = Math.min(pcm.length, Math.round(cfg.prebufferMs * RATE / 1000));
