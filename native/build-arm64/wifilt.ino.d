@@ -19,8 +19,8 @@ build-arm64/wifilt.ino.o: ../wifilt.ino arduino/Arduino.h \
  ../rkey_server.h ../rkey_proto.h ../web_pacer.h ../watch_hub.h \
  ../swr_sweep.h ../trx_power.h ../screen_dim.h ../tx_timeout.h \
  ../addon_hooks.h platform/update.h ../host_status.h platform/vpn.h \
- platform/vpn_code.h platform/voacap.h ../icom_lan_discovery.h \
- ../native/net/access_token.h
+ platform/vpn_code.h platform/voacap.h platform/clock.h \
+ ../icom_lan_discovery.h ../native/net/access_token.h
 arduino/Arduino.h:
 arduino/esp32-hal.h:
 arduino/esp32-hal-log.h:
@@ -93,5 +93,6 @@ platform/update.h:
 platform/vpn.h:
 platform/vpn_code.h:
 platform/voacap.h:
+platform/clock.h:
 ../icom_lan_discovery.h:
 ../native/net/access_token.h:

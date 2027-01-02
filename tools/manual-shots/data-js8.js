@@ -132,7 +132,17 @@ module.exports = [
   },
   {
     name: 'data-js8-calplan', reuse: true, keep: true, viewport: { width: 1400, height: 1200 }, clip: '#planField', pad: 14,
-    prepare: async (p, h) => { await p.click('#planButton'); await h.sleep(1200); },
+    prepare: async (p, h) => {
+      await p.click('#planButton'); await h.sleep(1200);
+      // seeded before the radio told its power, the plan has no column: add it as an operator would
+      await p.evaluate(() => {
+        const f = document.getElementById('planField');
+        if (!/none yet/.test(f.textContent)) return;
+        const b = [...f.querySelectorAll('button')].find(x => /add power/i.test(x.textContent)), i = b.parentElement.querySelector('input');
+        i.value = '10'; i.dispatchEvent(new Event('input', { bubbles: true })); b.click();
+      });
+      await h.sleep(1200);
+    },
     after: async (p, h) => { await p.click('#planButton').catch(() => {}); await p.keyboard.press('Escape'); await h.sleep(300); },
   },
   {

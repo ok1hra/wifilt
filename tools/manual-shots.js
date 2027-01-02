@@ -283,32 +283,51 @@ const helpers = { sleep, sections, tune, level, annotate, redact, clickText, unt
           const tp = shot.target ? await shot.target(page) : page;
           if (tp !== page) await tp.evaluate(() => document.querySelectorAll('.__mshot').forEach(e => e.remove()));
           await redact(tp, shot.redact);
-          if (shot.marks) await annotate(tp, shot.marks);
-          await sleep(300);
-          const file = path.join(OUT, shot.name + '.png');
-          if (shot.clip) {
-            let clip = shot.clip;
-            if (typeof clip === 'string' || Array.isArray(clip)) {
-              // one selector, or several: the picture is their union (+ markers)
-              clip = await tp.evaluate((sels, pad) => {
-                let L = 1e9, T = 1e9, R = -1e9, B = -1e9, any = false;
-                for (const sel of sels) {
-                  const el = [...document.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width > 0);
-                  if (!el) continue;
-                  const r = el.getBoundingClientRect(); any = true;
-                  L = Math.min(L, r.left); T = Math.min(T, r.top); R = Math.max(R, r.right); B = Math.max(B, r.bottom);
-                }
-                if (!any) return null;
-                const x = Math.max(0, L + scrollX - pad), y = Math.max(0, T + scrollY - pad);
-                const w = Math.min(document.documentElement.scrollWidth - x, R - L + 2 * pad);
-                return { x, y, width: w, height: B - T + 2 * pad };
-              }, Array.isArray(clip) ? clip : [clip], shot.pad == null ? 16 : shot.pad);
+          // clip: one selector, or several (the picture is their union + markers), or a rectangle
+          const named = typeof shot.clip === 'string' || Array.isArray(shot.clip);
+          const measure = async () => (!named ? shot.clip || null : tp.evaluate((sels, pad) => {
+            let L = 1e9, T = 1e9, R = -1e9, B = -1e9, any = false;
+            for (const sel of sels) {
+              const el = [...document.querySelectorAll(sel)].find(e => e.getBoundingClientRect().width > 0);
+              if (!el) continue;
+              const r = el.getBoundingClientRect(); any = true;
+              L = Math.min(L, r.left); T = Math.min(T, r.top); R = Math.max(R, r.right); B = Math.max(B, r.bottom);
             }
-            if (!clip) throw new Error('clip element not found: ' + shot.clip);
-            const fits = clip.y + clip.height <= vp.height && clip.x + clip.width <= vp.width;
-            await tp.screenshot({ path: file, clip, captureBeyondViewport: !fits });
-          } else {
-            await tp.screenshot({ path: file, fullPage: !!shot.fullPage });
+            if (!any) return null;
+            const x = Math.max(0, L + scrollX - pad), y = Math.max(0, T + scrollY - pad);
+            const w = Math.min(document.documentElement.scrollWidth - x, R - L + 2 * pad);
+            return { x, y, width: w, height: B - T + 2 * pad };
+          }, [].concat(shot.clip), shot.pad == null ? 16 : shot.pad));
+          const file = path.join(OUT, shot.name + '.png');
+          // A live page opens and closes sections by itself: when the place moved
+          // between measuring it and taking the picture, take it again.
+          // (the whole page the same way: a window as tall as the page, see below)
+          if (shot.fullPage) {
+            await tp.setViewport(Object.assign({}, tp.viewport() || vp, { height: await tp.evaluate(() => document.documentElement.scrollHeight) }));
+            await sleep(900);
+          }
+          for (let tries = 1; ; tries++) {
+            const before = await measure();
+            if (shot.marks) await annotate(tp, shot.marks);
+            await sleep(300);
+            const clip = await measure();
+            if (named && !clip) throw new Error('clip element not found: ' + shot.clip);
+            if (clip) {
+              // Never beyond the viewport: that resizes the page for the moment of
+              // the picture, and a DATA page then puts its own sections back.
+              const now = tp.viewport() || vp, need = Math.ceil(clip.y + clip.height) + 20;
+              if (need > now.height && tries < 6) {
+                await tp.evaluate(() => document.querySelectorAll('.__mshot').forEach(e => e.remove()));
+                await tp.setViewport(Object.assign({}, now, { height: need })); await sleep(900);
+                continue;
+              }
+              await tp.screenshot({ path: file, clip, captureBeyondViewport: need > now.height });
+            } else await tp.screenshot({ path: file, fullPage: !!shot.fullPage });
+            const at = [before, clip, await measure()].map(c => JSON.stringify(c));
+            if (at[0] === at[1] && at[1] === at[2]) break;
+            if (tries === 6) { console.warn('   the page kept moving, look at this picture'); break; }
+            await tp.evaluate(() => document.querySelectorAll('.__mshot').forEach(e => e.remove()));
+            await sleep(700);
           }
           if (shot.after) await shot.after(page, helpers);
           console.log('ok', shot.name);
