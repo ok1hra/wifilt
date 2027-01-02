@@ -537,7 +537,7 @@ restore_previous() {
       rm -f "$UNIT_DIR/$u"
     fi
   done
-  setcap cap_net_bind_service=+ep "$PREFIX/wifilt" 2>/dev/null || true
+  setcap cap_net_bind_service,cap_sys_time=+ep "$PREFIX/wifilt" 2>/dev/null || true
   systemctl daemon-reload
   for u in "${SAVED_UNITS[@]}"; do
     if [[ -f "$STATE_DIR/units/$u.enabled" ]]; then

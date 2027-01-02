@@ -508,6 +508,9 @@ char CwMsg[37] = "";
 #if CAP_VOACAP
 #include "voacap.h"             // native Linux: VOACAP day of a spot's DXCC (dxc.html)
 #endif
+#if CAP_TIME_SIGNAL
+#include "clock.h"              // native: UTC from the page TIME, the pages' Date
+#endif
 // See radio_transport.h's own comment on radioLanLocalControlPort(): 0 means
 // "use the real default (50001)", exactly today's behavior on the real
 // device and on native/ unless --lan-port-base overrides it.
@@ -6361,6 +6364,9 @@ void setupWebServer(void){
     out += ",\"homeHttp\":";
     out += PLATFORM_HOME_HTTP_PORT();
     out += "};";
+#if CAP_TIME_SIGNAL
+    out += nativeClockPageJs().c_str();
+#endif
     webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     webServer.send(200, "application/javascript", out);
   });
@@ -6409,6 +6415,9 @@ void setupWebServer(void){
 #if CAP_DEEP_CW
     // QRPlog's CW palette (data/log-cw-panel.js): this build carries DeepCW
     out += ",\"deepCw\":true";
+#endif
+#if CAP_TIME_SIGNAL
+    out += ",\"timeSignal\":true";
 #endif
     out += "}";
     webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -6697,6 +6706,28 @@ void setupWebServer(void){
     webServer.send(200, "application/json", "{\"ok\":true}");
   });
 #endif
+#if CAP_TIME_SIGNAL
+  // The clock of the page TIME (native/platform/clock.h). Setting it is for the
+  // page that holds the radio session: nobody else has measured anything.
+  webServer.on("/clock", HTTP_GET, [](){
+    webServer.sendHeader("Cache-Control", "no-store");
+    webServer.send(200, "application/json", nativeClockJson(webServer.client().remoteIP() == IPAddress(127, 0, 0, 1)).c_str());
+  });
+  webServer.on("/clock", HTTP_POST, [](){
+    webServer.sendHeader("Cache-Control", "no-store");
+    if (!js8SessionOwns(js8Session, millis(), webServer.arg("token").c_str())) {
+      webServer.send(409, "application/json", "{\"error\":\"not_holder\"}");
+      return;
+    }
+    const bool local = webServer.client().remoteIP() == IPAddress(127, 0, 0, 1);
+    std::string out;
+    int code = 200;
+    if (webServer.arg("off") == "1") { nativeClockOff(); out = nativeClockJson(local); }
+    else code = nativeClockSet(atof(webServer.arg("mono").c_str()), atof(webServer.arg("utc").c_str()),
+                               webServer.arg("station").c_str(), webServer.arg("os") == "1", local, &out);
+    webServer.send(code, "application/json", out.c_str());
+  });
+#endif
 #if CAP_VOACAP
   // VOACAP in the DX cluster (native/platform/voacap.cpp, data/voacap.js): the
   // system's voacapl from a spot's DXCC to this station's locator. The box
@@ -6719,6 +6750,9 @@ void setupWebServer(void){
   webServer.on("/datasync", HTTP_GET,  [](){ handleFileFromSPIFFS("/datasync.html"); });
   webServer.on("/data",     HTTP_GET,  [](){ handleFileFromSPIFFS("/data.html"); });
   webServer.on("/rtty",     HTTP_GET,  [](){ handleFileFromSPIFFS("/rtty.html"); });
+#if CAP_TIME_SIGNAL
+  webServer.on("/time",     HTTP_GET,  [](){ handleFileFromSPIFFS("/time.html"); });
+#endif
   webServer.on("/jtty",     HTTP_GET,  [](){ handleFileFromSPIFFS("/jtty.html"); });
   webServer.on("/ohf",      HTTP_GET,  [](){ handleFileFromSPIFFS("/ohf.html"); });
 

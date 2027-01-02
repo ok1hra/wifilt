@@ -111,6 +111,8 @@
       '.topbar-vpn{color:inherit;text-decoration:none;margin-left:6px;}' +
       'a.topbar-vpn:hover{text-decoration:underline;}' +
       '.topbar-vpn-bad{color:var(--red);font-weight:700;}' +
+      '.topbar-clock{color:var(--accent);text-decoration:none;margin-left:6px;}' +
+      'a.topbar-clock:hover{text-decoration:underline;}' +
       '.topbar-wifi-rssi{color:inherit;}' +
       '.topbar-wifi-rssi-bad{color:var(--red);font-weight:700;}' +
       '.topbar-host-unlocked{color:var(--red);font-weight:700;cursor:help;}' +
@@ -719,6 +721,19 @@
       vpn.title = vpnTitle;
       el.appendChild(vpn);
       rssiShown = true;   // the separator below follows it
+    }
+
+    // WIFILT on a clock of its own (page TIME, native/platform/clock.h): said
+    // everywhere, because every time on the page then differs from the system's.
+    var clock = window.WifiltClock && WifiltClock.on && WifiltClock.info.source === 'app' ? WifiltClock.info : null;
+    if (clock && !offline) {
+      var clk = document.createElement('a');
+      clk.href = '/time.html';
+      clk.className = 'topbar-clock';
+      clk.textContent = 'UTC ' + clock.station;
+      clk.title = 'All times here come from the time signal ' + clock.station + ', not from the system clock. Click for the page TIME.';
+      el.appendChild(clk);
+      rssiShown = true;
     }
 
     if (localRev === null) return;

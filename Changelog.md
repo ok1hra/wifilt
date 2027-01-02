@@ -11,6 +11,17 @@ published.
 
 ## Working tree — not committed
 
+**DATA → TIME: UTC from a long-wave time signal (PC, Raspberry Pi, Windows, Android).**
+
+* SCAN measures RTZ, MSF/WWVB, RBU, DCF77, ALS162 and PCSK225; the strongest is offered. The decoder is
+  IonoSpotter's (`third_party/ionospotter-time`, compiled to `data/time-dsp.wasm`), with the newest second, the minute and
+  its fields drawn. Manual: `manual/en/data-time.md`.
+* The time goes into the computer's clock (Linux with `cap_sys_time`, Windows after its question), else into a clock of
+  WIFILT's own, which the `Date` of every page follows. `GET`/`POST /clock`, `native/platform/clock.h`.
+* **After an own build run `make -C native setcap` again:** it grants `cap_sys_time` as well.
+* The ESP32 image has neither the page nor its tab.
+* Tests: `tools/time-decoder-smoke.js`, `tools/time-page-native-check.sh`.
+
 **WIFILT for Android.**
 
 * The public edition as an app: server and pages in one APK, for networked Icoms. Installed from the

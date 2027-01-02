@@ -873,7 +873,7 @@ function report() {
   check("audiodown: the audio step is the outstanding one", audiodown && audiodown.states[3] === "todo");
   check("audiodown: it says the server is not running", audiodown
     && /not running/.test(audiodown.details[3]) && /Permission denied/.test(audiodown.audioBody));
-  check("audiodown: it gives the command", audiodown && /setcap cap_net_bind_service/.test(audiodown.audioBody)
+  check("audiodown: it gives the command", audiodown && /setcap cap_net_bind_service[,\w]*/.test(audiodown.audioBody)
     && /--audio-port/.test(audiodown.audioBody));
   check("audiodown: no 'what next' while the audio is down", audiodown && audiodown.whatNext === null);
   check("audiodown: it is the step that opened", audiodown && audiodown.openBodies === 1

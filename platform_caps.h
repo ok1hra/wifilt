@@ -65,6 +65,12 @@
   // says "deepCw": true and only then does QRPlog load the palette.
   #define CAP_DEEP_CW 1
 
+  // Page TIME (data/time.html, native/platform/clock.cpp): UTC from a long-wave
+  // time signal, for the computer's clock or for WIFILT's own. Every native
+  // build; the box has no room for the decoder and no clock to set.
+  // /health.json says "timeSignal": true.
+  #define CAP_TIME_SIGNAL 1
+
   // Remote access (native/platform/vpn.cpp): the n2n edge to the supernode on
   // remoteqth.com, run by its own systemd service and configured from SETUP.
   // Linux only -- the helper and the units are systemd's; Windows was decided
@@ -125,6 +131,7 @@
   #define CAP_DEEP_RTTY     0
   #define CAP_DEEP_CW       0
   #define CAP_VOACAP        0
+  #define CAP_TIME_SIGNAL   0
 
   // The box owns its ports: a listener is always where the sketch put it.
   #define PLATFORM_PORT(requested)           ((uint16_t)(requested))

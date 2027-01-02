@@ -178,6 +178,18 @@ Copyright 2001-2026 Joe Taylor (K1JT), Steven Franke (K9AN), G4KLA, N9ADG,
 License: GNU GPL version 3.
 Upstream: https://github.com/WSJTX/wsjtx (lib/jtty)
 
+Time signals (IonoSpotter)
+--------------------------
+data/time-dsp.wasm is IonoSpotter's decoder of RTZ, MSF, WWVB, RBU, DCF77,
+ALS162 and PCSK225, compiled unchanged; data/time-view.js comes from its
+web/time-palette.js.
+Copyright 2026 Dan Pech (OK1HRA).
+License: GNU GPL version 3 or later.
+Upstream: https://github.com/ok1hra/ionospotter
+  (commit 8994ecb9522345d3b39265510518fc312e23082e)
+Corresponding Source: third_party/ionospotter-time/
+Build: tools/build-time-assets.sh
+
 open-hf-2800 modem (NT7S)
 -------------------------
 data/ohf-core.js, ohf-phy.js, ohf-demod.js, ohf-modem.js, ohf-l2.js, ohf-link.js and

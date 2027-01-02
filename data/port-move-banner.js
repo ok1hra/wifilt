@@ -33,7 +33,7 @@
       "<a style='color:inherit' href='" + homeUrl + "'>" + homeUrl + "</a> is not shown here. " +
       "Port " + home + " usually failed because the binary lost its permission after an " +
       "upgrade or rebuild: <code style='user-select:all'>sudo setcap " +
-      "cap_net_bind_service=+ep &lt;path to wifilt&gt;</code>, then restart WIFILT.";
+      "cap_net_bind_service,cap_sys_time=+ep &lt;path to wifilt&gt;</code>, then restart WIFILT.";
     var close = document.createElement("button");
     close.type = "button";
     close.textContent = "×";

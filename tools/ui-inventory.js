@@ -32,6 +32,7 @@ const PAGES = {
   "dxc.html":      {title: "DXC",     scripts: [/^dxcc?\.js$/]},
   "data.html":     {title: "DATA — JS8Call", scripts: [/^js8-/, /^data\.js$/, /^spectrum\.js$/, /^wake-lock\.js$/, /^lan-gate\.js$/, /^tx-/]},
   "rtty.html":     {title: "DATA — RTTY",    scripts: [/^rtty/, /^tx-/, /^lan-gate\.js$/]},
+  "time.html":     {title: "DATA — TIME",    scripts: [/^time/, /^lan-gate\.js$/]},
   "jtty.html":     {title: "DATA — JTTY",    scripts: [/^jtty/, /^tx-/, /^lan-gate\.js$/]},
   "wspr.html":     {title: "DATA — WSPR",    scripts: [/^wspr/, /^tx-/, /^lan-gate\.js$/]},
   "mercury.html":  {title: "DATA — Mercury",  scripts: [/^mercury/, /^tx-/, /^spectrum\.js$/, /^lan-gate\.js$/, /^icom-models\.js$/, /^js8-presets\.js$/, /^wspr-core\.js$/]},

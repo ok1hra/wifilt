@@ -125,6 +125,8 @@ entry here; they are described there.
 
 **[8b. DATA — OHF](#8b-data--ohf)** — [page by page](manual/en/data-ohf.md)
 
+**[8d. DATA — TIME](#8d-data--time)** — [page by page](manual/en/data-time.md)
+
 **[8c. WATCH — the data pages from another browser](#8c-watch--the-data-pages-from-another-browser)** — [page by page](manual/en/watch.md)
 
 **[9. SETUP](#9-setup)** — [page by page](manual/en/setup.md)
@@ -3628,7 +3630,7 @@ After logging, the button turns into **VIEW LOG** and opens the logbook in a new
 | The radio looks dead and DXC is open several times | Since 2026-09-07 the instances share one connection and no longer fight over it — the one being relayed to shows `WS↗`. If an instance sits on `WS ...` or `WS off` for more than a few seconds, reload it. A version older than that really does need exactly one DXC window open: the cluster WebSocket accepts a single client, and extra windows evict each other in a reconnect storm that starves the radio's own connection. |
 | `not calibrated for 20m @10% - using the manual 0.25` | that band and power pair has never been measured. Run **CAL PLAN**, or accept the manual gain. |
 | The unattended countdown does not start after loading the page | toggle it off and on again. |
-| PC/Linux: the QSO log is empty, and an amber banner says *WIFILT is on port 8080 this time, not 80* | the program lost its permission to open port 80 (every upgrade or rebuild drops it) and moved to 8080. The log is still there at the old address. Run `sudo setcap cap_net_bind_service=+ep <path to wifilt>` (or `sudo ./install.sh` again) and restart WIFILT. |
+| PC/Linux: the QSO log is empty, and an amber banner says *WIFILT is on port 8080 this time, not 80* | the program lost its permission to open port 80 (every upgrade or rebuild drops it) and moved to 8080. The log is still there at the old address. Run `sudo setcap cap_net_bind_service,cap_sys_time=+ep <path to wifilt>` (or `sudo ./install.sh` again) and restart WIFILT. |
 
 ---
 
@@ -4598,6 +4600,14 @@ for reliable chat and files; it works **Rapid QSO** on 500 Hz for POTA, SOTA and
 logged to QRPLog's **OHF** log; and it carries **Winlink e-mail** (PAT MAIL) over a link. It
 needs a radio on ICOM-LAN in **USB-D** and holds the same single-operator session as the other
 DATA tabs ([section 12](#12-transmit-safety)). It runs on the ESP32 and on a PC or Raspberry Pi.
+
+---
+
+## 8d. DATA — TIME
+
+UTC from a long-wave time signal, for the computer's clock or for WIFILT's own (PC, Raspberry Pi, Android).
+
+*Page by page: [manual/en/data-time.md](manual/en/data-time.md) · [česky](manual/cs/data-time.md)*
 
 ---
 

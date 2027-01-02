@@ -61,7 +61,7 @@ CXX_SOURCES := \
   arduino/Arduino.cpp arduino/WString.cpp arduino/Print.cpp \
   arduino/Stream.cpp arduino/IPAddress.cpp \
   platform/paths.cpp platform/process_args.cpp platform/update.cpp \
-  platform/vpn.cpp platform/vpn_code.cpp platform/voacap.cpp \
+  platform/vpn.cpp platform/vpn_code.cpp platform/voacap.cpp platform/clock.cpp \
   platform/android_net.cpp platform/esp_compat.cpp platform/freertos_compat.cpp \
   fs/EEPROM.cpp fs/FS.cpp \
   net/WiFi.cpp net/WiFiUdp.cpp net/WebServer.cpp net/ESPmDNS.cpp \
@@ -88,8 +88,9 @@ all: $(BUILD_DIR)/$(TARGET)
 # One capability covers all three, because it belongs to the process rather than
 # to a port. It is stored on the inode, so EVERY rebuild drops it: run this again
 # after each `make`, or the audio channel fails with a bind error.
+# cap_sys_time is for the page TIME: the computer's clock from a radio station.
 setcap: $(BUILD_DIR)/$(TARGET)
-	sudo setcap cap_net_bind_service=+ep $(abspath $(BUILD_DIR)/$(TARGET))
+	sudo setcap cap_net_bind_service,cap_sys_time=+ep $(abspath $(BUILD_DIR)/$(TARGET))
 	@echo "granted; re-run after every rebuild"
 
 $(BUILD_DIR)/$(TARGET): $(OBJECTS)

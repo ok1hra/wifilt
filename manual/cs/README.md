@@ -30,6 +30,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 | **DATA → WSPR** | `/wspr.html` | [data-wspr.md](data-wspr.md) |
 | **DATA → Mercury** | `/mercury.html` | [data-mercury.md](data-mercury.md) |
 | **DATA → OHF** | `/ohf.html` | [data-ohf.md](data-ohf.md) |
+| **DATA → TIME** — UTC z časového vysílače (PC, RPi, Android) | `/time.html` | [data-time.md](data-time.md) |
 | **SETUP** — nastavení | `/setup` | [setup.md](setup.md) |
 | **LOGSYNC** — záloha, import, synchronizace | `/datasync` | [logsync.md](logsync.md) |
 | **BD** — pásmový dekodér (HW rev 04) | `/bd` | [bd.md](bd.md) |
@@ -50,7 +51,7 @@ sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 3. **DXC** — [DX cluster](dxc.md). V QRPLogu rozdělí stránku; z ostatních stránek se otevře ve
    vlastním okně 600×750.
 4. **DATA** — digitální druhy provozu ([JS8Call](data-js8call.md), [RTTY](data-rtty.md),
-   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md)), vybírané ve vlastní
+   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md), [TIME](data-time.md)), vybírané ve vlastní
    podnavigaci stránky. Rádio smí v jednu chvíli ovládat jen jeden z nich.
    **SWR** vedle ní otevře [měření SWR](#swr--anténa-přes-celé-pásmo).
 5. **SETUP** — [nastavení](setup.md); vede i na [LOGSYNC](logsync.md). Na desce s

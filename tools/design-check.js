@@ -48,7 +48,7 @@ const tap = sel => async page => { await page.evaluate(s => document.querySelect
 const PAGES = {
   log: {url: "/log.html"}, dxc: {url: "/dxc.html"}, data: {url: "/data.html"},
   rtty: {url: "/rtty.html"}, jtty: {url: "/jtty.html"}, ohf: {url: "/ohf.html"},
-  wspr: {url: "/wspr.html"}, mercury: {url: "/mercury.html"}, setup: {url: "/setup.html"},
+  wspr: {url: "/wspr.html"}, mercury: {url: "/mercury.html"}, time: {url: "/time.html"}, setup: {url: "/setup.html"},
   datasync: {url: "/datasync.html"}, bd: {url: "/bd.html"}, update: {url: "/update.html"},
   watch: {url: "/watch.html"},
 };

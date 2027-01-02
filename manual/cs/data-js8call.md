@@ -298,4 +298,4 @@ objeví, jen dokud interfejs profil ještě nemá.
 | `TX buffer underrun` | síť nestíhá — tablet blíž k přístupovému bodu. |
 | Nic nejde přes hotspot z Androidu | izolace klientů rozbije audio cestu; použijte běžný router. |
 | `not calibrated for 20m @10%` | spusťte **CAL PLAN**, nebo přijměte ruční zisk. |
-| PC: prázdný deník, banner *port 8080 this time* | program ztratil oprávnění k portu 80; `sudo setcap cap_net_bind_service=+ep <wifilt>` a restart. |
+| PC: prázdný deník, banner *port 8080 this time* | program ztratil oprávnění k portu 80; `sudo setcap cap_net_bind_service,cap_sys_time=+ep <wifilt>` a restart. |

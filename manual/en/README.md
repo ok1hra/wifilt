@@ -29,6 +29,7 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
 | **DATA → WSPR** | `/wspr.html` | [data-wspr.md](data-wspr.md) |
 | **DATA → Mercury** | `/mercury.html` | [data-mercury.md](data-mercury.md) |
 | **DATA → OHF** | `/ohf.html` | [data-ohf.md](data-ohf.md) |
+| **DATA → TIME** — UTC from a time signal (PC, RPi, Android) | `/time.html` | [data-time.md](data-time.md) |
 | **SETUP** | `/setup` | [setup.md](setup.md) |
 | **LOGSYNC** — backup, import, sync | `/datasync` | [logsync.md](logsync.md) |
 | **BD** — band decoder (HW rev 04) | `/bd` | [bd.md](bd.md) |
@@ -49,7 +50,7 @@ dialogs and folded sections are sub-chapters with their own numbered screenshot.
 3. **DXC** — the [DX cluster](dxc.md). In QRPLog it splits the page; from any other page it
    opens its own 600×750 window.
 4. **DATA** — the digital modes ([JS8Call](data-js8call.md), [RTTY](data-rtty.md),
-   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md)), chosen in the page's
+   [JTTY](data-jtty.md), [WSPR](data-wspr.md), [Mercury](data-mercury.md), [OHF](data-ohf.md), [TIME](data-time.md)), chosen in the page's
    own sub-navigation. Only one can drive the radio at a time.
    **SWR**, next to it, opens the [SWR measurement](#swr--the-antenna-over-the-whole-band).
 5. **SETUP** — [configuration](setup.md); also the way to [LOGSYNC](logsync.md). A **BD** tab

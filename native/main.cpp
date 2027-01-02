@@ -39,6 +39,7 @@
 #include "FS.h"
 #include "WebServer.h"
 #include "WiFi.h"
+#include "clock.h"
 #include "paths.h"
 #include "platform_caps.h"
 #include "radio_transport.h"
@@ -113,7 +114,7 @@ void printUsage(const char *program) {
       "  --port N          HTTP port (default 80)\n"
 #else
       "  --port N          HTTP port (default 80; needs root or\n"
-      "                    setcap cap_net_bind_service=+ep)\n"
+      "                    setcap cap_net_bind_service,cap_sys_time=+ep)\n"
 #endif
       "  --dxc-port N      DXC WebSocket port (default 82)\n"
       "  --audio-port N    audio (AUD1) WebSocket port (default 83)\n"
@@ -216,6 +217,8 @@ const AssetCheck kRequiredAssets[] = {
   {"/deeprtty-worker.js", "RTTY DEC 2 = DeepRTTY (the pages fall back to the classic decoder)"},
   {"/deepcw-net.bin",    "QRPlog's CW palette (DeepCW)"},
   {"/deepcw-worker.js",  "QRPlog's CW palette (DeepCW)"},
+  {"/time-dsp.js",       "the TIME page"},
+  {"/time-dsp.wasm", "the TIME page"},
   {"/log-cw-panel.js",   "QRPlog's CW palette (DeepCW)"},
 };
 const char *const kGeneratedAssets[] = {"/js8-decoder.wasm.br", "/js8-jsc.bin.br",
@@ -332,6 +335,10 @@ uint16_t nativeHomeHttpPort() { return g_homeHttpPort; }
 const char *nativeAssetReportJson() { return g_assetReportJson.c_str(); }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  // The elevated half of the page TIME (clock.h): sets the clock, nothing else.
+  if (argc == 3 && !strcmp(argv[1], "--set-clock")) return nativeClockElevated(argv[2]);
+#endif
   nativeProcessArgvSet(argc, argv);
 
   uint16_t port = 0;

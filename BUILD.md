@@ -262,7 +262,7 @@ make -C native win        # Windows .exe, cross-compiled with mingw-w64: native/
 make -C native arm64      # 64-bit Raspberry Pi OS, cross-compiled: native/build-arm64/wifilt
 make -C native run        # build and run against ./native/_run as the config directory, port 8080
                           # (82/83 fall back to 8082/8083 without the capability)
-make -C native setcap     # grant cap_net_bind_service — redo after every rebuild, it lives on the inode
+make -C native setcap     # grant cap_net_bind_service (ports 80-83) and cap_sys_time (page TIME) — redo after every rebuild, it lives on the inode
 ```
 
 Requirements: `g++`/`gcc` with C++17 for the Linux target; for the Windows cross-build,
@@ -313,7 +313,7 @@ Installing what `dist` produces:
 | Unpack | `tar xzf wifilt-*-linux-x86_64.tar.gz` | `tar xzf wifilt-*-linux-arm64.tar.gz` | any zip tool |
 | Run without installing | `sudo ./wifilt` | `sudo ./wifilt` | double-click `wifilt.exe` |
 | Install | `sudo ./install.sh` → `/opt/wifilt` | `sudo ./install.sh` → `/opt/wifilt` | — nothing to install, the `.exe` is fully static |
-| Privilege | `install.sh` grants `cap_net_bind_service`; redone on every upgrade | same as Linux | none — first run, allow it through the Windows Firewall prompt |
+| Privilege | `install.sh` grants `cap_net_bind_service` and `cap_sys_time`; redone on every upgrade | same as Linux | none — first run, allow it through the Windows Firewall prompt |
 | Autostart | a `systemd` unit is written but **not enabled** — starting a transmitter's control interface at boot is a decision, not a side effect of installing | same as Linux | — |
 | Configuration | `~/.config/wifilt`; reinstalling never touches it, same guarantee as the box's `cfg` partition surviving a firmware update | same as Linux | next to the `.exe` |
 | One-click start | `start-wifilt.sh` → `/opt/wifilt/start-wifilt.sh` | same as Linux | double-click `start-wifilt.bat` |

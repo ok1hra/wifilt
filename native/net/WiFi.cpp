@@ -769,7 +769,7 @@ wifilt_socket_t WiFiServer::openListener(uint16_t target, std::string *error,
 #else
       fprintf(stderr,
               "WIFILT |   ports below 1024 need root, or:\n"
-              "WIFILT |   sudo setcap cap_net_bind_service=+ep <path to wifilt>\n");
+              "WIFILT |   sudo setcap cap_net_bind_service,cap_sys_time=+ep <path to wifilt>\n");
 #endif
     }
     if (*taken)

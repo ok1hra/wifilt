@@ -90,7 +90,7 @@
         fix: platform === "windows"
           ? "Another program holds that port. Start WIFILT with --audio-port 9083 (any free port)."
           : "Start WIFILT with --audio-port 9083 (any free port), or give it the right to use "
-            + "low ports: sudo setcap cap_net_bind_service=+ep <path to wifilt> — then restart WIFILT."};
+            + "low ports: sudo setcap cap_net_bind_service,cap_sys_time=+ep <path to wifilt> — then restart WIFILT."};
     }
     if (reached === false) {
       var webPort = web ? (Number(web.actual) || 80) : 80;

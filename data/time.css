@@ -1,0 +1,99 @@
+/* TIME page (time.html): what is its own. The shell, the radio bar and the
+   sections are data.css's. */
+
+.time-page { --face: 232px; }
+.time-body { display: grid; gap: var(--s4); padding: var(--s4); align-content: start; }
+.time-body > * { min-width: 0; }
+.time-row { display: flex; align-items: center; gap: var(--s4); }
+.time-note { margin: 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.time-note.warn { color: var(--amber); }
+.time-note.bad { color: var(--red); }
+.time-note code { font-family: var(--font-mono); user-select: all; overflow-wrap: anywhere; color: var(--text); }
+.time-go {
+  flex: none; min-width: 112px; min-height: var(--ctl); padding: var(--s3) var(--s5);
+  border: 1px solid var(--accent-solid); border-radius: var(--r-sm); background: var(--accent-solid); color: var(--on-solid); font-weight: 600;
+}
+.time-go:hover:not(:disabled) { background: var(--accent-line); }
+.time-go:disabled, .time-go.quiet { border-color: var(--line2); background: var(--panel2); color: var(--text); }
+.time-dial { cursor: default; }
+.time-dial:hover { border-color: var(--line2); background: var(--sunken); }
+.time-dial small { font-weight: 600; }
+.radio-model { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+
+/* A station: its name and place, what was measured, the carrier's own picture. */
+.time-stations { display: grid; gap: var(--s2); }
+.time-station {
+  display: grid; grid-template-columns: 18px 78px minmax(0, 1fr) 62px; align-items: center; gap: var(--s1) var(--s3);
+  min-height: 56px; padding: var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--panel); color: var(--text); text-align: left;
+}
+.time-station:hover { background: var(--panel2); }
+.time-station[aria-checked="true"] { border-color: var(--accent); background: var(--accent-bg); }
+.time-station .mark { width: 14px; height: 14px; border: 2px solid var(--line2); border-radius: 50%; }
+.time-station[aria-checked="true"] .mark { border: 4px solid var(--accent); }
+.time-station b { display: block; font-size: var(--fs-md); }
+.time-station small { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time-station .khz { font-family: var(--font-mono); }
+.time-station .meter { display: block; height: 10px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+.time-station .meter i { display: block; width: 0; height: 100%; background: var(--dim); transition: width .3s; }
+.time-station .meter i.ok { background: var(--green); }
+.time-station .meter i.poor { background: var(--amber); }
+.time-station .db { font-family: var(--font-mono); text-align: right; white-space: nowrap; }
+.time-station.busy { border-color: var(--accent-line); }
+.time-station.busy .meter i { width: 100%; background: var(--accent-line); animation: time-busy 1s ease-in-out infinite alternate; }
+.time-station canvas { width: 62px; height: 24px; display: block; }
+.time-station .best { color: var(--accent); }
+@keyframes time-busy { from { opacity: .25; } to { opacity: .8; } }
+@media (prefers-reduced-motion: reduce) { .time-station .meter i { animation: none !important; transition: none; } }
+
+/* How far it got. */
+.time-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.time-steps li { padding-top: var(--s2); border-top: 4px solid var(--line); color: var(--dim); font-size: var(--fs-sm); }
+.time-steps li.now { border-color: var(--accent-line); color: var(--text); }
+.time-steps li.done { border-color: var(--green); color: var(--text); }
+.time-codes { display: flex; gap: var(--s2); }
+.time-codes[hidden] { display: none; }
+.time-codes button { border-radius: var(--r-full); color: var(--muted); }
+.time-codes button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+
+.time-picture { display: grid; gap: var(--s3); }
+.time-picture > * { min-width: 0; }
+.time-picture[hidden] { display: none; }
+.time-picture h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.time-picture h3 b { color: var(--accent); font-family: var(--font-mono); }
+.time-picture h3 small { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; }
+.time-picture canvas { width: 100%; display: block; }
+.time-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s2); }
+.time-fields.wide { grid-template-columns: 1fr; }
+.time-fields > div { min-width: 0; padding: var(--s2) var(--s3); border-left: 3px solid var(--k); background: var(--panel2); font-size: var(--fs-sm); }
+.time-fields > .was { opacity: .75; }
+.time-fields span { display: block; color: var(--muted); }
+.time-fields b { display: block; font-family: var(--font-mono); font-weight: 600; overflow-wrap: anywhere; }
+.time-fields b.ok { color: var(--green); }
+.time-fields b.bad { color: var(--amber); }
+.time-fields > div > small { color: var(--muted); }
+
+.time-face { width: min(100%, var(--face)); aspect-ratio: 1; justify-self: center; display: block; }
+.time-date { margin: 0; text-align: center; color: var(--muted); }
+.time-facts { display: grid; gap: var(--s1); margin: 0; }
+.time-facts > div { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.time-facts > div[hidden] { display: none; }
+.time-facts dt { color: var(--muted); }
+.time-facts dd { margin: 0; text-align: right; font-family: var(--font-mono); }
+.time-facts dd.off { color: var(--amber); }
+.time-facts dd.ok { color: var(--green); }
+.time-body > .time-go { justify-self: stretch; }
+.time-internal { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3); border: 1px solid var(--green-line); border-radius: var(--r-sm); background: var(--green-bg); }
+.time-internal[hidden] { display: none; }
+.time-internal button { flex: none; }
+.time-more > summary { display: flex; align-items: center; color: var(--muted); cursor: pointer; }
+.time-more > summary::before { content: "+"; width: 16px; color: var(--accent); font-family: var(--font-mono); }
+.time-more[open] > summary::before { content: "−"; }
+.time-more > :not(summary) { margin-top: var(--s3); }
+.time-more label { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.time-more input { width: 88px; text-align: right; font-family: var(--font-mono); }
+
+@media (max-width: 671px) {
+  .time-page { --face: min(66vw, 46vh); }
+  .time-body { padding: var(--s3); }
+}

@@ -58,7 +58,7 @@ make -C "$ROOT/native" >/dev/null || { echo "build failed"; exit 1; }
 # attempted silently: it succeeds on CI (passwordless sudo) and is skipped on a
 # workstation, where the audio half then reports itself as skipped rather than
 # failing for a reason that has nothing to do with the code.
-sudo -n setcap cap_net_bind_service=+ep "$BINARY" 2>/dev/null || true
+sudo -n setcap cap_net_bind_service,cap_sys_time=+ep "$BINARY" 2>/dev/null || true
 
 # A fresh EEPROM image is all 0xFF, which the sketch reads as "start in AP mode".
 # Byte 0 = 0 selects station mode. The DX-cluster fields follow the byte map

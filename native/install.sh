@@ -134,7 +134,7 @@ fi
 
 # The one privileged step. It is a property of the file, so it has to be redone
 # after every upgrade -- which is why upgrading means re-running this script.
-setcap cap_net_bind_service=+ep "$PREFIX/wifilt"
+setcap cap_net_bind_service,cap_sys_time=+ep "$PREFIX/wifilt"
 
 # local-trx (docs/local-trx-implementace.md) is optional and bundled into the
 # release archive by tools/release.sh's own separate step, sitting right next

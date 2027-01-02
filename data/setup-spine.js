@@ -387,7 +387,7 @@
       + "<dt>On a PC: the QSO log is suddenly empty</dt>"
       + "<dd>WIFILT moved to port 8080 because it lost the permission for port 80 (every "
       + "upgrade or rebuild drops it) — the log is still at the old address. "
-      + "<code>sudo setcap cap_net_bind_service=+ep &lt;path to wifilt&gt;</code>, then restart.</dd>"
+      + "<code>sudo setcap cap_net_bind_service,cap_sys_time=+ep &lt;path to wifilt&gt;</code>, then restart.</dd>"
       + "<dt>TX buffer underrun, broken transmissions</dt>"
       + "<dd>The network is not keeping up with the audio: move the tablet closer to the "
       + "access point. Phone hotspots isolate clients and break the audio path.</dd>"

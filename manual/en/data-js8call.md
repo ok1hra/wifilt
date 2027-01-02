@@ -303,4 +303,4 @@ only while the interface has no profile yet.
 | `TX buffer underrun` | the network does not keep up — move the tablet closer to the access point. |
 | Nothing on an Android hotspot | client isolation breaks the audio path; use a normal router. |
 | `not calibrated for 20m @10%` | run **CAL PLAN**, or accept the manual gain. |
-| PC: empty log, banner *port 8080 this time* | the program lost permission for port 80; `sudo setcap cap_net_bind_service=+ep <wifilt>` and restart. |
+| PC: empty log, banner *port 8080 this time* | the program lost permission for port 80; `sudo setcap cap_net_bind_service,cap_sys_time=+ep <wifilt>` and restart. |

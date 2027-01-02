@@ -65,9 +65,10 @@ while IFS= read -r -d '' file; do
     # QRPlog's CW palette (log-cw-panel.js) runs DeepCW (deepcw-net.js,
     # -worker.js and the 800 KB weights deepcw-net.bin): PC/RPi/Windows only
     # (CAP_DEEP_CW).
+    # Time signals (time.html, time-dsp.wasm): CAP_TIME_SIGNAL, native only.
     # OHFD's receiver (ohf-deep.js, 75 kB) has no page here yet (IonoSpotter
     # runs it); on the box it would only cost flash.
-    watch.html*|watch.js*|watch.css*|ohf-watch.js*|ohf-deep.js*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*)
+    watch.html*|watch.js*|watch.css*|ohf-watch.js*|ohf-deep.js*|update.html*|update.js*|update.css*|vpn-setup.js*|deeprtty*|voacap.js*|deepcw*|log-cw-panel.js*|time.html*|time.js*|time.css*|time-view.js*|time-dsp.*)
       [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || continue ;;
   esac
   case "$file" in
@@ -107,6 +108,8 @@ done
 # A page left out is also named in the image's addon-tabs.json as {"hide":
 # "/x.html"}, and data/addon-tabs.js takes the links to it off the other pages.
 hidden_pages=()
+# The native-only page every DATA page has a tab for.
+[[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] || hidden_pages+=("/time.html")
 for addon_data in ${ADDON_DIRS[@]+"${ADDON_DIRS[@]}"}; do
   [[ "${WIFILT_NATIVE_ASSETS:-0}" == 1 ]] && break
   omit="$(dirname "$addon_data")/spiffs-omit"
