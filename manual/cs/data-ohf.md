@@ -397,25 +397,27 @@ začne se stejným.
 
 ## Na rádiu
 
-Obrázky níže pocházejí ze skutečného spojení dvou stanic WIFILT: **IC-705** (OK1HRA, přes Wi-Fi,
-10 W) a **IC-7610** (OK4DC, kabelem, 30 W), obě do umělé zátěže, na 14,105 MHz USB-D.
+Obrázky níže pocházejí ze skutečného spojení dvou stanic WIFILT: **IC-7610** (OK4DC,
+kabelem, 30 W, WIFILT na PC) a **IC-705** (OK1HRA, přes Wi-Fi, 10 W, WIFILT na ESP32), obě do umělé
+zátěže, na 14,105 MHz USB-D. Je vidět strana OK4DC.
 
 ![Spojení na rádiu](../img/ohf-air-main.png)
 
-1. **Model** — IC-705 této stanice.
+1. **Model** — IC-7610 této stanice. Červený **CAL PLAN** vedle říká, že pro pásmo 20 m nemá toto
+   rádio kalibraci.
 2. **2.8 kHz** — používají se široké stupně.
 3. **Vodopád** — živé spektrum přes 2,8 kHz kanál. Pod ním jsou 500 Hz sloty a slyšené značky
    s jejich SNR.
-4. **Statistika spojení** — spojení s OK4DC je CONNECTED a vysílá se na **G4** (5,4 kb/s ve
-   vzduchu). OK4DC přichází se SNR 30 dB a EVM −19 dB, o 18 Hz mimo kmitočet, s rozptylem
-   zpoždění 0,28 ms. **TX CHECK** je nejlepší EVM, jaké protistanice naměřila na vašich
+4. **Statistika spojení** — spojení s OK1HRA je CONNECTED a vysílá se na **G5** (6,8 kb/s ve
+   vzduchu). OK1HRA přichází se SNR 24 dB a EVM −20 dB, o 2 Hz mimo kmitočet, s rozptylem
+   zpoždění 0,70 ms. **TX CHECK** je nejlepší EVM, jaké protistanice naměřila na vašich
    burstech. Nejvyšší stupně potřebují zhruba −26 dB.
 5. **Konstelace** posledního přijatého burstu: G5, 32-APSK.
-6. **Log vysílání** — každé odeslané potvrzení (SACK) a jak dlouho čekalo na volný kanál.
+6. **Log vysílání** — každý přijatý burst s rychlostním stupněm, SNR a EVM a každé odeslané potvrzení (SACK).
 
 ![Chat a soubory přes spojení](../img/ohf-air-files.png)
 
-1. **Spojení v logu chatu** — volání, odeslaný soubor (8768 B), přijatý soubor (6847 B,
+1. **Spojení v logu chatu** — volání, odeslaný soubor (8767 B), přijatý soubor (6848 B,
    SHA-256 OK) a řádek chatu od protistanice.
 2. **Přijatý soubor** — ✓, když sedí kontrolní součet; kliknutím se stáhne.
 

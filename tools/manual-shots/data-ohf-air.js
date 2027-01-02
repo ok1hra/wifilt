@@ -8,6 +8,8 @@
 //   LANG=en_US.UTF-8 OHF_AIR=1 OHF_AIR_PEER=http://127.0.0.12:8302 \
 //     node tools/manual-shots.js --base http://127.0.0.11:8301 data-ohf-air
 //
+// The box has no TIME page, so photograph a native instance; the peer may be a box.
+//
 // The warmup opens the peer's page in the same browser, connects to it, sends a
 // file each way and a chat line, and leaves the link up for the pictures; the
 // last shot disconnects and closes the peer's page.
@@ -17,7 +19,7 @@ const path = require('path');
 
 const V = { width: 1400, height: 1000 };
 const PEER = process.env.OHF_AIR_PEER || 'http://127.0.0.12:8302';
-const SEC = (s) => `details[data-section="${s}"]`;
+const COLUMN = (s) => `.pult-block:has(details[data-section="${s}"])`;
 let peer = null;   // the other station's page
 
 const until = async (p, h, fn, arg, ms, what) => {
@@ -92,16 +94,16 @@ const shots = [
       { n: 1, sel: '#radioModel', at: 'b' },
       { n: 2, sel: '#ohfWidthPill', at: 'b' },
       { n: 3, sel: '#ohfLiveSpectrum', at: 'tl', dx: 30, dy: 16, out: 0, box: false },
-      { n: 4, sel: '#ohfStats', at: 'tl' },
+      { n: 4, sel: '#ohfStats', at: 'tl', dx: 12 },
       { n: 5, sel: '#ohfConstellation', at: 'tl' },
       { n: 6, sel: '#ohfTxLog', at: 'tr', dx: -24, dy: 12, out: 0, box: false },
     ],
   },
   {
-    name: 'ohf-air-files', reuse: true, keep: true, viewport: V, prepare: only('chat', 'files'),
-    clip: [SEC('chat'), SEC('files')], pad: 16,
+    name: 'ohf-air-files', reuse: true, keep: true, viewport: { width: 1400, height: 800 }, prepare: only('chat', 'files'),
+    clip: [COLUMN('chat'), COLUMN('files')], pad: 0,
     marks: [
-      { n: 1, sel: '#ohfChatLog', at: 'tr', dx: -90, dy: 40, out: 0, box: false },
+      { n: 1, sel: '#ohfChatLog', at: 'tr', dx: -24, dy: 160, out: 0, box: false },
       { n: 2, sel: '#ohfInbox', at: 'tl' },
     ],
     after: async (p, h) => {

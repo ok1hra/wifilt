@@ -405,26 +405,28 @@ station starts with them.
 
 ## On the air
 
-The pictures below come from a real link between two WIFILT stations: an **IC-705** (OK1HRA, on
-Wi-Fi, 10 W) and an **IC-7610** (OK4DC, wired, 30 W), both into dummy loads, at 14.105 MHz USB-D.
+The pictures below come from a real link between two WIFILT stations: an **IC-7610** (OK4DC,
+wired, 30 W, WIFILT on a PC) and an **IC-705** (OK1HRA, on Wi-Fi, 10 W, WIFILT on an ESP32), both into
+dummy loads, at 14.105 MHz USB-D. You see the OK4DC side.
 
 ![A link on the air](../img/ohf-air-main.png)
 
-1. **Model** — the IC-705 of this station.
+1. **Model** — the IC-7610 of this station. The red **CAL PLAN** beside it says that this radio has
+   no calibration for the 20 m band.
 2. **2.8 kHz** — the wide gears are in use.
 3. **Waterfall** — the live spectrum across the 2.8 kHz channel. Below it are the 500 Hz slots and
    the calls heard, with their SNR.
-4. **Link statistics** — the link is CONNECTED to OK4DC and sends at **G4** (5.4 kb/s on air).
-   OK4DC arrives with an SNR of 30 dB and an EVM of −19 dB, 18 Hz off frequency, with a delay
-   spread of 0.28 ms. **TX CHECK** is the best EVM the peer has measured on your bursts.
+4. **Link statistics** — the link is CONNECTED to OK1HRA and sends at **G5** (6.8 kb/s on air).
+   OK1HRA arrives with an SNR of 24 dB and an EVM of −20 dB, 2 Hz off frequency, with a delay
+   spread of 0.70 ms. **TX CHECK** is the best EVM the peer has measured on your bursts.
    The top gears need about −26 dB.
 5. **Constellation** of the last burst received: G5, 32-APSK.
-6. **Transmit log** — each acknowledgement (SACK) sent, and how long it waited for a clear
-   channel.
+6. **Transmit log** — each burst received, with its gear, SNR and EVM, and each acknowledgement
+   (SACK) sent.
 
 ![Chat and files over the link](../img/ohf-air-files.png)
 
-1. **The link in the chat log** — the call, the file sent (8768 B), the file received (6847 B,
+1. **The link in the chat log** — the call, the file sent (8767 B), the file received (6848 B,
    SHA-256 OK) and the peer's chat line.
 2. **Received file** — ✓ when its checksum matches; click to download.
 
