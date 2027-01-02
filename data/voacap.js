@@ -54,7 +54,8 @@
     '<path d="M8 1.5V5.4M8 10.6v3.9M1.5 8h3.9M10.6 8h3.9" stroke="currentColor" stroke-width="1.2"/></svg></button>';
 
   var CSS =
-    '.c-dx .dx-link{display:inline-block;max-width:calc(100% - 15px * var(--zoom));overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}' +
+    '.c-dx .dx-link{display:inline-block;max-width:calc(100% - 15px * var(--zoom));overflow:hidden;text-overflow:ellipsis;vertical-align:middle}' +
+    '@media(pointer:coarse){.c-dx .dx-link{max-width:calc(100% - var(--ctl-dense))}}' +
     '.voa-ico,.voa-ico:hover{display:inline-block;border:0;background:none;padding:0 0 0 calc(3px * var(--zoom));margin:0;color:var(--dim);cursor:pointer;line-height:0;vertical-align:middle}' +
     '.voa-ico:hover{color:var(--text)}.voa-ico svg{width:calc(11px * var(--zoom));height:calc(11px * var(--zoom))}' +
     '.voa-pal{--fg:#b8f7c0;--dim:#6e8f74;--line:#1b3320;--head:#102416;--warn:#ffd166;--btn:#18341f;--btn2:#23472c;color-scheme:dark;' +

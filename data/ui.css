@@ -141,9 +141,14 @@ small { font-size: max(var(--fs-xs), .85em); }
   :is(.topbar, .site-topbar) .nav-menu:not(.nav-open) > a:not(.tab-active):not(.subtab-active) { display: none; }
   /* DATA modes join the same menu; the bar says which one this is. */
   .site-topbar .subtabs .nav-pick, .site-topbar .subtabs:not(.nav-open) { display: none; }
-  .site-topbar .tab-active[data-mode] { min-width: 0; flex: 0 1 auto; padding-inline: var(--s2); font-size: var(--fs-sm); }
+  .site-topbar .tab-active[data-mode] { flex: none; padding-inline: var(--s2); font-size: var(--fs-sm); }
   .site-topbar .nav-menu:not(.nav-open) { flex-wrap: nowrap; }
-  .site-topbar .topbar-fw-sep { margin-inline: 0 !important; }
+  /* Battery radios add GPS and the display switch: what does not fit in one
+     line goes into two, never over the name of the page. */
+  .site-topbar .topbar-fw { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 var(--s3); flex: 1 1 0; min-width: 0; }
+  .site-topbar .topbar-fw-sep { display: none; }
+  /* Each item is a 24 px row of its own, so two rows do not take each other's taps. */
+  .site-topbar .topbar-fw > a, .site-topbar .topbar-fw .topbar-pwr { display: inline-flex; align-items: center; height: 24px; margin-block: 0; padding-block: 0; }
   .site-topbar .tab-active[data-mode]::after { content: " · " attr(data-mode); white-space: pre; }
   :is(.topbar, .site-topbar) .nav-open > a:not([hidden]) { order: 1; flex: 1 0 100%; padding-inline: var(--s5); font-size: var(--fs-lg); }
 }

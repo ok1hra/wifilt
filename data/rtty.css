@@ -420,3 +420,4 @@ body.radio-transmitting .rtty-scope::after {
 
 /* In the pult the received text takes the height of its block. */
 .pult-body .rtty-rx-log { height: max(160px, calc(100cqh - 39px)); }
+#rttyTxText::placeholder { white-space: nowrap; }   /* one row high */
