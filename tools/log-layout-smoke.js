@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
-// QRPlog's two layouts: the large entry row on a desktop, and the phone with the
+// QRPlog's two layouts: the quiet entry row on a desktop, and the phone with the
 // entry at the top and the newest QSO under it. A fake /state, no radio.
 
 const http = require("http"), fs = require("fs"), path = require("path");
@@ -37,10 +37,13 @@ const box = sel => `(()=>{const r=document.querySelector(${JSON.stringify(sel)})
   try {
     await b.size(1440, 900); await b.open(url); await sleep(900);
     await type("DL5XYZ"); await sleep(600);
-    check("desktop: the other station is beside the entry", await b.eval(`document.getElementById("whoCountry").textContent==="Germany"&&/^\\d+ km, \\d+°, CQ 14, ITU 28$/.test(document.getElementById("whoWhere").textContent)`),
-      await b.eval(`document.querySelector(".log-who").textContent`));
+    const who = await b.eval(`(()=>{const t=[...document.querySelectorAll(".log-statusbar,.log-input-row,.log-msg-line")].map(e=>e.innerText).join(" ");return {country:t.split("Germany").length-1,az:t.split("\u00b0").length-1,arrow:getComputedStyle(document.getElementById("azIndicator")).visibility}})()`);
+    check("desktop: country and azimuth are said once, the arrow points", who.country === 1 && who.az === 1 && who.arrow === "visible", who);
+    const [arrow, field] = [await b.eval(box("#azIndicator")), await b.eval(box("#inpCall"))];
+    check("desktop: the arrow is in front of Call", arrow.r <= field.l && arrow.t < field.b && arrow.b > field.t, {arrow, field});
     await type(""); await sleep(600);
-    check("and goes with the call", await b.eval(`document.querySelector(".log-who-text").textContent===""`));
+    check("and goes with the call", await b.eval(`getComputedStyle(document.getElementById("azIndicator")).visibility==="hidden"&&document.getElementById("sbDxccGroup").style.display==="none"`));
+    check("and Call stays where it was", Math.abs((await b.eval(box("#inpCall"))).l - field.l) < 1);
     await b.eval(rows(1, 60)); await b.eval("JournalBottom.pin()"); await sleep(60);
     check("desktop: the newest QSO is the last row, in view", await inView(60) && (await b.eval(box('.qso-row[data-qso-id="60"]'))).t > (await b.eval(box('.qso-row[data-qso-id="59"]'))).t);
     const wide = await b.eval(`["btnOpenLog","btnMacros","btnHelp","btnGitSync","btnGitSyncCfg","chkGlobalSearch","btnCallQ","btnNrQ","btnRunMode","btnTrx1","btnTrx2"].filter(i=>!document.getElementById(i).getClientRects().length)`);

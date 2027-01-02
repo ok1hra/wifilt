@@ -1849,10 +1849,6 @@ const sbManualFreq     = document.getElementById('sbManualFreq');
 const sbManualMode     = document.getElementById('sbManualMode');
 
 function renderDxccStatus(dxcc) {
-  document.getElementById('whoCountry').textContent = dxcc ? dxcc.country || '' : '';
-  document.getElementById('whoWhere').textContent = !dxcc ? '' : [
-    dxcc.qrbKm != null ? dxcc.qrbKm + ' km' : '', dxcc.azimuthDeg != null ? dxcc.azimuthDeg + '°' : '',
-    dxcc.cqZone ? 'CQ ' + dxcc.cqZone : '', dxcc.ituZone ? 'ITU ' + dxcc.ituZone : ''].filter(Boolean).join(', ');
   if (!dxcc) {
     sbDxccGroup.style.display = 'none';
     azIndicator.classList.remove('az-active');

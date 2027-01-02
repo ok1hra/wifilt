@@ -2702,33 +2702,14 @@ body {
 @media (max-width: 671px) { .log-input-rst { width: 56px; padding-inline: var(--s2); text-align: center; } }
 
 /* ── Entry row (DESIGN.md, "The log") ───────────────────────────────────────
-   Wide: one large row with the labels over the fields and the other station
-   beside it. Phone: the entry is at the top, where the keyboard cannot cover it,
+   Wide: one quiet row, the direction arrow in front of the call. The status bar
+   above it says who the station is, once; the journal header names the reports.
+   Phone: the entry is at the top, where the keyboard cannot cover it,
    the newest QSO right under it, and the buttons at the thumb. */
-.log-who { display: none; }
-.log-cap { text-transform: uppercase; }
-
 @media (min-width: 672px) {
-  .log-input-row { align-items: flex-end; gap: var(--s4); padding: var(--s4) var(--s5) var(--s2); border-top: 1px solid var(--line2); }
-  .log-input-group { flex-direction: column; align-items: flex-start; gap: var(--s2); }
-  .log-input-group .log-field-lbl { align-self: flex-start; font-size: var(--fs-sm); font-weight: 600; line-height: 1; }
-  .log-input-row .log-input { height: 50px; font-size: 24px; /* raw: between --fs-xl and -2xl, the number read at arm's length */ }
-  .log-input-row #inpCall { width: 226px; }
-  .log-input-row #inpExch { width: 180px; }
-  .log-input-row .log-input-rst { width: 82px; }
-  .log-input-row #btnPrevEx { height: 50px; }
-  .log-global-search-label { align-self: center; margin-left: 0; }
-  .log-input-row > .log-global-search-label { margin-left: auto; }
-  .log-msg-line { padding-inline: var(--s5); }
-  .log-statusbar, .log-btn-bar { padding-inline: var(--s5); }
+  .log-statusbar, .log-input-row, .log-msg-line, .log-btn-bar { padding-inline: var(--s5); }
   /* Tools, not keys of a contact: no frame until they have something to say. */
   .log-btn-tools :is(.btn-trx, .btn-help):not(.btn-trx-active, .gs-busy, .gs-error, .gs-incoming, .btn-backup-pending, .pa-live, :hover, :focus-visible) { border-color: transparent; background: none; color: var(--muted); }
-}
-@media (min-width: 1056px) {
-  .log-who { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; align-self: center; justify-content: flex-end; }
-  .log-who-text { min-width: 0; text-align: right; }
-  .log-who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--entry-text); font: 600 var(--fs-xl)/1.3 var(--font-sans); }
-  .log-who-text > span { color: var(--muted); font-size: var(--fs-md); white-space: nowrap; }
 }
 
 .more-bar { display: none; }
@@ -2749,7 +2730,7 @@ body {
   .log-input-row, .kbd-open .log-input-row { display: grid; grid-template-columns: 64px 64px minmax(0, 1fr); gap: var(--s3); }
   .log-input-group { min-width: 0; }
   .log-input-group:has(#inpCall), #btnPrevEx { grid-column: 1 / -1; }
-  .log-input-row .log-cap, .log-field-lbl:not(.log-field-lbl-serial) { display: none; }
+  .log-field-lbl:not(.log-field-lbl-serial) { display: none; }
   .log-input-group .log-field-lbl-serial { font-size: var(--fs-xs); }
   .log-merged-pair { flex: 1; min-width: 0; }
   .log-merged-pair .log-input { flex: 1; width: auto; min-width: 0; }

@@ -103,9 +103,11 @@ has the syntax. A new section goes into both. To bring a section on screen for
 the operator call `Pult.reveal(el)`; to say something is new there,
 `Pult.notice(name)`, which never switches what they are looking at.
 
-**The log.** Desktop: the journal, under it one large entry row with labels over
-the fields and the other station beside them; tools have no frame. The fields have
-no outline either: the fill shows the field, green shows the focus. Phone: entry at
+**The log.** Desktop: the journal, under it the status bar and one entry row, with
+no line between them. The status bar says who the station is, and nothing repeats
+it; the arrow in front of Call shows the direction. Only Exch has a label, beside
+the field and not bold; the journal header names the reports. Fields have no
+outline: the fill shows the field, green the focus. Tools have no frame. Phone: entry at
 the top, where the keyboard cannot cover it, the newest QSO right under it, four
 buttons at the thumb, everything else behind "⋯" (`.more-bar`, which copies the
 state of the real buttons and puts a dot on "⋯" when one needs attention).

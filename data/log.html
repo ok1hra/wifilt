@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QRPLog — WIFILT</title>
   <link rel="stylesheet" href="/ui.css?v=0f9ab435">
-  <link rel="stylesheet" href="/log.css?v=7c2b4c3c">
+  <link rel="stylesheet" href="/log.css?v=3b2e8d68">
 </head>
 <body>
   <!-- Split shell (2026-09-07). Everything the log itself is lives in the RIGHT
@@ -192,7 +192,7 @@
     <div class="log-input-row">
       <!-- Call + attached button (RUN: *?  /  S&P: check) -->
       <div class="log-input-group">
-        <span class="log-field-lbl log-cap">CALL</span>
+        <span class="log-az-indicator" id="azIndicator"></span>
         <div class="log-merged-pair">
           <input id="inpCall"
                  class="log-input log-input-l"
@@ -212,30 +212,24 @@
            below carries "Snt" and "Rcv" in the same order, which is the legend.
            Neither field is reachable by the Enter flow — the cursor runs
            Call → Exch — so they stay out of the way until deliberately clicked. -->
-      <div class="log-input-group">
-        <span class="log-field-lbl log-cap">SENT</span>
-        <input id="inpRst"
-               class="log-input log-input-rst"
-               type="text"
-               maxlength="3"
-               autocomplete="off"
-               spellcheck="false"
-               title="RST sent"
-               aria-label="RST sent"
-               placeholder="599">
-      </div>
-      <div class="log-input-group">
-        <span class="log-field-lbl log-cap">RCVD</span>
-        <input id="inpRstRcvd"
-               class="log-input log-input-rst"
-               type="text"
-               maxlength="3"
-               autocomplete="off"
-               spellcheck="false"
-               title="RST received"
-               aria-label="RST received"
-               placeholder="599">
-      </div>
+      <input id="inpRst"
+             class="log-input log-input-rst"
+             type="text"
+             maxlength="3"
+             autocomplete="off"
+             spellcheck="false"
+             title="RST sent"
+             aria-label="RST sent"
+             placeholder="599">
+      <input id="inpRstRcvd"
+             class="log-input log-input-rst"
+             type="text"
+             maxlength="3"
+             autocomplete="off"
+             spellcheck="false"
+             title="RST received"
+             aria-label="RST received"
+             placeholder="599">
       <!-- Exch + nr? attached -->
       <div class="log-input-group">
         <span class="log-field-lbl" id="lblExch">EXCH</span>
@@ -254,12 +248,6 @@
         </div>
       </div>
       <button id="btnPrevEx" class="btn-action btn-action-hidden" type="button" title="Re-send previous exchange">prev exch</button>
-      <!-- Who the call in the form is, large: country, distance, direction. The
-           status bar has the rest. -->
-      <div class="log-who" aria-hidden="true">
-        <span class="log-az-indicator" id="azIndicator"></span>
-        <span class="log-who-text"><b id="whoCountry"></b><span id="whoWhere"></span></span>
-      </div>
       <label class="log-global-search-label" title="Search for duplicates and partial matches across all logs, not just the active one">
         <input type="checkbox" id="chkGlobalSearch"> global
       </label>
@@ -446,7 +434,7 @@
   <script src="/log-db.js?v=84a052c3"></script>
   <script src="/station-identity.js?v=a1a20249"></script>
   <script src="/log-export.js?v=d2501b9a"></script>
-  <script src="/log.js?v=15da063a"></script>
+  <script src="/log.js?v=e36d974c"></script>
   <!-- After log.js: it reads window.LogRadio (for setRunMode) and log.js reads
        window.LogDxcSplit only from inside a channel callback, never at load. -->
   <script src="/log-dxc-split.js?v=295ebac7"></script>
