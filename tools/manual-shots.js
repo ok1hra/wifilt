@@ -322,7 +322,7 @@ const helpers = { sleep, sections, tune, level, annotate, redact, clickText, unt
                 continue;
               }
               await tp.screenshot({ path: file, clip, captureBeyondViewport: need > now.height });
-            } else await tp.screenshot({ path: file, fullPage: !!shot.fullPage });
+            } else await tp.screenshot({ path: file });
             const at = [before, clip, await measure()].map(c => JSON.stringify(c));
             if (at[0] === at[1] && at[1] === at[2]) break;
             if (tries === 6) { console.warn('   the page kept moving, look at this picture'); break; }
