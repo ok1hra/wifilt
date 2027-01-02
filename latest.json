@@ -1,10 +1,10 @@
 {
-  "rev": "20270101", "build": 0, "version": "20270101",
+  "rev": "20270102", "build": 0, "version": "20270102",
   "oi3": { "fw": "20261225", "rev": "20261225" },
   "assets": {
-    "linux-x86_64": { "name": "wifilt-20270101-linux-x86_64.tar.gz", "size": 10322296, "sha256": "69e384c9bd3a87e56e192e743584844d29f24ef4138da56f5c3af08b8ba00106" },
-    "linux-arm64": { "name": "wifilt-20270101-linux-arm64.tar.gz", "size": 16526433, "sha256": "94483f548deb832c21ef0e2957cd61a6703f07c344ec531ae70f15c7ee9a25bf" },
-    "windows-x64": { "name": "wifilt-20270101-windows-x64.zip", "size": 17403015, "sha256": "6b82d60882058e71264705c6bab97e46da12fe035b7eebee8cb8147f1ae07668" },
-    "android": { "name": "wifilt-20270101-android.apk", "size": 10686362, "sha256": "eaa0053c643947398a44b5f0c6b760190ed283c5e07eb69560fdabec016aae86" }
+    "linux-x86_64": { "name": "wifilt-20270102-linux-x86_64.tar.gz", "size": 10281127, "sha256": "4127a4fc4224d7de39a2cc7ae5853f30825eabd0524c945bdf6a7c80dcfa29d3" },
+    "linux-arm64": { "name": "wifilt-20270102-linux-arm64.tar.gz", "size": 16485587, "sha256": "da29319504123d1b20cfa1d27cc66b594b797682c3845beb91796a05e3093ea5" },
+    "windows-x64": { "name": "wifilt-20270102-windows-x64.zip", "size": 17362339, "sha256": "bc486c31ea43d777dd5b5cb081fbb4e2b58f2f874daa2baeef0ec0fb760bb122" },
+    "android": { "name": "wifilt-20270102-android.apk", "size": 10645506, "sha256": "f9c57b17423fdb3cb3024d3a6c5b1f0d4e687b061084c4bdb60abab2309a9b92" }
   }
 }
