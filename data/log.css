@@ -107,10 +107,8 @@
   --light-bg: var(--entry);
 
   --input-active-bg: var(--green-solid);
-  --input-active-bd: var(--green);
   --input-active-tx: var(--on-solid);
   --input-idle-bg: var(--entry-field);
-  --input-idle-bd: var(--entry-line);
   --input-idle-tx: var(--muted);
 
   --btn-on-bg: var(--green-solid);
@@ -734,7 +732,7 @@ body {
   font-weight: bold;
   color: var(--entry-text);
   background: var(--entry-field);
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--r-sm);
   padding: 1px var(--s2);
   vertical-align: middle;
@@ -897,7 +895,7 @@ body {
 
 .log-input {
   background: var(--input-idle-bg);
-  border: 1px solid var(--input-idle-bd);
+  border: 1px solid transparent;  /* the fill is the field: no line around it */
   color: var(--input-idle-tx);
   font-family: var(--font-mono);
   font-size: var(--fs-xl);
@@ -907,18 +905,11 @@ body {
   border-radius: var(--r-md);
   outline: none;
   width: 156px;
-  transition: background 0.08s, border-color 0.08s, color 0.08s;
+  transition: background 0.08s, color 0.08s;
 }
 
-/* Left element of a merged pair — no right rounding, no right border */
-.log-input-l {
-  border-radius: var(--r-md) 0 0 var(--r-md);
-  border-right-width: 0;
-}
-
-.log-input-l:focus {
-  border-right-width: 1px;
-}
+/* Left element of a merged pair — no right rounding */
+.log-input-l { border-radius: var(--r-md) 0 0 var(--r-md); }
 
 /* RST — standalone, no label wrapper */
 .log-input-rst {
@@ -927,7 +918,6 @@ body {
 
 .log-input:focus {
   background: var(--input-active-bg);
-  border-color: var(--input-active-bd);
   color: var(--input-active-tx);
 }
 
@@ -944,10 +934,12 @@ body {
   letter-spacing: 0.06em;
 }
 
-/* Right element of a merged pair — no left rounding, no left border, full height */
-.btn-merged-r {
+/* Right element of a merged pair — no left rounding, no border, full height;
+   one step lighter than the row, or it would have no edge at all */
+.btn-action.btn-merged-r {
+  border: 0;
   border-radius: 0 var(--r-md) var(--r-md) 0;
-  border-left-width: 0;
+  background: var(--hover);
   align-self: stretch;
   height: auto;
 }
@@ -957,6 +949,7 @@ body {
   color: var(--btn-hover-tx);
   border-color: var(--line2);
 }
+@media (hover: hover) { .btn-action.btn-merged-r:hover { background: var(--line2); } }
 
 .btn-action-hidden { display: none; }
 
