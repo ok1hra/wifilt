@@ -75,10 +75,10 @@ module.exports = [
       await p.waitForFunction(() => /REL/.test((document.querySelector('.voa-read') || {}).textContent || ''), { timeout: 30000 }).catch(() => console.warn('   no VOACAP reading'));
       await h.sleep(1500);
     },
-    clip: '.voa-pal', pad: 14,
+    clip: '.voa-pal', pad: 24,
     marks: [
       { n: 1, sel: '.voa-hd', at: 'l', dx: -10, box: false },
-      { n: 2, sel: '.voa-x', at: 'r', dx: 4 },
+      { n: 2, sel: '.voa-x', at: 'l', dx: -8 },
       { n: 3, sel: '.voa-opts', at: 'l', dx: -8 },
       { n: 4, sel: '.voa-wheel', at: 'tl', dx: 20, dy: 20, out: 0, box: false },
       { n: 5, sel: '.voa-read', at: 'l', dx: -8 },
