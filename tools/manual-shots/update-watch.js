@@ -1,19 +1,19 @@
-// UPDATE (/update.html, PC and Raspberry Pi) and WATCH (/watch.html).
+// UPDATE (/update.html, PC and Raspberry Pi). WATCH is in data-js8.js: it needs an operator.
 // "Update now" and "Check now" are never pressed.
 //
-// update-main is taken from the real interface. The other update-* shots play
+// The shots play
 // a locked Raspberry Pi with a new build waiting (or an update under way) by
 // answering /update/info and /update/status from here, so nothing is ever
 // downloaded or installed; any running native WIFILT serves the rest:
 //   node tools/manual-shots.js --base http://127.0.0.1:8833 --only update-banner,... update-watch
 const NOW = Math.floor(Date.now() / 1000);
-const FROM = '20261208.1', TO = '20261211';
+const FROM = '20270102', TO = '20270115';
 const updInfo = (extra) => ({
-  rev: '20261208', build: 1, version: FROM, platform: 'linux', host: 'RPI', busy: false, tx: false, unattended: false,
+  rev: FROM, build: 0, version: FROM, platform: 'linux', host: 'RPI', busy: false, tx: false, unattended: false,
   updater: Object.assign({
     mode: 'pi-locked', locked: true, lockable: true, lockNext: false, state: 'idle', pct: 0,
     check: {
-      rev: TO, build: 0, version: TO, installed: '20261208', installedBuild: 1, installedVersion: FROM,
+      rev: TO, build: 0, version: TO, installed: FROM, installedBuild: 0, installedVersion: FROM,
       platform: 'linux-arm64', asset: 'wifilt-' + TO + '-linux-arm64.tar.gz', size: 9640000, sha256: '',
       channel: 'pages', tokenNeeded: false, checkedAt: NOW - 1260, error: '',
       oi3: { have: true, installed: '20261113', latest: '20261210' },
@@ -22,7 +22,7 @@ const updInfo = (extra) => ({
 });
 const PHASES = ['check', 'download', 'verify', 'unlock', 'backup', 'stop', 'install', 'oi3', 'start', 'health', 'relock', 'done'];
 const LOG = [
-  '----- wifilt-update 2026-12-11T09:12:05+01:00 mode=pi-locked dry=0 -----',
+  '----- wifilt-update 2027-01-15T09:12:05+01:00 mode=pi-locked dry=0 -----',
   '[check] looking for the newest build',
   'installed ' + FROM + ', newest ' + TO + ' (wifilt-' + TO + '-linux-arm64.tar.gz, 9640000 B)',
   '[download] downloading wifilt-' + TO + '-linux-arm64.tar.gz',
@@ -34,7 +34,7 @@ const LOG_UNLOCK = LOG.concat([
   '[unlock] unlocking and rebooting -- the update continues by itself',
 ]);
 const LOG_DONE = LOG_UNLOCK.concat([
-  '----- resumed after the unlock reboot 2026-12-11T09:13:38+01:00 -----',
+  '----- resumed after the unlock reboot 2027-01-15T09:13:38+01:00 -----',
   '[backup] saving the current installation',
   '[stop] stopping WIFILT (the page will reconnect)',
   'running before: wifilt local-trx',
@@ -72,6 +72,8 @@ const openLog = async (p, h) => { await p.evaluate(() => document.querySelectorA
 module.exports = [
   {
     name: 'update-main', url: '/update.html', wait: 5000, viewport: { width: 1100, height: 520 },
+    // the newest version is installed
+    intercept: { '/update/info': { json: Object.assign(updInfo({ check: Object.assign(updInfo().updater.check, { installed: TO, installedBuild: 0, installedVersion: TO }) }), { rev: TO, build: 0, version: TO }) }, '/update/status': { json: { state: 'idle' } } },
     marks: [
       { n: 1, sel: '#revInstalled', at: 'tl' },
       { n: 2, sel: '#revNewest', at: 'tr' },
@@ -139,19 +141,6 @@ module.exports = [
       { n: 1, sel: '#resTitle', at: 'r', dx: 6 },
       { n: 2, sel: '#resLog', at: 'r', dx: 6 },
       { n: 3, sel: '#btnReload', at: 'b' },
-    ],
-  },
-  {
-    name: 'watch-main', url: '/watch.html', wait: 9000, viewport: { width: 1200, height: 800 },
-    prepare: async (p, h) => { await p.evaluate(() => { const w = document.getElementById('waterfallToggle'); if (w && !w.checked) w.click(); }); await h.sleep(4000); },
-    marks: [
-      { n: 1, sel: '#holder', at: 'b' },
-      { n: 2, sel: '#viewers', at: 'b' },
-      { n: 3, sel: '#tabs', at: 'tl' },
-      { n: 4, sel: '#waterfallToggle', at: 'l', dx: -8 },
-      { n: 5, sel: '#listenToggle', at: 'l', dx: -8 },
-      { n: 6, sel: '#waterfall', at: 'tl', dx: 30, dy: 20, out: 0, box: false },
-      { n: 7, sel: '#view', at: 'tl', dx: 30, dy: 20, out: 0, box: false },
     ],
   },
 ];

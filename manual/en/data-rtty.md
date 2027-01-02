@@ -33,7 +33,7 @@ session like the other DATA pages. The same RTTY is available as a floating
    tone falls outside **every** band's data segment (RTTY is worked anywhere in the segment).
 2. *(TIMETABLE — the frequency schedule, as on [JS8](data-js8call.md#frequency-timetable); hidden in
    the picture)*
-3. *(CAL PLAN — shown only in USB-D/LSB-D: real FSK has no audio level to calibrate)*
+3. **CAL PLAN** — shown only in USB-D/LSB-D: real FSK has no audio level to calibrate.
 4. **Mode** — picks the transmit path above.
 5. **Power** — the radio's RF power.
 6. **Model** — what the radio reported.

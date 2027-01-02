@@ -196,7 +196,7 @@ function audit({touch}) {
     config(cfg, radio, 7300 + n);
     const procs = [start("python3", [path.join(ROOT, "tools/icom-lan-fake-radio.py"), "--ip", radio, "--seconds", "120"], "radio" + n + ".log"),
       start("python3", [path.join(ROOT, "tools/dxc-fake-cluster.py"), "--port", String(7300 + n), "--interval", "1", "--seconds", "120"], "dxc" + n + ".log"),
-      start(path.join(ROOT, "native/build/wifilt"), [...dirs, "--config-dir", cfg, "--bind-ip", host, "--lan-port-base", String(51000 + n * 10)], "app" + n + ".log")];
+      start(process.env.WIFILT || path.join(ROOT, "native/build/wifilt"), [...dirs, "--config-dir", cfg, "--bind-ip", host, "--lan-port-base", String(51000 + n * 10)], "app" + n + ".log")];
     for (let i = 0; !(await portOpen(host)); i++) {
       if (i > 60 || procs[2].exitCode !== null) throw new Error("wifilt did not start: " + fs.readFileSync(path.join(WORK, "app" + n + ".log"), "utf8").slice(-1500));
       await sleep(150);

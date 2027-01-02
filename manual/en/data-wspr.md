@@ -9,7 +9,7 @@ over the radio's network audio) and a **receiver** (a port of WSJT-X's `wsprd`, 
 wsprnet.org if you want). It needs a radio on ICOM-LAN and holds the single radio session, like
 the other DATA pages ([JS8Call](data-js8call.md#controls) describes the shared sub-navigation).
 
-> Pictures taken on a dummy load — no spots.
+> The spots in the pictures are examples, decoded from a simulated band.
 
 ![WSPR](../img/wspr-main.png)
 

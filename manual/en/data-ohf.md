@@ -37,9 +37,9 @@ session. It runs on the ESP32 and on a PC/RPi alike.
 Short recipes for the usual situations. Every control is described in the
 [sections](#sections) below.
 
-The pictures were taken on the air: a WIFILT box (ESP32) with an **IC-705** as OK1HRA and a WIFILT
-on a PC with an **IC-7610** as OK4DC, both into dummy loads on 20 m. The numbers in a picture are
-explained just below it.
+The pictures show both ends of every step: OK1HRA with an **IC-705** and OK4DC with an
+**IC-7610**, here two simulated stations. Measurements from real radios are in
+[On the air](#on-the-air). The numbers in a picture are explained just below it.
 
 **Before you start (once):** call sign and locator in SETUP → Identity; the radio in USB-D as in
 [Setting up the radio](#setting-up-the-radio); **CAL PLAN** for the band and power, then

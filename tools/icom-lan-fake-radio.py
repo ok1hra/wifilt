@@ -494,6 +494,10 @@ class CivChannel(Channel):
             self.freq_hz = hz_from_bcd(body[1:])
             self.log(f"-- frequency set to {self.freq_hz} Hz")
             reply(b"\xFB")
+        elif cmd in (0x01, 0x06) and len(body) >= 1:   # set mode: DATA goes off, as on the radio
+            self.mode, self.data_mode = body[0], 0
+            if cmd == 0x06:
+                reply(b"\xFB")
         elif cmd == 0x26 and len(body) >= 2 and body[0] == 0x00:   # set selected VFO mode
             self.mode = body[1]
             if len(body) >= 3:
@@ -609,6 +613,8 @@ class AudioChannel(Channel):
             self.rx_sock.bind(("127.0.0.1", rx_udp))
             self.rx_sock.setblocking(False)
         self.tx_udp = tx_udp
+        # the path to the other station: --rx-noise and --rx-level-file (main())
+        self.rx_noise, self.rx_level, self.rx_level_file = 90, 1.0, None
         self.tx_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if tx_udp else None
         # --tx-dump: every TX audio payload byte, appended in arrival order, so
         # a check can compare what reached the radio byte for byte.
@@ -679,8 +685,14 @@ class AudioChannel(Channel):
             have = min(n, len(self.rx_queue) // 2)
             chunk = struct.unpack(f"<{have}h", bytes(self.rx_queue[:2 * have])) if have else ()
             del self.rx_queue[:2 * have]
+            if self.rx_level_file and self.packets_sent % 10 == 0:
+                try:
+                    self.rx_level = float(open(self.rx_level_file).read())
+                except (OSError, ValueError):
+                    pass
+            noise = self.rx_noise
             for i in range(n):
-                value = (chunk[i] if i < have else 0) + self.rng.randint(-90, 90)
+                value = int((chunk[i] if i < have else 0) * self.rx_level) + self.rng.randint(-noise, noise)
                 payload.append(ulaw_encode(max(-32768, min(32767, value))))
                 self.phase += 1
         else:
@@ -759,6 +771,11 @@ def main():
                         help="port: RX audio is s16le PCM received on 127.0.0.1:PORT instead of the tone")
     parser.add_argument("--tx-udp", type=int, default=0,
                         help="port: TX audio, decoded to s16le PCM, is sent to 127.0.0.1:PORT")
+    parser.add_argument("--rx-noise", type=int, default=90,
+                        help="with --rx-udp: peak of the receiver noise added (default 90)")
+    parser.add_argument("--rx-level-file", default=None,
+                        help="with --rx-udp: file with the factor the other station's audio is "
+                             "multiplied by, re-read while running")
     parser.add_argument("--antenna", default=None,
                         help='"<Hz>:<Hz>" resonance and the half-width of SWR < 1.5: Po and SWR '
                              'meters, tuner ON, split ON, RF power 78 %% (tools/swr-native-check.sh)')
@@ -788,6 +805,7 @@ def main():
               file=sys.stderr)
         return 1
 
+    audio.rx_noise, audio.rx_level_file = args.rx_noise, args.rx_level_file
     channels = [control, civ, audio]
     for channel in channels:
         channel.sock.setblocking(False)

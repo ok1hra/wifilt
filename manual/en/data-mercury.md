@@ -14,8 +14,7 @@ radio's network audio. It needs a radio on ICOM-LAN and holds the single radio s
 2. **Waterfall** — 500–2700 Hz, read-only (the modem picks its own bandwidth).
 3. **CALL A STATION** — call and CQ.
 4. **CONNECTION TEST** — what the handshake measured.
-5. *(STATUS — appears only while a connection is up: live SNR, both ends' mode and bit rate,
-   clean vs. retried frames)*
+5. **STATUS** — appears only while a connection is up ([below](#status)).
 6. **SEND A FILE.**
 7. **SETTINGS.**
 
@@ -53,6 +52,13 @@ radio's network audio. It needs a radio on ICOM-LAN and holds the single radio s
 
 1. Once a call is answered: the peer, the SNR each way and the mode chosen, e.g.
    `Connected with OK2XYZ · SNR RX +4 dB / TX +2 dB · Recommended mode: DATAC3`.
+
+### STATUS
+
+![Status](../img/mercury-status.png)
+
+1. Only while a connection is up: live SNR each way, both ends' mode and bit rate, and how many
+   frames arrived clean or needed a retry.
 
 ### Sending a file
 

@@ -6,8 +6,7 @@ A complete JS8 station in a browser tab: the radio's network audio is the sound 
 decoder and encoder run in the tab (WebAssembly), the interface does the keying and the CAT.
 **It needs a radio on ICOM-LAN** (or local-trx); CI-V and TrxNet carry no audio.
 
-> The pictures were taken with the radio on a dummy load, so the traffic, station and map lists
-> are empty.
+> The stations and messages in the pictures are examples from a simulated band.
 
 ![JS8Call-ICOM](../img/data-js8-main.png)
 
@@ -16,7 +15,8 @@ decoder and encoder run in the tab (WebAssembly), the interface does the keying 
 1. **JS8Call-ICOM**, 2. **RTTY-ICOM**, 3. **JTTY**, 4. **WSPR**, 5. **Mercury** — the DATA
    modes ([RTTY](data-rtty.md), [JTTY](data-jtty.md), [WSPR](data-wspr.md),
    [Mercury](data-mercury.md)). **Only one of them can hold the radio at a time.**
-6. **TS480** — with a TS-480 behind local-trx: a small palette with **⏻ ON/OFF**, the frequency
+6. **OHF** — the [OHF](data-ohf.md) mode. With a TS-480 behind local-trx a **TS480** button follows
+   (not in the picture): a small palette with **⏻ ON/OFF**, the frequency
    and mode from the radio's display, a frequency field (`14074` kHz, `14.074` MHz) with
    **SET**, the mode buttons **LSB USB CW FSK FM AM** and **expand** (the full front panel).
    The dot is green = radio on, grey = off, red = panel cable silent.
@@ -26,6 +26,12 @@ decoder and encoder run in the tab (WebAssembly), the interface does the keying 
     13. **Stations map**, 14. **TELEMETRY**, 15. **SETTINGS**, 16. **Timing and diagnostics** —
     the sections, each described below. Every one folds; the folded header still carries its
     state (e.g. `0 messages`, `1 NEW`), so nothing important hides behind a fold.
+
+**How the DATA pages are laid out.** On a PC the sections stand side by side in columns; the ones
+on the right share a place and are switched with **tabs**. **Drag a section by its header** to
+another column or order — the browser remembers it, and **Reset layout** (shown once something
+was moved) puts the original back. On a tablet the sections stand under each other, and on a phone
+the bar at the bottom switches between them.
 
 **One live page per station.** Opened a second time (another tab or device), the page shows
 *The radio is driven from somewhere else*, says where, and offers **TAKE THE SESSION OVER HERE**

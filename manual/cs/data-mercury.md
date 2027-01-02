@@ -14,8 +14,7 @@ rádia. Potřebuje rádio na ICOM-LAN a drží jedinou session rádia.
 2. **Waterfall** — 500–2700 Hz, jen pro čtení (modem si šířku pásma volí sám).
 3. **CALL A STATION** — volání a CQ.
 4. **CONNECTION TEST** — co změřilo navázání spojení.
-5. *(STATUS — objeví se jen během spojení: živé SNR, druh provozu a rychlost obou stran, čisté vs.
-   opakované rámce)*
+5. **STATUS** — objeví se jen během spojení ([níže](#status)).
 6. **SEND A FILE.**
 7. **SETTINGS.**
 
@@ -53,6 +52,13 @@ rádia. Potřebuje rádio na ICOM-LAN a drží jedinou session rádia.
 
 1. Po přijetí volání: protistanice, SNR oběma směry a zvolený druh provozu, např.
    `Connected with OK2XYZ · SNR RX +4 dB / TX +2 dB · Recommended mode: DATAC3`.
+
+### STATUS
+
+![Stav spojení](../img/mercury-status.png)
+
+1. Jen během spojení: živé SNR oběma směry, druh provozu a rychlost obou stran a kolik rámců
+   přišlo čistě nebo se opakovalo.
 
 ### Odeslání souboru
 

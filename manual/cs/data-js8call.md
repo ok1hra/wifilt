@@ -6,7 +6,7 @@
 kodér běží v záložce (WebAssembly), interfejs klíčuje a ovládá CAT. **Potřebuje rádio na
 ICOM-LAN** (nebo local-trx); CI-V a TrxNet audio nepřenášejí.
 
-> Snímky vznikly s rádiem na umělé zátěži, proto jsou seznamy provozu, stanic a mapa prázdné.
+> Stanice a zprávy na snímcích jsou příklady ze simulovaného pásma.
 
 ![JS8Call-ICOM](../img/data-js8-main.png)
 
@@ -15,7 +15,8 @@ ICOM-LAN** (nebo local-trx); CI-V a TrxNet audio nepřenášejí.
 1. **JS8Call-ICOM**, 2. **RTTY-ICOM**, 3. **JTTY**, 4. **WSPR**, 5. **Mercury** — druhy provozu
    DATA ([RTTY](data-rtty.md), [JTTY](data-jtty.md), [WSPR](data-wspr.md),
    [Mercury](data-mercury.md)). **Rádio smí v jednu chvíli držet jen jeden z nich.**
-6. **TS480** — s TS-480 za local-trx: malá paletka s **⏻ ON/OFF**, kmitočtem a druhem provozu z
+6. **OHF** — druh provozu [OHF](data-ohf.md). S TS-480 za local-trx za ním následuje tlačítko
+   **TS480** (na snímku není): malá paletka s **⏻ ON/OFF**, kmitočtem a druhem provozu z
    displeje rádia, polem kmitočtu (`14074` kHz, `14.074` MHz) s **SET**, tlačítky druhu provozu
    **LSB USB CW FSK FM AM** a **expand** (celý přední panel). Tečka zelená = rádio zapnuté,
    šedá = vypnuté, červená = kabel panelu mlčí.
@@ -25,6 +26,11 @@ ICOM-LAN** (nebo local-trx); CI-V a TrxNet audio nepřenášejí.
     13. **Stations map**, 14. **TELEMETRY**, 15. **SETTINGS**, 16. **Timing and diagnostics** —
     sekce popsané níže. Každá se dá sbalit; sbalená hlavička stále nese stav (např.
     `0 messages`, `1 NEW`), takže za sbalením se nic důležitého neskryje.
+
+**Rozvržení stránek DATA.** Na PC stojí sekce vedle sebe ve sloupcích; ty vpravo sdílejí jedno
+místo a přepínají se **záložkami**. **Sekci přetáhnete za hlavičku** do jiného sloupce nebo
+pořadí — prohlížeč si to zapamatuje a **Reset layout** (objeví se, jakmile něco přesunete) vrátí
+původní stav. Na tabletu jsou sekce pod sebou a na telefonu mezi nimi přepíná lišta dole.
 
 **Jedna živá stránka na stanici.** Otevřená podruhé (jiná záložka nebo zařízení) ukáže *The radio
 is driven from somewhere else*, řekne kde a nabídne **TAKE THE SESSION OVER HERE** a **WATCH

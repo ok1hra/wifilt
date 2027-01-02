@@ -32,7 +32,7 @@ patří této stránce**.
 1. **TRX · kmitočet** — kmitočty RTTY IARU Region 1 (160–10 m). Červeně jen tehdy, když mark padne
    mimo **všechny** datové úseky pásem (RTTY se pracuje kdekoli v úseku).
 2. *(TIMETABLE — rozvrh kmitočtů jako u [JS8](data-js8call.md#rozvrh-kmitočtů); na snímku skrytý)*
-3. *(CAL PLAN — jen v USB-D/LSB-D: skutečné FSK nemá úroveň audia ke kalibraci)*
+3. **CAL PLAN** — jen v USB-D/LSB-D: skutečné FSK nemá úroveň audia ke kalibraci.
 4. **Druh provozu** — určuje cestu vysílání výše.
 5. **Výkon** — RF výkon rádia.
 6. **Model** — co rádio nahlásilo.

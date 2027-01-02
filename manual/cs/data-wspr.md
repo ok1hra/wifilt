@@ -9,7 +9,7 @@ WSJT-X, s volitelným odesíláním na wsprnet.org). Potřebuje rádio na ICOM-L
 session rádia jako ostatní stránky DATA (podnavigaci popisuje kapitola
 [JS8Call](data-js8call.md#ovládací-prvky)).
 
-> Snímky na umělé zátěži — bez spotů.
+> Spoty na snímcích jsou příklady dekódované ze simulovaného pásma.
 
 ![WSPR](../img/wspr-main.png)
 

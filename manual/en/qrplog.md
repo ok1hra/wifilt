@@ -15,7 +15,7 @@ top, below it the band map, the radio status bar, the input row and the button b
 ## Controls
 
 1. **Journal header** — column names: `Nr · Date · Time · Call · Freq · Mode · Snt · Rcv · Exch · TRX · DXCC`.
-   The TRX column is titled with the name of the selected radio (here `TS-480`).
+   The TRX column is titled with the name of the selected radio (here `IC-705`).
 2. **Call (header)** — click it to open a search box that filters the journal by callsign.
 3. **Journal** — the logged QSOs of the active log, newest at the bottom next to the input row.
    **Click a row to edit it** ([Editing a QSO](#editing-a-qso)). The DXCC column shows the
@@ -55,8 +55,8 @@ top, below it the band map, the radio status bar, the input row and the button b
 20. **TRX buttons** — choose which configured radio the log talks to (`Alt+1/2/3`); the
     labels are the names from SETUP. Only configured slots are shown.
 21. **`?`** — [keyboard shortcuts](#keyboard-shortcuts-).
-22. **TS480** — the [TS-480 display palette](#ts480-palette) (only with a TS-480 behind
-    local-trx). A **PA** button appears here when an EXPERT amplifier announces itself on
+22. *(not in the picture)* **TS480** — the [TS-480 display palette](#ts480-palette) (only with a
+    TS-480 behind local-trx). A **PA** button appears here when an EXPERT amplifier announces itself on
     TrxNet ([PA palette](#pa-palette)).
 23. **LOG** — the [log manager](#log-manager-log): open, create, export logs. Lit while a log
     is active; hover to see its name.
@@ -369,7 +369,7 @@ With a Kenwood TS-480 whose control panel is replaced by [local-trx](setup.md):
 
 1. **Title** — drag to move.
 2. **⏻** — switch the radio on/off (green = on).
-3. **AF** — play the radio's receive audio in this browser. With AF on, in SSB/AM/FM a
+3. *(not in the picture)* **AF** — play the radio's receive audio in this browser. With AF on, in SSB/AM/FM a
    **PTT** button appears for transmitting the browser's microphone (secure origin only;
    drops after 1 s without audio or 3 minutes).
 4. **Expand** — opens the full photo-accurate front panel in its own window.
@@ -404,7 +404,7 @@ and says so when it does not.
 8. **DOWNLOAD JSON NOW** — until git is set up, a JSON backup also downloads by itself 30
    minutes after the last QSO.
 9. **Guide on GitHub** — the full description.
-10. **Open log viewer** — the read-only web page of the log on GitHub Pages.
+10. *(once it is set up; not in the picture)* **Open log viewer** — the read-only web page of the log on GitHub Pages.
 11. **✕** — close.
 
 **Setting it up:** create a GitHub repository (tick *Add a README*), create a fine-grained token

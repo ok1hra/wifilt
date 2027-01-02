@@ -18,10 +18,36 @@ const GS_REDACT = { '#gsRepo': 'owner/log-repository' };
 let found = null;
 const post = (h, body) => fetch(h.BASE + '/cmd?radio=lan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
+// What the palettes hear on tools/manual-stand.sh (MANUAL_TRAFFIC=0: nothing is sent).
+const rttyAir = async (p, h) => {
+  if (process.env.MANUAL_TRAFFIC === '0') return;
+  const peer = await h.openPeer(p, '/rtty.html');
+  await h.level(0.05); await h.sleep(9000);
+  await peer.evaluate(() => {
+    const e = document.getElementById('rttyTxText'); e.value = 'CQ TEST OK4DC OK4DC TEST '.repeat(7);
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+  });
+  await h.sleep(22000);
+};
+const cwAir = async (h) => {
+  if (process.env.MANUAL_TRAFFIC === '0') return h.sleep(25000);
+  await h.level(0.5);
+  const air = require('child_process').spawn(process.execPath, [require('path').join(__dirname, 'stand', 'cw-air.js'), '28'], { stdio: 'inherit' });
+  await h.sleep(26000); air.unref();
+};
+
+// The journal, macros and RTTY palette with the radio in RTTY; AFSK for the palette's signal.
+const tuneTo = (name, hz, mode) => ({ name, url: '/state', session: true, noShot: true, wait: 300, prepare: async (p, h) => {
+  if (process.env.MANUAL_TRAFFIC === '0') return;
+  await h.tune(h.BASE, hz, mode); await h.sleep(1200);
+} });
+
 module.exports = [
+  tuneTo('tune-log', 14085000, 'RTTY'),
   {
     name: 'qrplog-main', url: '/log', wait: W, storage: only(),
-    prepare: async (p, h) => { await p.evaluate(() => LogDxcSplit.open()); await p.waitForSelector('#dxcBandBox.dxc-active', { timeout: 40000 }).catch(() => {}); await p.evaluate(() => LogDxcSplit.close()); await h.sleep(1500); await p.waitForSelector('#dxcBandBox.dxc-active', { timeout: 30000 }).catch(() => console.warn('   no band map')); await typeCall(p, h, 'OE3XYZ'); },
+    prepare: async (p, h) => { const dxc = await p.browser().newPage(); await dxc.goto(h.BASE + '/dxc.html'); await p.bringToFront();   /* somebody reading the cluster keeps it connected, and the band map on */ await p.waitForSelector('#dxcBandBox.dxc-active', { timeout: 30000 }).catch(() => console.warn('   no band map')); await typeCall(p, h, 'OE3XYZ'); },
     viewport: { width: 1400, height: 760 },
     marks: [
       { n: 1, sel: '#logJournalHeader', at: 'l', dx: 12, out: 0, box: false },
@@ -39,13 +65,12 @@ module.exports = [
       { n: 13, sel: '#inpRstRcvd', at: 't' },
       { n: 14, sel: '#inpExch', at: 't' },
       { n: 15, sel: '#btnNrQ', at: 't' },
-      { n: 16, sel: '#chkGlobalSearch', at: 'l', dx: -8 },
+      { n: 16, sel: '#chkGlobalSearch', at: 'b', dy: 4 },
       { n: 17, sel: '#macroPreview', at: 'l', dx: 320, out: 0, box: false },
       { n: 18, sel: '#btnRunMode', at: 't' },
       { n: 19, sel: '#btnRttyPopup', at: 't' },
       { n: 20, sel: '#btnTrx1', at: 't' },
       { n: 21, sel: '#btnHelp', at: 't' },
-      { n: 22, text: 'TS480', in: 'button', at: 't' },
       { n: 23, sel: '#btnOpenLog', at: 't' },
       { n: 24, sel: '#btnMacros', at: 't' },
       { n: 25, sel: '#btnGitSync', at: 't' },
@@ -97,8 +122,8 @@ module.exports = [
     clip: '#macroEditorModal .lm-box', pad: 16,
     marks: [
       { n: 1, sel: '.mx-help', at: 'tl' },
-      { n: 2, sel: '#mxSerialEnable', at: 'tr' },
-      { n: 3, sel: '#mxSerialBase', at: 'tl' },
+      { n: 2, sel: '#mxSerialEnable', at: 'l', dx: -8 },
+      { n: 3, sel: '#mxSerialBase', at: 'tr' },
       { n: 4, sel: '#mxTabCw', at: 'tl' },
       { n: 5, sel: '#mxTabRtty', at: 't' },
       { n: 6, sel: '#mxTabJtty', at: 'tr' },
@@ -119,10 +144,10 @@ module.exports = [
     prepare: async (p, h) => { await p.focus('#inpCall'); await p.keyboard.press('Space'); await typeCall(p, h, 'G4AAA'); },
     clip: ['#dupeView', '#chkGlobalSearch', '#inpCall'], pad: 14,
     marks: [
-      { n: 1, sel: '#dupeView', at: 'tl', dx: 18, dy: 14, out: 0 },
+      { n: 1, sel: '#dupeView', at: 't', dx: -260, dy: 14, out: 0 },
       { n: 2, sel: '#dupeView [class*=close], #dupeView button', at: 'l', dx: -10 },
       { n: 3, sel: '#inpCall', at: 'bl', dx: 12 },
-      { n: 4, sel: '#chkGlobalSearch', at: 'l', dx: -10 },
+      { n: 4, sel: '#chkGlobalSearch', at: 'b', dy: 4 },
     ],
   },
   {
@@ -137,12 +162,14 @@ module.exports = [
       { n: 5, sel: '#inpCall', at: 'bl', dx: 12 },
     ],
   },
+  tuneTo('tune-afsk', 14085000, 'USB-D'),
   {
-    name: 'qrplog-rtty-palette', url: '/log', wait: 15000, viewport: { width: 1400, height: 760 },
-    storage: only({ 'wifilt-rtty-panel': { open: true, x: 0, width: 560, height: 340 } }),
+    name: 'qrplog-rtty-palette', url: '/log', wait: 9000,
+    prepare: async (p, h) => { await rttyAir(p, h); }, after: async (p, h) => { await h.closePeer(); }, viewport: { width: 1400, height: 760 },
+    storage: only({ 'wifilt-rtty-panel': { open: true, x: 40, width: 560, height: 340 } }),
     clip: ['#rttyPanel'], pad: 18,
     marks: [
-      { n: 1, sel: '#rttyPanelHead', at: 'l', dx: 30, out: 0, box: false },
+      { n: 1, sel: '#rttyPanelHead', at: 'tl', dx: 12, box: false },
       { n: 2, sel: '#rttyPanelZoom', at: 'b' },
       { n: 3, sel: '#rttyPanelClean', at: 'b' },
       { n: 4, sel: '#rttyPanelState', at: 'b' },
@@ -152,6 +179,7 @@ module.exports = [
       { n: 8, sel: '#rttyPanelRx', at: 'tr', dx: -24, dy: 24, out: 0, box: false },
     ],
   },
+  tuneTo('tune-rtty', 14085000, 'RTTY'),
   {
     name: 'tune-cw', url: '/state', noShot: true, wait: 500, prepare: async (p, h) => {
       found = await (await fetch(h.BASE + '/state?radio=lan')).json();
@@ -159,15 +187,17 @@ module.exports = [
       await post(h, { type: 'setFrequency', frequency: '7025000' });
       await h.sleep(700);
       await post(h, { type: 'setMode', mode: 'CW' });
+      if (process.env.MANUAL_TRAFFIC !== '0') await post(h, { type: 'civ.raw', data: '14090128' });   // CW pitch 600 Hz, as cw-air.js
       await h.sleep(1500);
     },
   },
   {
-    name: 'qrplog-cw-palette', url: '/log', wait: 35000, viewport: { width: 1400, height: 760 },
+    name: 'qrplog-cw-palette', url: '/log', wait: 8000,
+    prepare: async (p, h) => { await cwAir(h); }, viewport: { width: 1400, height: 760 },
     storage: only({ 'wifilt-cw-panel': { open: true, x: 40, width: 520, height: 260, gap: 120 } }),
     clip: ['#cwPanel'], pad: 18,
     marks: [
-      { n: 1, sel: '#cwPanelHead .rtty-panel-title', at: 'l', dx: -2 },
+      { n: 1, sel: '#cwPanelHead', at: 'tl', dx: 12, box: false },
       { n: 2, sel: '#cwPanelAuto', at: 'b' },
       { n: 3, sel: '#cwPanelClear', at: 'b' },
       { n: 4, sel: '#cwPanelState', at: 'b' },
@@ -195,11 +225,17 @@ module.exports = [
   {
     name: 'qrplog-ts480', url: '/log', wait: 15000, viewport: { width: 1400, height: 760 },
     storage: only({ 'wifilt-ts480-panel': { open: true, x: 500, width: 480, af: false } }),
+    prepare: async (p, h) => {
+      const base = 'http://' + new URL(h.BASE).hostname + ':8765/ts480/';
+      if (!await p.$('.ltx480-pal')) for (const f of ['config.js', 'qrplog.js']) await p.addScriptTag({ url: base + f });
+      await h.sleep(3000);
+      if (await p.evaluate(() => /POWER OFF/.test(document.querySelector('.ltx480-pal').textContent))) await p.evaluate(() => document.querySelector('.ltx480-pal-head button').click());   // the simulator starts switched off
+      await h.sleep(6000);
+    },
     clip: ['.ltx480-pal'], pad: 18,
     marks: [
       { n: 1, sel: '.ltx480-pal-title', at: 'tl' },
       { n: 2, sel: '.ltx480-pal-head button', i: 0, at: 'b' },
-      { n: 3, sel: '.ltx480-pal-head button', i: 1, at: 'b' },
       { n: 4, sel: '.ltx480-pal-head button:last-child', at: 'r', dx: 2 },
       { n: 5, sel: '.ltx480-pal-body', at: 'c', dx: 60, out: 0, box: false },
       { n: 6, sel: '.ltx480-grip', at: 'br' },
@@ -210,7 +246,7 @@ module.exports = [
     prepare: async (p, h) => { await p.select('#statsMult', 'prefixes').catch(() => {}); await h.sleep(800); },
     clip: ['#statsPanel'], pad: 20,
     marks: [
-      { n: 1, sel: '#statsThead', at: 'tr', dx: 4 },
+      { n: 1, sel: '#statsThead', at: 'l', dx: -8 },
       { n: 2, sel: '#statsQso', at: 'r', dx: 4 },
       { n: 3, sel: '#statsMult', at: 'l', dx: -8 },
       { n: 4, sel: '#statsClose', at: 'r', dx: 4 },

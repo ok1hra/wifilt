@@ -11,9 +11,9 @@ Každá stránka rozhraní má zde vlastní kapitolu. Kapitola začíná snímke
 ovládacími prvky; seznam pod ním vysvětluje každé číslo a jak ho používat. Paletky, dialogy a
 sbalované sekce jsou podkapitoly s vlastním očíslovaným snímkem.
 
-> Snímky jsou z linuxové verze (Raspberry Pi) s Kenwoodem TS-480 za local-trx a rádiem na umělé
-> zátěži — proto jsou seznamy přijatého provozu prázdné. Soukromé údaje (MAC adresa, hesla, klíče,
-> adresa VPN) jsou zamaskované. Popisky rozhraní jsou anglicky, tak jak je uvidíte na obrazovce.
+> Snímky jsou z linuxové verze, pořízené na dvou simulovaných stanicích, které se navzájem slyší —
+> nic se nevysílalo; značky, zprávy a spoty jsou jen příklady. Soukromé údaje (MAC adresa, hesla,
+> klíče, adresa VPN) jsou zamaskované nebo vymyšlené. Popisky rozhraní jsou anglicky, tak jak je uvidíte na obrazovce.
 > Úplná referenční příručka se všemi podrobnostmi a důvody chování je
 > [SOFTWARE.md](../../SOFTWARE.md) (anglicky).
 

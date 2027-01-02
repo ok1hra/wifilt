@@ -15,7 +15,7 @@ pod ním pásmová mapa, stavový řádek rádia, vstupní řádek a lišta tla�
 ## Ovládací prvky
 
 1. **Záhlaví deníku** — sloupce `Nr · Date · Time · Call · Freq · Mode · Snt · Rcv · Exch · TRX · DXCC`.
-   Sloupec TRX nese jméno vybraného rádia (zde `TS-480`).
+   Sloupec TRX nese jméno vybraného rádia (zde `IC-705`).
 2. **Call (záhlaví)** — kliknutím otevřete vyhledávací pole, které filtruje deník podle značky.
 3. **Deník** — spojení aktivního deníku, nejnovější dole u vstupního řádku. **Kliknutím na
    řádek ho upravíte** ([Úprava spojení](#úprava-spojení)). Sloupec DXCC ukazuje zemi a
@@ -53,7 +53,7 @@ pod ním pásmová mapa, stavový řádek rádia, vstupní řádek a lišta tla�
 20. **Tlačítka TRX** — kterému z nastavených rádií deník patří (`Alt+1/2/3`); popisky jsou
     jména ze SETUP. Zobrazí se jen nastavené sloty.
 21. **`?`** — [klávesové zkratky](#klávesové-zkratky-).
-22. **TS480** — [paletka displeje TS-480](#paletka-ts480) (jen s TS-480 za local-trx).
+22. *(na snímku není)* **TS480** — [paletka displeje TS-480](#paletka-ts480) (jen s TS-480 za local-trx).
     Je-li v síti TrxNet koncový stupeň EXPERT, objeví se zde **PA** ([paletka PA](#paletka-pa)).
 23. **LOG** — [správce deníků](#správce-deníků-log): otevřít, založit, exportovat. Svítí,
     když je některý deník aktivní; po najetí myší ukáže jeho jméno.
@@ -363,7 +363,7 @@ S Kenwoodem TS-480, jehož ovládací panel nahrazuje [local-trx](setup.md):
 
 1. **Titulek** — přetažením přesunete.
 2. **⏻** — zapnutí/vypnutí rádia (zelená = zapnuto).
-3. **AF** — přehrává přijímané audio rádia v tomto prohlížeči. Se zapnutým AF se v SSB/AM/FM
+3. *(na snímku není)* **AF** — přehrává přijímané audio rádia v tomto prohlížeči. Se zapnutým AF se v SSB/AM/FM
    objeví **PTT** pro vysílání mikrofonu prohlížeče (jen na zabezpečeném původu; vypne se po
    1 s bez audia nebo po 3 minutách).
 4. **Rozbalit** — otevře celý fotorealistický přední panel ve vlastním okně.
@@ -398,7 +398,7 @@ nepřijde.
 8. **DOWNLOAD JSON NOW** — dokud git není nastaven, stáhne se JSON záloha i sama 30 minut po
    posledním spojení.
 9. **Guide on GitHub** — úplný popis.
-10. **Open log viewer** — webová stránka deníku na GitHub Pages (jen pro čtení).
+10. *(po nastavení; na snímku není)* **Open log viewer** — webová stránka deníku na GitHub Pages (jen pro čtení).
 11. **✕** — zavřít.
 
 **Nastavení:** založte repozitář na GitHubu (zaškrtněte *Add a README*), vytvořte fine-grained

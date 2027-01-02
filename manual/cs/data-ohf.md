@@ -36,9 +36,9 @@ session rádia. Běží na ESP32 i na PC/RPi.
 
 Krátké postupy pro běžné situace. Podrobnosti ke každému prvku jsou v [sekcích](#sekce) níže.
 
-Obrázky jsou z vysílání: krabička WIFILT (ESP32) s **IC-705** jako OK1HRA a WIFILT na PC
-s **IC-7610** jako OK4DC, obě rádia do umělé zátěže na 20 m. Čísla v obrázku vysvětluje řádek pod
-ním.
+Obrázky ukazují každý krok z obou stran: OK1HRA s **IC-705** a OK4DC s **IC-7610**, zde dvě
+simulované stanice. Měření ze skutečných rádií je v kapitole [Na rádiu](#na-rádiu). Čísla
+v obrázku vysvětluje řádek pod ním.
 
 **Než začnete (jednou):** značka a lokátor v SETUP → Identity; rádio v USB-D podle
 [nastavení rádia](#nastavení-rádia); **CAL PLAN** pro pásmo a výkon a pak **TEST BURST**

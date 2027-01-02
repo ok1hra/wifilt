@@ -13,6 +13,13 @@ const redactVpn = async (p) => p.evaluate(() => {
     .replace(/\b10\.\d+\.\d+\.\d+\b/g, '10.20.30.40')
     .replace(/OK1HRA-RPI/g, 'OK1ABC-RPI');
 });
+const VPN = {
+  '/vpn/status': { json: {
+    mode: 'ok', reason: '', locked: false, paired: true, enabled: true, desc: 'OK1ABC-RPI', supernode: 'remoteqth.com:82', community: 'wl-demo0000',
+    tap: true, ip: '10.20.30.40/24', edge: true, sn: { addr: 'remoteqth.com:82', age: 12 },
+    peers: [{ desc: 'OK1ABC-LAPTOP', ip: '10.20.30.57/24', mode: 'p2p', age: 4 }], at: 1, viaVpn: false, edgeError: '', helper: null } },
+  '/vpn/code': { json: { code: '' } },
+};
 const labels = (sec, count, from) => Array.from({ length: count }, (_, i) => ({ n: (from || 1) + i, sel: `#${sec} .setup-section-body label`, i, at: 'tl' }));
 const openStep = (i) => async (p, h) => {
   await p.evaluate((i) => { const heads = document.querySelectorAll('.spine-step .spine-head'); if (heads[i] && heads[i].getAttribute('aria-expanded') !== 'true') heads[i].click(); }, i);
@@ -36,7 +43,7 @@ module.exports = [
       { n: 4, sel: '.spine-step', i: 2, at: 'r', dx: -100, out: 0, box: false },
       { n: 5, sel: '.spine-step', i: 3, at: 'r', dx: -30, out: 0, box: false },
       { n: 6, sel: '.spine-step', i: 4, at: 'r', dx: -30, out: 0, box: false },
-      { n: 7, sel: '.spine-step', i: 5, at: 'r', dx: -30, out: 0, box: false },
+      { n: 7, sel: '.spine-step', i: 5, at: 'tr', dx: -30, dy: 22, out: 0, box: false },
       { n: 8, sel: '.spine-whatnext', at: 'tr', dx: -30, dy: 16, out: 0, box: false },
       { n: 9, sel: '.spine-trouble', at: 'r', dx: -30, out: 0, box: false },
       { n: 10, sel: '#txGainSection', at: 'r', dx: -30, out: 0, box: false },
@@ -70,7 +77,11 @@ module.exports = [
     { n: 3, text: 'CALIBRATE (WSPR PAGE) ↗', in: 'a,button', at: 'tl' },
     { n: 4, sel: '#txGainForget', at: 'tr' },
   ]),
-  section('setup-dxcluster', 'dxcSection', labels('dxcSection', 4).concat([{ n: 5, sel: '#dxcLoginCall', at: 'l', dx: -8 }])),
+  section('setup-dxcluster', 'dxcSection', labels('dxcSection', 6).concat([{ n: 7, sel: '#dxcLoginCall', at: 'r', dx: 4 }]), {
+    prepare: async (p, h) => {
+      await p.evaluate(() => { const d = document.getElementById('dxcSection'); d.open = true; d.scrollIntoView({ block: 'start' }); });
+      await h.sleep(1500);
+    } }),
   section('setup-rkey', 'rkeySection', labels('rkeySection', 4).concat([
     { n: 5, sel: '#btnRkeyGenerate', at: 'tr' },
     { n: 6, sel: '#rkeyGrid', at: 'tl' },
@@ -84,6 +95,7 @@ module.exports = [
   ])),
   section('setup-log', 'logSettingsSection', [{ n: 1, sel: '#ls_blockedDxcc', at: 'tl' }]),
   section('setup-logsync', 'logsyncSection', [{ n: 1, text: 'OPEN LOGSYNC ↗', in: 'a,button', at: 'tl' }]),
+  // a paired station with one laptop in its network; nothing is installed or joined
   section('setup-vpn', 'vpnSection', [
     { n: 1, text: 'State', in: 'td,dt,span,div,th', at: 'l', dx: -10 },
     { n: 2, text: 'Connected to the VPN', in: 'label,span', contains: true, at: 'l', dx: -10, box: false },
@@ -95,7 +107,10 @@ module.exports = [
     { n: 8, text: 'Devices in this VPN', in: 'div,span,legend', contains: true, at: 'l', dx: -10, box: false },
     { n: 9, text: 'Advanced', in: 'summary,span,div', at: 'l', dx: -10, box: false },
     { n: 10, text: 'LEAVE NETWORK', in: 'button', at: 'tr' },
-  ]),
+  ], {
+    intercept: VPN,   // made up already, nothing to mask
+    prepare: async (p, h) => { await p.evaluate(() => { const d = document.getElementById('vpnSection'); d.open = true; d.scrollIntoView({ block: 'start' }); }); await h.sleep(2500); },
+  }),
   section('setup-unattended', 'unattendedSection', [
     { n: 1, sel: '#unattendedGrid', at: 'tl' },
     { n: 2, sel: '#unattendedRevoke', at: 'tl' },

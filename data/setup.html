@@ -979,6 +979,7 @@
         });
         setupNames.forEach(function (name) { setValue(name, data[name]); });
         if (window.syncDxcPreset) window.syncDxcPreset();
+        if (window.syncDxcLogin) window.syncDxcLogin();
 
         setValue('cwIpOnConnect', data.cwIpOnConnect);
         setValue('webpacing', data.webpacing);
@@ -1678,8 +1679,9 @@
         if (login) login.textContent = call.value.trim() || 'no callsign yet';
       }
       call.addEventListener('input', refreshLogin);
-      // The setup document lands after this runs, and setValue() dispatches
-      // `input`, so the line above catches the load as well as any typing.
+      // The setup document lands after this runs and setValue() fires nothing,
+      // so applySetupData() calls this once the callsign is in the field.
+      window.syncDxcLogin = refreshLogin;
       refreshLogin();
 
       // The form posts the locator raw, so a field that was never settled must

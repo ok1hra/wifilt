@@ -10,6 +10,9 @@
 //   LANG=en_US.UTF-8 LANGUAGE=en_US OHF_AIR=1 OHF_AIR_PEER=http://127.0.0.12:8302 \
 //     MANUAL_PROFILE=<scratch dir> node tools/manual-shots.js --base http://192.168.1.52 data-ohf-guide
 //
+// Since 2027-01 on the simulated pair (tools/manual-stand.sh), nothing on the air:
+//   OHF_AIR=1 OHF_AIR_PEER=http://192.168.1.51 tools/manual-stand.sh run DIR node tools/manual-shots.js --base http://192.168.1.50 data-ohf-guide
+//
 // One run is one sequence (about 15 minutes): CQ and
 // an acknowledged datagram, a link with chat (both ends), a file (both ends),
 // a beacon, a PAT P2P exchange, then on 500 Hz a Rapid QSO (activator and
@@ -21,8 +24,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const V = { width: 1400, height: 1000 };
-const VQ = { width: 1400, height: 1060 };   // RAPID QSO reaches lower
+const V = { width: 1040, height: 1000 };    // one column: the sections of a recipe under each other
+const VQ = { width: 1040, height: 1120 };   // RAPID QSO reaches lower
 const PEER = process.env.OHF_AIR_PEER || 'http://127.0.0.12:8302';
 const SEC = (s) => `details[data-section="${s}"]`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -39,9 +42,8 @@ async function until(page, fn, arg, ms, what) {
   }
   throw new Error('timed out waiting for ' + what);
 }
-const open = (page, ...secs) => page.evaluate(secs => {
-  document.querySelectorAll('details[data-section]').forEach(d => { d.open = secs.includes(d.dataset.section); });
-}, secs);
+let tools = null;   // the driver's helpers, from the warmup
+const open = (page, ...secs) => tools.sections(page, secs);
 const ready = () => window.OhfPage && OhfPage.engine() && document.getElementById('ohfMyCall').textContent.length > 2;
 const state = page => page.evaluate(() => OhfPage.engine().state);
 const chatHas = (page, text) => page.evaluate(t => document.getElementById('ohfChatLog').textContent.includes(t), text);
@@ -160,6 +162,8 @@ const shots = [
   {
     name: 'ohf-guide-warmup', session: true, url: '/ohf.html', keep: true, noShot: true, viewport: V, wait: 3000,
     prepare: async (p, h) => {
+      tools = h;
+      await h.level(0.4);   // on the stand: about 30 dB
       await until(p, ready, null, 30000, 'own engine');
       await openPeer(p.browser());
       call.me = await p.evaluate(() => document.getElementById('ohfMyCall').textContent);
@@ -189,14 +193,14 @@ const shots = [
       await open(p, 'spectrum', 'chat', 'heard');
       await open(peer, 'spectrum', 'chat', 'heard');
       await peer.evaluate(() => [...document.querySelectorAll('#ohfMacros [data-macro]')].find(b => b.textContent === 'CQ').click());
-      await until(p, c => document.getElementById('ohfChatLog').textContent.includes('CQ CQ DE ' + c), call.peer, 60000, 'CQ');
+      await until(p, c => document.getElementById('ohfChatLog').textContent.includes('CQ CQ DE ' + c), call.peer, 120000, 'CQ');
       await h.sleep(1500);
       await say(p, call.peer, `${call.peer} de ${call.me}, 599 in JO60, name Dan`, true);
-      await until(p, () => [...document.querySelectorAll('#ohfChatLog .ohf-msg.tx .st')].some(s => /^ACK/.test(s.textContent)), null, 90000, 'ACK');
+      await until(p, () => [...document.querySelectorAll('#ohfChatLog .ohf-msg.tx .st')].some(s => /^ACK/.test(s.textContent)), null, 150000, 'ACK');
       await until(peer, c => document.getElementById('ohfChatLog').textContent.includes('de ' + c), call.me, 30000, 'answer at the peer');
       await h.sleep(1000);
       await say(peer, call.me, `${call.me} de ${call.peer}, TNX Dan, 599 too. Shall we try a link?`, false);
-      await until(p, () => document.getElementById('ohfChatLog').textContent.includes('try a link'), null, 60000, 'reply');
+      await until(p, () => document.getElementById('ohfChatLog').textContent.includes('try a link'), null, 120000, 'reply');
       await quiet(p);
       await tag(p, 2, 'CQ CQ DE ' + call.peer);
     },
@@ -210,7 +214,7 @@ const shots = [
   },
   {
     // A link: CONNECT and chat.
-    name: 'ohf-guide-link', reuse: true, keep: true, viewport: V,
+    name: 'ohf-guide-link', reuse: true, keep: true, viewport: VQ,
     prepare: async (p, h) => {
       await open(p, 'spectrum', 'link', 'chat');
       await open(peer, 'spectrum', 'link', 'chat');
@@ -220,14 +224,14 @@ const shots = [
       }, call.peer);
       await h.sleep(1000);
       await p.evaluate(() => document.getElementById('ohfConnect').click());
-      await until(p, () => OhfPage.engine().state === 'CONNECTED', null, 90000, 'CONNECTED');
+      await until(p, () => OhfPage.engine().state === 'CONNECTED', null, 150000, 'CONNECTED');
       await until(peer, () => OhfPage.engine().state === 'CONNECTED', null, 30000, 'peer CONNECTED');
       await h.sleep(2000);
       await say(p, call.peer, 'Link is up. Good copy here, I will send you my log in a minute.');
-      await until(peer, () => document.getElementById('ohfChatLog').textContent.includes('send you my log'), null, 60000, 'chat at the peer');
+      await until(peer, () => document.getElementById('ohfChatLog').textContent.includes('send you my log'), null, 120000, 'chat at the peer');
       await h.sleep(1000);
       await say(peer, call.me, 'Solid copy, 30 dB on the IC-7610. Go ahead with the file.');
-      await until(p, () => document.getElementById('ohfChatLog').textContent.includes('Go ahead with the file'), null, 60000, 'chat back');
+      await until(p, () => document.getElementById('ohfChatLog').textContent.includes('Go ahead with the file'), null, 120000, 'chat back');
       await quiet(p);
       await tag(p, 5, 'Go ahead with the file');
     },
@@ -301,11 +305,11 @@ const shots = [
     ],
     after: async (p, h) => {
       await say(peer, call.me, 'Log received, checksum OK. 73!');
-      await until(p, () => document.getElementById('ohfChatLog').textContent.includes('checksum OK'), null, 60000, 'last chat line').catch(() => {});
+      await until(p, () => document.getElementById('ohfChatLog').textContent.includes('checksum OK'), null, 120000, 'last chat line').catch(() => {});
       await h.sleep(2000);
       await p.evaluate(() => document.getElementById('ohfDisconnect').click());
-      await until(p, () => OhfPage.engine().state === 'IDLE', null, 60000, 'IDLE');
-      await until(peer, () => OhfPage.engine().state === 'IDLE', null, 60000, 'peer IDLE');
+      await until(p, () => OhfPage.engine().state === 'IDLE', null, 120000, 'IDLE');
+      await until(peer, () => OhfPage.engine().state === 'IDLE', null, 120000, 'peer IDLE');
       await h.sleep(3000);
     },
   },
@@ -316,7 +320,7 @@ const shots = [
       await open(p, 'spectrum', 'link', 'heard');
       await h.sleep(2000);
       await peer.evaluate(() => document.getElementById('ohfBeaconNow').click());
-      await until(p, c => document.getElementById('ohfTxLog').textContent.includes('RX BEACON ' + c), call.peer, 90000, 'beacon');
+      await until(p, c => document.getElementById('ohfTxLog').textContent.includes('RX BEACON ' + c), call.peer, 150000, 'beacon');
       await h.sleep(800);
     },
     marks: [
@@ -358,7 +362,7 @@ const shots = [
     ],
     after: async (p, h) => {
       if (!patClosed) await p.evaluate(() => document.getElementById('patStop').click());
-      await until(peer, () => OhfPage.engine().state === 'IDLE', null, 60000, 'peer IDLE after PAT').catch(() => {});
+      await until(peer, () => OhfPage.engine().state === 'IDLE', null, 120000, 'peer IDLE after PAT').catch(() => {});
       await h.sleep(3000);
     },
   },
@@ -378,10 +382,10 @@ const shots = [
       await open(peer, 'spectrum', 'chat', 'qso');
       await h.sleep(12000);
       await p.evaluate(() => document.getElementById('ohfQsoCq').click());
-      await until(peer, () => document.getElementById('ohfChatLog').textContent.includes('CQ POTA CZ-0001'), null, 60000, 'CQ POTA at the hunter');
+      await until(peer, () => document.getElementById('ohfChatLog').textContent.includes('CQ POTA CZ-0001'), null, 120000, 'CQ POTA at the hunter');
       await h.sleep(1500);
       await say(peer, call.me, '599', false);
-      await until(p, c => { const r = document.querySelector(`#ohfQsoQueue [data-qso-call="${c}"]`); return r && /599/.test(r.textContent); }, call.peer, 60000, 'caller');
+      await until(p, c => { const r = document.querySelector(`#ohfQsoQueue [data-qso-call="${c}"]`); return r && /599/.test(r.textContent); }, call.peer, 120000, 'caller');
       await quiet(p);
       await tag(p, 2, 'CQ POTA CZ-0001');
     },

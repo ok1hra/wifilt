@@ -22,9 +22,9 @@ module.exports = [
     name: 'logsync-status', url: '/datasync', wait: 6000, viewport: V, css: CSS, prepare: openNth(0),
     clip: 'details.ds-section:nth-of-type(1)', pad: 14,
     marks: [
-      { n: 1, sel: '#infoDeviceId', at: 'r', dx: 6 },
-      { n: 2, sel: '#infoQsoCount', at: 'r', dx: 6 },
-      { n: 3, sel: '#stPhase', at: 'r', dx: 6 },
+      { n: 1, sel: '#infoDeviceId', at: 't' },
+      { n: 2, sel: '#infoQsoCount', at: 't' },
+      { n: 3, sel: '#stPhase', at: 't' },
       { n: 4, sel: '#syncLog', at: 'tl' },
     ],
   },

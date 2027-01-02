@@ -1,27 +1,36 @@
-// DATA -> OHF. Shot against the page smoke's fixture, not a station: the
-// fixture plays the radio and a second OHF station NT7S over modulated audio,
-// so the pictures show real decodes and nothing reaches a real radio.
+// DATA -> OHF, section by section, on tools/manual-stand.sh: the stand's other
+// station OK4DC really answers, over simulated radios. IT TRANSMITS -- against a
+// real interface do not run it; the on-air pictures are data-ohf-air.js.
 //
-//   OHF_SMOKE_SERVE=1 node tools/ohf-page-smoke.js &          # port 8790
-//   node tools/manual-shots.js --base http://127.0.0.1:8790 data-ohf
-//
-// The warmup makes NT7S send a CQ, a beacon, a Rapid QSO call on the 1150 Hz
-// slot and an APRS frame, then connect, say hello and send a small file; the
-// page answers on the link with one chat line.
+// The warmup makes OK4DC send a CQ and a beacon and call in RAPID QSO on a
+// 500 Hz slot; then it connects, both chat and it sends a small file.
+// V: the pult, as the page looks on a PC. F: one column, for the close-ups.
 const V = { width: 1400, height: 1000 };
-const PORT = process.env.OHF_FIXTURE_PORT || '8790';
+const F = { width: 1040, height: 1000 };
 const SEC = (s) => `details[data-section="${s}"]`;
 const only = (...open) => async (p, h) => {
-  await p.evaluate((open) => {
-    document.querySelectorAll('details[data-section]').forEach(d => { d.open = open.includes(d.dataset.section); });
-  }, open);
+  await h.sections(p, open);
   await h.sleep(1000);
 };
 const sec = (name, section, marks, extra) => Object.assign({
-  name, reuse: true, keep: true, viewport: V, prepare: only(section), clip: SEC(section), pad: 16, marks,
+  name, reuse: true, keep: true, viewport: F, css: '.data-page{margin-inline:24px!important}', prepare: only(section), clip: SEC(section), pad: 16, marks,
 }, extra || {});
-const sum = (s, n) => ({ n, sel: SEC(s) + ' > summary', at: 'r', dx: -40, out: 0, box: false });
-const inject = (h, what) => fetch(h.BASE + '/inject/' + what).then(r => r.json());
+const sum = (s, n) => ({ n, sec: s, at: 'b' });
+const click = (page, id) => page.evaluate(id => document.getElementById(id).click(), id);
+const ready = () => window.OhfPage && OhfPage.engine() && document.getElementById('ohfMyCall').textContent.length > 2;
+const say = (page, to, text) => page.evaluate((to, text) => {
+  document.getElementById('ohfChatTo').value = to; document.getElementById('ohfChatText').value = text;
+  document.getElementById('ohfChatSend').click();
+}, to, text);
+const has = t => document.getElementById('ohfChatLog').textContent.includes(t);
+const idle = () => OhfPage.engine().state === 'IDLE';
+const up = () => OhfPage.engine().state === 'CONNECTED';
+const disconnect = async (p, h) => {
+  await click(p, 'ohfDisconnect');
+  if (!await until(p, h, idle, null, 30000)) await click(p, 'ohfAbort');
+  if (!await until(h.peer(), h, idle, null, 15000)) await click(h.peer(), 'ohfAbort');
+  await h.sleep(2000);
+};
 const until = async (p, h, fn, arg, ms) => {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (await p.evaluate(fn, arg)) return true; await h.sleep(500); }
@@ -31,31 +40,54 @@ const until = async (p, h, fn, arg, ms) => {
 
 module.exports = [
   {
-    name: 'ohf-warmup', session: true, url: `/ohf.html?audioPort=${PORT}`, keep: true, noShot: true, viewport: V, wait: 6000,
+    name: 'ohf-warmup', session: true, url: '/ohf.html', keep: true, noShot: true, viewport: V, wait: 3000,
     prepare: async (p, h) => {
-      await inject(h, 'cq');
-      await until(p, h, () => /CQ CQ DE NT7S/.test(document.getElementById('ohfChatLog').textContent), null, 30000);
-      await inject(h, 'beacon');
-      await h.sleep(5000);
-      await inject(h, 'aprs');
-      await until(p, h, () => /APOHF1/.test(document.getElementById('ohfChatLog').textContent), null, 30000);
-      await inject(h, 'connect');
-      await until(p, h, () => document.getElementById('ohfState').textContent === 'CONNECTED' &&
-        /Good evening from NT7S/.test(document.getElementById('ohfChatLog').textContent), null, 60000);
-      await p.evaluate(() => {
-        document.getElementById('ohfChatTo').value = 'NT7S';
-        document.getElementById('ohfChatText').value = 'Hello Jason, 73 from the browser';
-        document.getElementById('ohfChatSend').click();
+      for (const base of [h.BASE, h.PEER]) {
+        await h.tune(base, 14105000, 'USB-D');
+      }
+      await h.level(0.3);   // about 28 dB
+      const peer = await h.openPeer(p, '/ohf.html');
+      await until(p, h, ready, null, 30000); await until(peer, h, ready, null, 30000);
+      await h.sleep(9000);
+      await peer.evaluate(() => [...document.querySelectorAll('#ohfMacros [data-macro]')].find(b => b.textContent === 'CQ').click());
+      await until(p, h, has, 'CQ CQ DE OK4DC', 75000);
+      await h.sleep(1500);
+      await click(peer, 'ohfBeaconNow');
+      await until(p, h, () => /RX BEACON OK4DC/.test(document.getElementById('ohfTxLog').textContent), null, 75000);
+      await h.sleep(1500);
+      await click(peer, 'ohfWidthPill'); await h.sleep(1500);
+      // a real RAPID QSO report to OK1HRA: ANSWER with us as the picked caller
+      await peer.evaluate(() => {
+        OhfPage.qso.callers.push({ callsign: 'OK1HRA', gear: 'N2', streamId: 0, carrierHz: 1500, snrDb: 20, lastText: 'CQ', lastSeen: Date.now() });
+        document.getElementById('ohfQsoExch').value = '599 JN99'; document.getElementById('ohfQsoExch').dispatchEvent(new Event('change', { bubbles: true }));
+        document.getElementById('ohfQsoAnswer').click();
       });
-      await h.sleep(15000);
-      await inject(h, 'file');
-      await until(p, h, () => /nt7s-station/.test(document.getElementById('ohfInbox').textContent), null, 60000);
-      await inject(h, 'qso');
-      await until(p, h, () => /NT7S/.test(document.getElementById('ohfQsoQueue').textContent), null, 40000);
+      await until(p, h, () => /OK4DC/.test(document.getElementById('ohfQsoQueue').textContent), null, 75000);
+      await h.sleep(2000);
+      await click(peer, 'ohfWidthPill'); await h.sleep(1500);
+      await peer.evaluate(() => { const e = document.getElementById('ohfPeer'); e.value = 'OK1HRA'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+      await h.sleep(800);
+      await click(peer, 'ohfConnect');
+      await until(p, h, up, null, 60000); await until(peer, h, up, null, 30000);
+      await h.sleep(1500);
+      await say(peer, 'OK1HRA', 'Good evening Dan, link is up'); await until(p, h, has, 'link is up', 60000);
+      await say(p, 'OK4DC', 'Solid copy here, send the log'); await until(peer, h, has, 'send the log', 60000);
+      const file = require('path').join(require('os').tmpdir(), 'ok4dc-log.txt');
+      require('fs').writeFileSync(file, 'QSO log OK4DC\n' + Array.from({ length: 60 }, (_, i) => `2026-12-14 08:${String(i).padStart(2, '0')} 14.105 OHF 599 599 #${i * 37 + 1}\n`).join(''));
+      await (await peer.$('#ohfFileInput')).uploadFile(file);
+      await h.sleep(800);
+      await click(peer, 'ohfFileSend');
+      await until(p, h, () => /ok4dc-log[^]*✓/.test(document.getElementById('ohfInbox').textContent), null, 120000);
+      await h.sleep(3000);
     },
   },
   {
-    name: 'ohf-main', reuse: true, keep: true, viewport: V, fullPage: true, prepare: only('spectrum', 'link', 'chat'),
+    name: 'ohf-main', reuse: true, keep: true, viewport: V, prepare: async (p, h) => {
+      // the CAL PLAN button is redrawn when its window opens
+      await p.evaluate(() => document.getElementById('planButton').click()); await h.sleep(1500);
+      await p.keyboard.press('Escape'); await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'CLOSE' && x.offsetParent); if (b) b.click(); });
+      await only('spectrum', 'link', 'heard', 'chat', 'files')(p, h);
+    },
     marks: [
       { n: 1, sel: '.radio-bar', at: 'l', dx: 4, out: 0, box: false },
       sum('spectrum', 2), sum('link', 3), sum('chat', 4), sum('qso', 5), sum('heard', 6), sum('files', 7), sum('pat', 8), sum('settings', 9),
@@ -80,7 +112,7 @@ module.exports = [
   sec('ohf-waterfall', 'spectrum', [
     { n: 1, sel: '#ohfLiveSpectrum', at: 'tl', dx: 30, dy: 16, out: 0, box: false },
     { n: 2, sel: '#ohfScopeOverlay', at: 'tl', dx: 30, dy: 70, out: 0, box: false },
-  ]),
+  ], { prepare: async (p, h) => { await only('spectrum')(p, h); await say(h.peer(), 'OK1HRA', 'And 73 to the whole family, the generator for the field day is fixed, I bring it on Friday.'); await h.sleep(9000); } }),
   sec('ohf-link', 'link', [
     { n: 1, sel: '#ohfPeer', at: 'tl' },
     { n: 2, sel: '#ohfConnectGear', at: 'tl' },
@@ -128,8 +160,8 @@ module.exports = [
     { n: 2, sel: '#ohfFileSend', at: 'tl' },
     { n: 3, sel: '#ohfInbox', at: 'tl' },
   ]),
-  // PAT MAIL: a real exchange with NT7S over the fixture's link (NT7S answers as
-  // a P2P mail station, /fixture/pat-arm), then one more message in the outbox.
+  // PAT MAIL: a real exchange with OK4DC, which answers as a P2P mail station,
+  // then one more message in the outbox.
   sec('ohf-pat', 'pat', [
     { n: 1, sel: '#patTarget', at: 'tl' },
     { n: 2, sel: '#patKind', at: 'tl' },
@@ -147,8 +179,7 @@ module.exports = [
         for (const f of ['inbox', 'outbox', 'sent', 'archive']) for (const m of await PatStore.list(f)) await PatStore.remove(m.mid);
       });
       if (await p.evaluate(() => OhfPage.engine().state !== 'IDLE')) {
-        await inject(h, 'disconnect');
-        await until(p, h, () => OhfPage.engine().state === 'IDLE', null, 30000);
+        await disconnect(p, h);
       }
       const compose = (to, subject, body) => p.evaluate(async (to, subject, body) => {
         document.getElementById('patComposeButton').click();
@@ -157,16 +188,25 @@ module.exports = [
         document.getElementById('patBody').value = body;
         document.getElementById('patComposeForm').requestSubmit();
       }, to, subject, body);
-      await compose('NT7S', 'Hello over OHF', 'First PAT message over open-hf-2800.\n73 de OK1HRA');
+      await compose('OK4DC', 'Hello over OHF', 'First PAT message over open-hf-2800.\n73 de OK1HRA');
       await h.sleep(1500);
-      await fetch(h.BASE + '/fixture/pat-arm');
+      await h.peer().evaluate(async () => {
+        const c = document.getElementById('patP2pAnswer');
+        if (!c.checked) { c.checked = true; document.getElementById('patSettingsSave').click(); }
+        document.getElementById('patComposeButton').click();
+        document.getElementById('patTo').value = 'OK1HRA'; document.getElementById('patSubject').value = 'Re: field day';
+        document.getElementById('patBody').value = 'Hi Dan,\nthe generator is fixed. 73';
+        document.getElementById('patComposeForm').requestSubmit();
+      });
+      await h.sleep(2000);
       await p.evaluate(() => {
-        const t = document.getElementById('patTarget'); t.value = 'NT7S'; t.dispatchEvent(new Event('input'));
+        const t = document.getElementById('patTarget'); t.value = 'OK4DC'; t.dispatchEvent(new Event('input'));
+        const k = document.getElementById('patKind'); k.value = 'p2p'; k.dispatchEvent(new Event('change'));
         document.getElementById('patConnect').click();
       });
-      await until(p, h, () => /NT7S: done/.test(document.getElementById('patProgress').textContent), null, 180000);
+      await until(p, h, () => /OK4DC: done/.test(document.getElementById('patProgress').textContent), null, 180000);
       await until(p, h, () => OhfPage.engine().state === 'IDLE', null, 40000);
-      await compose('OK4DC', 'Field day logistics', 'Antenna masts arrive Friday.\n73');
+      await compose('OK2ABC', 'Field day logistics', 'Antenna masts arrive Friday.\n73');
       await h.sleep(1500);
       await p.evaluate(() => document.querySelector('#patFolders [data-folder="inbox"]').click());
       await h.sleep(800);
@@ -190,11 +230,11 @@ module.exports = [
     { n: 15, sel: '#ohfNarrowSlots', at: 'l', dx: -6 },
     { n: 16, sel: '#ohfExpire', at: 'tl' },
   ], {
-    viewport: { width: 1400, height: 1800 },
+    viewport: { width: 1040, height: 1800 },
     prepare: async (p, h) => { await only('settings')(p, h); await p.evaluate(() => { const a = document.getElementById('ohfSettingsAdvanced'); if (a) a.open = true; }); await h.sleep(800); },
   }),
   // Quick guide, "Tune and listen": the calling-frequency menu on the 20m Wide
-  // preset (the fixture's dial follows the menu here). It needs no air, so it is
+  // preset . It needs no air, so it is
   // taken here rather than in the on-air data-ohf-guide.js. Last, as it leaves
   // the menu open and the dial moved.
   {

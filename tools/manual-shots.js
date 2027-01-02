@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 // manual-shots.js -- the annotated screenshots of the per-page manual (manual/).
 //
+// The stand first (two stations and a cluster, all simulated, nothing on the air):
+//   WIFILT=<public build> tools/manual-stand.sh up DIR
+//   tools/manual-stand.sh run DIR node tools/manual-shots.js --base http://192.168.1.50 [spec ...]
+//
 //   node tools/manual-shots.js [--base http://192.168.1.19] [--only name,name] [--local-data] [spec ...]
 //
 // --local-data: pages and assets come from this checkout's data/ (what the
@@ -54,7 +58,12 @@ async function annotate(page, marks) {
     const missing = [];
     for (const m of marks) {
       let el = null;
-      if (m.sel) {
+      if (m.sec) {
+        // a section of a DATA page: its tab on the desktop, otherwise its header
+        el = [`.pult-tab[data-name="${m.sec}"]`, `details[data-section="${m.sec}"] > summary`]
+          .map(q => document.querySelector(q)).find(e => e && e.getBoundingClientRect().width > 0) || null;
+        if (el && el.matches('summary')) { el = el.querySelector('span'); m.at = 'r'; m.dx = 18; m.out = 0; m.box = false; }
+      } else if (m.sel) {
         const all = [...document.querySelectorAll(m.sel)];
         el = all.filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; })[m.i || 0] || null;
       } else if (m.text) {
@@ -68,7 +77,7 @@ async function annotate(page, marks) {
       let r;
       if (el) r = el.getBoundingClientRect();
       else if (m.rect) r = { left: m.rect[0], top: m.rect[1], width: m.rect[2], height: m.rect[3], right: m.rect[0] + m.rect[2], bottom: m.rect[1] + m.rect[3] };
-      else { missing.push(m.n + ':' + (m.sel || m.text)); continue; }
+      else { missing.push(m.n + ':' + (m.sel || m.text || m.sec)); continue; }
       const sx = window.scrollX, sy = window.scrollY;
       const D = 22;
       const at = m.at || 'tl';
@@ -122,11 +131,60 @@ async function clickText(page, text, within) {
   return ok;
 }
 
-const helpers = { sleep, annotate, redact, clickText, BASE };
+// The other station of tools/manual-stand.sh: its page `url` opened beside the
+// photographed one, kept until closePeer() or another openPeer(). Nothing of it
+// is photographed unless a shot says target: () => h.peer().
+const PEER = process.env.MANUAL_PEER || 'http://192.168.1.51';
+let peerPage = null;
+async function openPeer(page, url) {
+  await closePeer();
+  peerPage = await page.browser().newPage();
+  await peerPage.setViewport({ width: 1040, height: 1000 });
+  peerPage.on('dialog', d => d.dismiss());
+  await peerPage.goto(PEER + url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  return peerPage;
+}
+async function closePeer() { if (peerPage) { await peerPage.close().catch(() => {}); peerPage = null; } }
+// Until fn(arg) is true in the page; a picture without it is still taken.
+async function until(page, fn, arg, ms, what) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (await page.evaluate(fn, arg).catch(() => false)) return true; await sleep(300); }
+  console.warn('   timed out waiting for', what || String(fn).slice(0, 80));
+  return false;
+}
+const post = (base, url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+// How strong the two stations of the stand hear each other (1 = as sent).
+const level = async k => { if (process.env.MANUAL_LEVEL) { fs.writeFileSync(process.env.MANUAL_LEVEL, String(k)); await sleep(400); } };
+
+// Dial and mode of station `base`; "USB-D" goes out as the radio's own frame
+// (26 00 mode data filter), /cmd setMode knows only the plain modes.
+async function tune(base, hz, mode) {
+  await post(base, '/cmd?radio=lan', { type: 'setFrequency', frequency: String(hz) }); await sleep(300);
+  if (mode) await post(base, '/cmd?radio=lan', mode === 'USB-D' ? { type: 'civ.raw', data: '2600010101' } : { type: 'setMode', mode });
+}
+
+// Opens exactly these DATA sections and holds them so until the next call:
+// a page opens some by itself (a message, a link, a decode), which would move
+// everything under marks already placed.
+const sections = (page, open) => page.evaluate((open) => {
+  window.scrollTo(0, 0);
+  const all = [...document.querySelectorAll('details[data-section]')].filter(d => !d.parentElement.closest('details[data-section]'));
+  let left = 40;   // a second: the pult keeps one tab of a place open, do not fight it without end
+  clearInterval(window.__mshotBudget); window.__mshotBudget = setInterval(() => { if (left < 0) { left = 40; hold(); } else left = 40; }, 1000);
+  const hold = () => { if (--left < 0) return; all.forEach(d => { const o = open.includes(d.dataset.section); if (d.open !== o) d.open = o; }); };
+  if (window.__mshotHold) window.__mshotHold.disconnect();
+  window.__mshotHold = new MutationObserver(hold);
+  all.forEach(d => window.__mshotHold.observe(d, { attributes: true, attributeFilter: ['open'] }));
+  hold();
+}, open);
+
+const helpers = { sleep, sections, tune, level, annotate, redact, clickText, until, post, openPeer, closePeer, peer: () => peerPage, BASE, PEER };
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await puppeteer.launch({
+    protocolTimeout: 900000,   // a warmup listens for minutes
     executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true,
     userDataDir: PROFILE,
     args: ['--no-sandbox', '--lang=en-US', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--hide-scrollbars',
@@ -162,6 +220,7 @@ const helpers = { sleep, annotate, redact, clickText, BASE };
           page.on('dialog', d => d.dismiss());
           page.on('pageerror', e => { if (process.env.VERBOSE) console.warn('   pageerror', e.message); });
         }
+        if (reuse && peerPage) await page.bringToFront();
         const vp = shot.viewport || { width: 1400, height: 900 };
         await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
         if (!reuse && shot.storage) await page.evaluateOnNewDocument((st) => {

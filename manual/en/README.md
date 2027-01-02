@@ -11,9 +11,9 @@ Every page of the interface has its own chapter here. Each chapter starts with a
 controls are **numbered**; the list under it explains each number and how to use it. Palettes,
 dialogs and folded sections are sub-chapters with their own numbered screenshot.
 
-> The screenshots were taken on the Linux build (Raspberry Pi) with a Kenwood TS-480 behind
-> local-trx, the radio on a dummy load — so receive lists are empty. Private values (MAC address,
-> passwords, keys, the VPN address) are masked. The full reference, with every detail and the
+> The screenshots are of the Linux build, taken on two simulated stations that hear each other —
+> nothing was on the air, and the callsigns, messages and spots are examples. Private values (MAC
+> address, passwords, keys, the VPN address) are masked or made up. The full reference, with every detail and the
 > reasons behind the behaviour, is [SOFTWARE.md](../../SOFTWARE.md).
 
 ## Contents
